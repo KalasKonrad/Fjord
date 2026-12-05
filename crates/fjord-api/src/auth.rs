@@ -7,7 +7,8 @@
 //     quick_connect_status            GET /QuickConnect/Connect?secret= → QuickConnectStatus
 //                                     (404 = expired/unknown, 401 = Quick Connect turned off)
 //     authenticate_with_quick_connect POST /Users/AuthenticateWithQuickConnect → AuthResponse
-//   endpoint / anonymous_auth_header / checked  shared by the calls above
+//   endpoint / anonymous_auth_header / checked  shared by the calls above (anonymous_auth_header
+//                   also starts JellyfinClient::auth_header; Version = the crate's real version)
 // ─────────────────────────────────────────────────────────────────────────────
 use anyhow::Result;
 use reqwest::StatusCode;
@@ -29,10 +30,13 @@ fn endpoint(server_url: &Url, path: &str) -> Result<Url> {
 
 /// The Authorization header before there is a token. Quick Connect needs every field: the server
 /// creates the new session for this DeviceId/Device/Client/Version and refuses a request without
-/// them (400).
-fn anonymous_auth_header(device_id: &str) -> String {
+/// them (400). `JellyfinClient::auth_header` is this plus the token.
+pub(crate) fn anonymous_auth_header(device_id: &str) -> String {
+    // The real version: the server shows it as the session's app version (Dashboard, Home
+    // Assistant's Jellyfin integration) — it was a hard-coded "0.1.0" until 0.5.3.
+    let version = env!("CARGO_PKG_VERSION");
     format!(
-        r#"MediaBrowser Client="Fjord", Device="Linux", DeviceId="{device_id}", Version="0.1.0""#
+        r#"MediaBrowser Client="Fjord", Device="Linux", DeviceId="{device_id}", Version="{version}""#
     )
 }
 
@@ -170,5 +174,13 @@ mod tests {
                 .as_str(),
             "http://192.0.2.1:8096/Users/AuthenticateByName"
         );
+    }
+
+    #[test]
+    fn the_auth_header_carries_the_real_version() {
+        let header = anonymous_auth_header("dev1");
+        assert!(header.contains(&format!(r#"Version="{}""#, env!("CARGO_PKG_VERSION"))));
+        assert!(!header.contains("0.1.0"));
+        assert!(header.contains(r#"DeviceId="dev1""#));
     }
 }

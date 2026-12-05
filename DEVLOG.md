@@ -3611,6 +3611,12 @@ A review of everything 0.5.2 changes against `main` (85 commits) found 15 points
 
 **MPRIS Volume was read-only.** The Player interface reported `CanControl` true but had no `Volume` setter, which the MPRIS spec defines as read/write — KDE Connect's volume slider (and any client setting Volume) was rejected by zbus. Now `set_volume` hands the desktop a `Command::SetVolume(percent)` (`volume_percent`: 1.0 = 100 %, negative → 0, capped at 130 like the volume keys), and `run` calls the new AppState `set-volume(percent)`. In controls.rs the volume keys and it share `change_volume` (apply unless passthrough, mirror into volume-level, the overlay for 1.5 s, only the latest change hides it) instead of two copied closures. The peer-to-peer test sets Volume over D-Bus.
 
+### The real version in Jellyfin's Authorization header (2026-12-05, branch `release-0.5.3`)
+
+Home Assistant's Jellyfin integration showed the HTPC's Fjord as version 0.1.0. Both Authorization headers in fjord-api — `auth::anonymous_auth_header` (sign-in, Quick Connect) and `JellyfinClient::auth_header` (every request after it, the WebSocket too) — had `Version="0.1.0"` typed in since the first commits, long before Fjord had version numbers (2026-07-29). Jellyfin stores that field as the session's and device's app version (`SessionInfo.ApplicationVersion`, refreshed from the header on every request; the device row gets it at sign-in), and HA reads it from there.
+
+Now `anonymous_auth_header` uses `env!("CARGO_PKG_VERSION")` — fjord-api takes `version.workspace = true`, so it's the same number Settings and the log show — and `auth_header` is that header plus `Token=`, one copy instead of two. Until the release bump the branch's workspace version is still 0.5.2, so a nightly reports 0.5.2. The build id isn't added: the field is a version, and HA shows it as the software version. `Device="Linux"` stays as it is. Test: `the_auth_header_carries_the_real_version`. Not live-tested.
+
 ### Quick Connect sign-in (2026-11-22, branch `release-0.5.3`)
 
 Asked for after a comparison with other Jellyfin clients (the official apps and Fladder offer it): sign in on the TV by approving a code from a phone instead of typing a password with the remote. Fjord already did Quick Connect for Connect Seerr (Seerr's own `/auth/jellyfin/quickconnect/*` proxy), not for the Jellyfin login itself.

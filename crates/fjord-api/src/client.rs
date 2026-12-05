@@ -37,6 +37,7 @@
 //                   failure; a 403 for a non-admin logs at debug)
 //     websocket     ws_url() → ws[s]://host/socket?deviceId=… — authorized by auth_header() as the
 //                   request's Authorization header (12.2 refuses api_key= there)
+//   auth_header     auth::anonymous_auth_header (Client/Device/DeviceId/real Version) + Token
 //   Fields          ProviderIds on detail/boxset/filmography/by-ids fetches (TMDB resolution);
 //                   MediaStreams on the track lists (album, playlist, folder) — the songs' format/quality;
 //                   MediaStreams on get_item_detail, get_items_by_ids_detailed (keep in sync),
@@ -104,8 +105,9 @@ impl JellyfinClient {
     // bonfire.rs's own `impl JellyfinClient` block uses it as well.
     pub fn auth_header(&self) -> String {
         format!(
-            r#"MediaBrowser Client="Fjord", Device="Linux", DeviceId="{}", Version="0.1.0", Token="{}""#,
-            self.device_id, self.token
+            r#"{}, Token="{}""#,
+            crate::auth::anonymous_auth_header(&self.device_id),
+            self.token
         )
     }
 
