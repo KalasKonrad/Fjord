@@ -329,13 +329,14 @@ every commit.
 
 ## Releasing
 `main` only receives releases; work happens on `release-X.Y.Z` (the next version), branched from `main`.
-1. On the branch: `workspace.package.version` = X.Y.Z (+ Cargo.lock); CHANGELOG `[Unreleased]` → a short
+1. On the branch: `workspace.package.version` X.Y.Z-nightly → X.Y.Z (+ Cargo.lock); CHANGELOG `[Unreleased]` → a short
    `[X.Y.Z] — <date>` section (New / Improved / Fixed) + a fresh empty `[Unreleased]`.
 2. Merge into `main`, tag `vX.Y.Z` (annotated) on main, push both (ask first). CI publishes the release
    "Fjord vX.Y.Z" with the tarball and that CHANGELOG section (the run fails without it).
 3. After CI, on `main`: `scripts/bump-packages.sh` (sets `pkgver` in `PKGBUILD` and `fjord-bin/PKGBUILD` and
    fjord-bin's sha256 from the published tarball, after checking it was built from the tag), commit, push;
-   then branch the next `release-*` from `main`.
+   then branch the next `release-*` from `main` and set its version to that `X.Y.Z-nightly` (a nightly must
+   never report the last release's version — Settings, the log and Jellyfin/Home Assistant show it).
 
 ## Testing
 - Dev machine: AMD, KDE Wayland. HTPC: NVIDIA legacy (Pascal), KDE Wayland — the primary target, tested less often.

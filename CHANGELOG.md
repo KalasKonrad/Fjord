@@ -37,6 +37,9 @@ are bumped together as one step, not separately.
 - **Fixed: Jellyfin saw every Fjord as version 0.1.0.** Fjord now tells the
   server its real version, so the Dashboard's sessions and devices and Home
   Assistant's Jellyfin integration show the version that's actually running.
+  Nightly builds now call themselves the next version with `-nightly`
+  (0.5.3-nightly) instead of the last release's number — in Settings, the log
+  and Jellyfin; Settings and the log also keep the exact build (r<count>.<hash>).
 
 ## [0.5.2] — 2026-11-21
 

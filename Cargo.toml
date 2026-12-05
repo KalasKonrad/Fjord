@@ -11,11 +11,14 @@ resolver = "3"
 [workspace.package]
 # Bumped together with a `git tag vX.Y.Z` and a CHANGELOG.md entry, as one
 # ritual, whenever a version is actually cut — not per-commit. See
-# CHANGELOG.md for what each version covers. Distinct from FJORD_BUILD_ID
-# (build.rs) which identifies the exact commit a binary was built from and
-# changes on every commit — that one exists for HTPC log triage, this one
-# is for humans.
-version = "0.5.2"
+# CHANGELOG.md for what each version covers. Between releases the
+# `release-X.Y.Z` branch carries `X.Y.Z-nightly` (set when the branch is
+# made), so nightlies and source builds of it never pass for the last
+# release — in Settings, the log, and the version Jellyfin is told (Home
+# Assistant shows it). Distinct from FJORD_BUILD_ID (build.rs) which
+# identifies the exact commit a binary was built from and changes on every
+# commit — that one exists for HTPC log triage, this one is for humans.
+version = "0.5.3-nightly"
 edition = "2024"
 authors = ["KalasKonrad"]
 
