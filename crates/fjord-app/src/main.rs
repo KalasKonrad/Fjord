@@ -956,6 +956,7 @@ fn main() -> Result<()> {
         .with_winit_custom_application_handler(activity::FjordApplicationHandler {
             clock: activity_clock.clone(),
             hdr_handles_captured: false,
+            window_state: None,
         })
         .select()
     {
@@ -1117,7 +1118,7 @@ fn main() -> Result<()> {
         // Launch Fullscreen is device-scoped and applies before every branch below — the
         // pickers (and the profile picked there) need the window fullscreen already.
         if state.lock().unwrap().config.device.launch_fullscreen {
-            window.window().set_fullscreen(true);
+            activity::set_fullscreen(window.window(), true, "Launch fullscreen");
         }
 
         match gate {
@@ -1320,7 +1321,11 @@ fn main() -> Result<()> {
         AppState::get(&window).on_toggle_fullscreen(move || {
             if let Some(w) = window_weak.upgrade() {
                 let fs = w.window().is_fullscreen();
-                w.window().set_fullscreen(!fs);
+                activity::set_fullscreen(
+                    w.window(),
+                    !fs,
+                    "its Toggle Fullscreen key (F, F11) or a double-click on the video",
+                );
             }
         });
     }

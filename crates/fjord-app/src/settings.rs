@@ -3446,7 +3446,11 @@ pub(crate) fn wire_settings_changed(
                     sub_background_pct,
                 );
             }
-            w.window().set_fullscreen(launch_fs);
+            crate::activity::set_fullscreen(
+                w.window(),
+                launch_fs,
+                "Settings saved: Launch fullscreen",
+            );
             rt_handle.spawn_blocking(move || pipewire_fix::apply_alsa_irq_scheduling(irq_enable));
             info!("settings saved");
         });
