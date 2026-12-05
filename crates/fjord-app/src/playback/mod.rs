@@ -715,7 +715,9 @@ pub(crate) fn quit_cleanup(
     // revert_to_default when the feature is off or nothing was ever applied
     // this session, so this costs nothing for the overwhelmingly common case.
     // free_all_retiring above already closed mpv's audio device, so its wait
-    // for that is only the 0.5 s settle.
+    // for that is only the 0.5 s settle. A quit right after a stop finds the
+    // stop's revert still switching: it waits for that one instead of
+    // starting a second switch (REVERT_RUNNING).
     let state2 = Arc::clone(state);
     let video2 = Arc::clone(video);
     rt.block_on(async move {

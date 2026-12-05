@@ -39,7 +39,9 @@
 //                          with nothing next) — never from a replace-in-place teardown; switches
 //                          only after the retired player is freed (wait_for_audio_release: mpv
 //                          holding the HDMI audio device loses PipeWire's sink, #45) + 0.5 s,
-//                          and not when something started playing meanwhile
+//                          and not when something started playing meanwhile; one at a time
+//                          (REVERT_RUNNING): a second waits for the running one, then finds the
+//                          display back at default instead of starting a second switch
 //   needs_revert           pure: revert only if Fjord changed the display this session and it
 //                          isn't back at default (unit-tested)
 //   wire_display_sync      callbacks moved from main() (0.5.0 step 3): output list (fetched once,
@@ -846,6 +848,12 @@ async fn wait_for_audio_release(video: &Arc<Mutex<crate::playback::VideoState>>)
     tokio::time::sleep(AUDIO_RELEASE_SETTLE).await;
 }
 
+/// One revert at a time. A quit 1 s after a stop found the stop's switch still running (the TV
+/// re-syncs for seconds), started a second, identical kscreen-doctor call, and quitting waited out
+/// its 5 s cap (HTPC, 2026-12-04). A second revert now waits for the running one and then sees the
+/// display already back at default.
+static REVERT_RUNNING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Called from the 3 genuine-stop call sites (`quit_cleanup`,
 /// `do_stop_playback`, `wire_mpv_timer`'s natural-EOF branch once its own
 /// deferred check confirms nothing started next) — never from a
@@ -859,11 +867,18 @@ pub(crate) async fn revert_to_default(
     state: Arc<Mutex<FjordState>>,
     video: Arc<Mutex<crate::playback::VideoState>>,
 ) {
+    if !state.lock().unwrap().config.device.display_sync_enabled {
+        return;
+    }
+    let (_one_at_a_time, waited) = match REVERT_RUNNING.try_lock() {
+        Ok(guard) => (guard, false),
+        Err(_) => {
+            tracing::debug!("display_sync: a revert is already running — waiting for it");
+            (REVERT_RUNNING.lock().await, true)
+        }
+    };
     let (screen, default_res, default_hz, needs_revert) = {
         let s = state.lock().unwrap();
-        if !s.config.device.display_sync_enabled {
-            return;
-        }
         let default_res = s.config.device.display_sync_default_resolution.clone();
         let default_hz = s.config.device.display_sync_default_hz.clone();
         let needs_revert = needs_revert(
@@ -879,6 +894,9 @@ pub(crate) async fn revert_to_default(
         )
     };
     if !needs_revert || screen.is_empty() {
+        if waited {
+            tracing::debug!("display_sync: the running revert brought the display back — done");
+        }
         return;
     }
     wait_for_audio_release(&video).await;
