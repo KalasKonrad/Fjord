@@ -33,8 +33,7 @@
 //                         its list, Settings before its sections)
 //   Screen stack          screen-seq + series-/season-/artist-/collection-/album-/detail-/request-detail-/
 //                         request-options-/calendar-/blocklist-/person-z (open order; keys::open_screen)
-//   Navigation state      active-nav, focused-section, focused-card, float-card-focused; nav-home-open /
-//                         nav-library-open (the sidebar's two groups: which one shows its entries);
+//   Navigation state      active-nav, focused-section, focused-card, float-card-focused;
 //                         music-bar-active /
 //                         float-card-active / bar-focus + bar-focused(n) / float-focused(n) (a bottom bar has
 //                         the keys — keys/global.rs; everything else's focus is hidden meanwhile)
@@ -661,11 +660,6 @@ export global AppState {
     // show-library that type's library grid), 5 Search (Browse), 6 Discover, 7 Profile, 10 Settings,
     // 11 Quit.
     in-out property <int> active-nav:         0;
-    // The sidebar's two groups (layout.slint) show their entries only while the cursor is in them:
-    // Home's four dashboards, Library's four grids. browse.rs's sidebar_nav moves through the same
-    // rows (NavStop), so what's shown and where Up/Down go can't disagree.
-    out property <bool> nav-home-open: !show-library && !show-browse && active-nav >= 0 && active-nav <= 4;
-    out property <bool> nav-library-open: show-library && active-nav >= 1 && active-nav <= 4;
     // Selecting a sidebar entry — the click (layout.slint) and the keys (browse.rs's sidebar_nav)
     // both come through these, so they leave the same state behind.
     public function sidebar-open-nav(nav: int) {

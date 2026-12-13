@@ -309,9 +309,9 @@ mod tests {
         }
     }
 
-    /// The sidebar's groups with the remote: Home's dashboards while in Home's group, Library's
-    /// grids while in Library's; a grid shows as the cursor lands on it and Right/Back/Left move
-    /// between it and the sidebar; a dashboard's Enter goes into its rows, not the grid.
+    /// The sidebar's groups with the remote: Home's dashboards, then Library's grids; a grid shows
+    /// as the cursor lands on it and Right/Back/Left move between it and the sidebar; a dashboard's
+    /// Enter goes into its rows, not the grid.
     #[test]
     fn the_sidebar_groups_work_with_the_remote() {
         i_slint_backend_testing::init_no_event_loop();
@@ -327,7 +327,6 @@ mod tests {
             );
         };
 
-        assert!(g.get_nav_home_open() && !g.get_nav_library_open());
         press(&w, Action::Down);
         at(1, false);
         // Enter on a dashboard's entry: its rows, not the TV Shows grid any more.
@@ -339,11 +338,9 @@ mod tests {
         }
         at(4, false);
 
-        // Down from Music: Home's group closes, Library's opens on its first grid; the sidebar
-        // keeps the keys.
+        // Down from Music: past Library's heading to its first grid; the sidebar keeps the keys.
         press(&w, Action::Down);
         at(1, true);
-        assert!(!g.get_nav_home_open() && g.get_nav_library_open());
         assert!(g.get_library_sidebar_focused() && g.get_sidebar_kb_active());
         assert_eq!(active_mode(&g), AppMode::Library);
 
@@ -373,7 +370,7 @@ mod tests {
         }
         press(&w, Action::Down);
         assert_eq!(g.get_active_nav(), 5);
-        assert!(g.get_show_browse() && !g.get_show_library() && !g.get_nav_library_open());
+        assert!(g.get_show_browse() && !g.get_show_library());
         press(&w, Action::Up);
         at(4, true);
         assert!(g.get_library_sidebar_focused());
@@ -381,10 +378,10 @@ mod tests {
             press(&w, Action::Up);
             at(nav, true);
         }
-        // Up from the first grid: Home (Library's heading isn't a stop of its own).
+        // Up from the first grid: Music's dashboard (Library's heading isn't a stop of its own).
         press(&w, Action::Up);
-        at(0, false);
-        assert!(g.get_nav_home_open() && !g.get_library_sidebar_focused());
+        at(4, false);
+        assert!(!g.get_library_sidebar_focused());
 
         // The mouse opens a grid through the same function: the same state.
         g.invoke_sidebar_open_grid(3);

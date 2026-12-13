@@ -12,9 +12,9 @@
 //   clear_browse_results     on leaving Browse All (from discover's on_nav_selected): rebuild only
 //                            after a search, reset the search field focus
 //   handle_key               keyboard dispatch for the browse list / sidebar
-//   NavStop / next_stop      the sidebar's rows as shown (Home's dashboards / Library's grids only
-//                            while the cursor is in their group; Library's heading lands on its
-//                            first/last grid; Discover only with Seerr enabled) — unit-tested
+//   NavStop / next_stop      the sidebar's rows as shown (Home's dashboards and Library's grids
+//                            always; Library's heading passed by; Discover only with Seerr
+//                            enabled) — unit-tested
 //   sidebar_nav              sidebar Up/Down: next_stop, then AppState.sidebar-open-nav / -open-grid
 //                            (the functions the clicks use) or Search
 //   wire_play_item           callbacks moved from main() (0.5.0 step 3): play from the Browse list
@@ -576,15 +576,13 @@ pub(crate) fn handle_key(action: &crate::keys::Action, g: &AppState) -> bool {
 }
 
 /// A place the sidebar cursor can be — the rows layout.slint draws. Home's dashboards and Library's
-/// grids are shown only while the cursor is in their group (AppState.nav-home-open /
-/// nav-library-open), and Library's heading is not a place of its own: the cursor lands on its first
-/// grid going down, its last going up.
+/// grids are always shown; Library's heading is not a place of its own (the cursor goes from Music's
+/// dashboard straight to the TV Shows grid and back).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NavStop {
     Home,
     /// A dashboard, nav 1–4.
     Dashboard(i32),
-    LibraryHeading,
     /// A library grid, nav 1–4 + show-library.
     Grid(i32),
     Search,
@@ -614,7 +612,6 @@ impl NavStop {
         match self {
             Self::Home => 0,
             Self::Dashboard(n) | Self::Grid(n) => n,
-            Self::LibraryHeading => 1,
             Self::Search => 5,
             Self::Discover => 6,
             Self::Profile => 7,
@@ -624,18 +621,12 @@ impl NavStop {
     }
 }
 
-/// The sidebar's rows, top to bottom, as they are shown with the cursor on `at` (Discover only with
-/// Seerr enabled — a hidden tab can't take the cursor).
-fn visible_stops(at: NavStop, seerr_on: bool) -> Vec<NavStop> {
+/// The sidebar's rows the cursor can stop on, top to bottom (Discover only with Seerr enabled — a
+/// hidden tab can't take the cursor).
+fn visible_stops(seerr_on: bool) -> Vec<NavStop> {
     let mut rows = vec![NavStop::Home];
-    if matches!(at, NavStop::Home | NavStop::Dashboard(_)) {
-        rows.extend((1..=4).map(NavStop::Dashboard));
-    }
-    if matches!(at, NavStop::Grid(_)) {
-        rows.extend((1..=4).map(NavStop::Grid));
-    } else {
-        rows.push(NavStop::LibraryHeading);
-    }
+    rows.extend((1..=4).map(NavStop::Dashboard));
+    rows.extend((1..=4).map(NavStop::Grid));
     rows.push(NavStop::Search);
     if seerr_on {
         rows.push(NavStop::Discover);
@@ -644,16 +635,11 @@ fn visible_stops(at: NavStop, seerr_on: bool) -> Vec<NavStop> {
     rows
 }
 
-/// The row above (`dir` < 0) or below `at`, wrapping at the ends; Library's heading becomes its
-/// first grid going down, its last going up.
+/// The row above (`dir` < 0) or below `at`, wrapping at the ends.
 pub(crate) fn next_stop(at: NavStop, dir: i32, seerr_on: bool) -> NavStop {
-    let rows = visible_stops(at, seerr_on);
+    let rows = visible_stops(seerr_on);
     let at_row = rows.iter().position(|r| *r == at).unwrap_or(0) as i32;
-    let next = rows[(at_row + dir.signum()).rem_euclid(rows.len() as i32) as usize];
-    match next {
-        NavStop::LibraryHeading => NavStop::Grid(if dir < 0 { 4 } else { 1 }),
-        stop => stop,
-    }
+    rows[(at_row + dir.signum()).rem_euclid(rows.len() as i32) as usize]
 }
 
 /// Sidebar Up/Down: moves to the next row (next_stop) and opens it — a dashboard or page through
@@ -760,8 +746,8 @@ mod sidebar_tests {
     use super::{NavStop, next_stop};
     use NavStop::*;
 
-    /// Up/Down follow the rows as shown: a group's entries only while the cursor is in it, Library's
-    /// heading resolved to its first/last grid, Discover only with Seerr, wrapping at the ends.
+    /// Up/Down follow the rows as shown: both groups' entries always, Library's heading passed by,
+    /// Discover only with Seerr, wrapping at the ends.
     #[test]
     fn the_sidebar_moves_through_the_rows_it_shows() {
         let down = |at| next_stop(at, 1, true);
@@ -779,7 +765,8 @@ mod sidebar_tests {
 
         assert_eq!(up(Home), Quit);
         assert_eq!(up(Dashboard(1)), Home);
-        assert_eq!(up(Grid(1)), Home);
+        assert_eq!(up(Dashboard(2)), Dashboard(1));
+        assert_eq!(up(Grid(1)), Dashboard(4));
         assert_eq!(up(Grid(2)), Grid(1));
         assert_eq!(up(Search), Grid(4));
         assert_eq!(up(Discover), Search);

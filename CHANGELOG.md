@@ -30,9 +30,9 @@ are bumped together as one step, not separately.
   Account too and follows "Remember this login". If the server has Quick
   Connect turned off, the login screen says so.
 - **Improved: a sidebar that shows where everything is.** Home now has its
-  four dashboards (TV Shows, Movies, Collections, Music) indented below it while
-  you're there, and a new Library entry holds the full grids of everything on
-  the server — TV Shows, Movies, Collections, Music — which used to hide behind
+  four dashboards (TV Shows, Movies, Collections, Music) indented below it, and
+  a new Library entry holds the full grids of everything on the server — TV
+  Shows, Movies, Collections, Music — always in view, which used to hide behind
   OK on a dashboard's entry (or a double-click). A grid shows as soon as the
   cursor lands on its entry; Right or OK goes in, Back or Left at the edge comes
   back to the sidebar. OK on a dashboard's entry now goes into its rows.

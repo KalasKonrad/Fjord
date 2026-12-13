@@ -1,8 +1,8 @@
 // ── fjord-app · layout.slint ─────────────────────────────────────────────────
 //   AppShell  sidebar: Home (nav 0) with its dashboards TV Shows/Movies/Collections/Music (nav 1–4)
-//             indented below while Home's group is open (AppState.nav-home-open); Library, a group
-//             heading, with the same four as library grids (nav 1–4 + show-library) while its group
-//             is open (nav-library-open); Search (nav 5, the Browse screen); Discover (nav 6, hidden
+//             always shown indented below; Library, a group heading, with the same four as library
+//             grids (nav 1–4 + show-library), also always shown; an entry is lit only in its own
+//             group (show-library); Search (nav 5, the Browse screen); Discover (nav 6, hidden
 //             unless settings-seerr-enabled); Profile (nav 7 — avatar + name row, opens the sidebar
 //             quick-menu); Settings; Quit. Clicks go through AppState.sidebar-open-nav /
 //             sidebar-open-grid, the same functions the keys use. + content area slot
@@ -64,13 +64,14 @@ export component AppShell inherits HorizontalLayout {
                 }
             }
 
-            // Home's dashboards, only while the cursor is in Home's group.
-            if AppState.nav-home-open: VerticalLayout {
+            // Home's dashboards — always shown (they used to open only while the cursor was in
+            // Home's group, which made the list jump about); lit only while no grid is showing.
+            VerticalLayout {
                 spacing: Theme.sp-xs;
                 for label[i] in ["TV Shows", "Movies", "Collections", "Music"]: NavItem {
                     label: label;
                     indented: true;
-                    active: AppState.active-nav == i + 1;
+                    active: !AppState.show-library && AppState.active-nav == i + 1;
                     clicked => {
                         AppState.sidebar-open-nav(i + 1);
                     }
@@ -78,7 +79,7 @@ export component AppShell inherits HorizontalLayout {
             }
 
             // Library is a group heading, not an entry of its own: a click opens its first grid,
-            // the keys land on its first (Down) or last (Up) grid (browse.rs's NavStop).
+            // the keys pass it by (browse.rs's NavStop: Music's dashboard ↔ the TV Shows grid).
             NavItem {
                 label: "Library";
                 active: false;
@@ -87,14 +88,14 @@ export component AppShell inherits HorizontalLayout {
                 }
             }
 
-            // Library's grids (everything of a type on the server), only while the cursor is in
-            // Library's group.
-            if AppState.nav-library-open: VerticalLayout {
+            // Library's grids (everything of a type on the server), always shown; lit only while
+            // that grid is showing (the same nav as Home's dashboard of that type).
+            VerticalLayout {
                 spacing: Theme.sp-xs;
                 for label[i] in ["TV Shows", "Movies", "Collections", "Music"]: NavItem {
                     label: label;
                     indented: true;
-                    active: AppState.active-nav == i + 1;
+                    active: AppState.show-library && AppState.active-nav == i + 1;
                     clicked => {
                         AppState.sidebar-open-grid(i + 1);
                     }
