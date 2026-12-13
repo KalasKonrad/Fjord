@@ -133,6 +133,7 @@ pub(crate) fn reset_session_state(
         let g = AppState::get(&w);
         g.set_show_browse(false);
         g.set_show_library(false);
+        g.set_library_sidebar_focused(false);
         // The stacked pages (Detail, Series, Season, Person, Collection, Album, Artist, Request
         // Detail/Options, Calendar, Blocklist) close and their open order (keys::open_screen)
         // starts over.

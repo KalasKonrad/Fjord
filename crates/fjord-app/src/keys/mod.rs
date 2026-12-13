@@ -376,7 +376,7 @@ pub(crate) fn handle_key(
             let Some(action) = action else {
                 return false;
             };
-            dispatch_library(&action, &g)
+            dispatch_library(&action, repeat, &g)
                 || focus_bar_on_up(&action, window)
                 || focus_bar_on_down(&action, window)
         }
@@ -475,6 +475,7 @@ fn nav_to(window: &crate::MainWindow, nav: i32) {
     let g = crate::AppState::get(window);
     g.set_show_browse(false);
     g.set_show_library(false);
+    g.set_library_sidebar_focused(false);
     g.set_library_header_focused(false);
     g.set_library_scrubber_focused(false);
     g.set_focused_section(-1);

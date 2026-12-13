@@ -1,5 +1,6 @@
 // ── fjord-app · chrome.slint ─────────────────────────────────────────────────
-//   NavItem            sidebar row (icon + label + one "selected" state); nav-ring-width + a sidebar FocusHalo
+//   NavItem            sidebar row (icon + label + one "selected" state); nav-ring-width + a sidebar FocusHalo;
+//                      `indented` for a group's entries (Home's dashboards, Library's grids)
 //   LoadingSpinner     animated ring (speed-scaled dot rhythm)
 //   ToastNotification  bottom-centre message pill (dismissed by main.slint's Timer)
 //   SidebarProfileMenu quick-menu from the sidebar's profile row (rows pushed by Rust)
@@ -12,13 +13,14 @@ import { FocusHalo, PressPulse } from "focus.slint";
 export component NavItem inherits Rectangle {
     in property <string> label;
     in property <bool> active: false;
+    // An entry of a sidebar group (layout.slint): further in, a little shorter.
+    in property <bool> indented: false;
     callback clicked;
-    callback double-clicked;
 
-    height: 40px;
+    height: indented ? 36px : 40px;
     border-radius: Theme.radius;
     // One "selected" state for every sidebar item (no brighter tier for "the sidebar has
-    // keyboard focus") — Browse All and Settings switch AppMode the moment the cursor lands
+    // keyboard focus") — Search and Settings switch AppMode the moment the cursor lands
     // on them, so a two-tier look made them inconsistent with the dashboard items.
     background: active ? Theme.accent-muted
         : ta.has-hover ? Theme.surface-raised
@@ -46,19 +48,18 @@ export component NavItem inherits Rectangle {
 
     ta := TouchArea {
         clicked => { root.clicked(); }
-        double-clicked => { root.double-clicked(); }
     }
 
     HorizontalLayout {
-        padding-left: Theme.sp;
+        padding-left: indented ? Theme.sp + Theme.sp-md : Theme.sp;
         spacing: Theme.sp-md;
         alignment: start;
 
         Rectangle {
             width: 6px;
             Rectangle {
-                width: 6px;
-                height: 6px;
+                width: indented ? 4px : 6px;
+                height: self.width;
                 border-radius: self.width / 2;
                 y: (parent.height - self.height) / 2;
                 background: active ? Theme.accent : Theme.text-subtle;
@@ -71,6 +72,10 @@ export component NavItem inherits Rectangle {
             font-size: Theme.fs-base * AppState.text-scale;
             font-weight: active ? 600 : 400;
             vertical-alignment: center;
+            // An indented "Collections" at Huge text nearly fills the 200 px sidebar; a wider
+            // system font elides instead of running past the edge.
+            overflow: elide;
+            horizontal-stretch: 1;
         }
     }
 }

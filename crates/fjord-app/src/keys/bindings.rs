@@ -527,7 +527,7 @@ pub fn remappable_actions() -> Vec<(Action, &'static str, ActionMap)> {
         (Action::NavMovies, "Nav: Movies", Normal),
         (Action::NavTV, "Nav: TV", Normal),
         (Action::NavSettings, "Nav: Settings", Normal),
-        (Action::OpenBrowse, "Open Browse", Normal),
+        (Action::OpenBrowse, "Open Search", Normal),
         (Action::Fullscreen, "Toggle Fullscreen", Normal),
         (Action::Quit, "Quit", Normal),
         // Normal map — item actions

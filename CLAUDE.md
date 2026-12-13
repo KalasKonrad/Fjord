@@ -192,6 +192,9 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
 - A card row's height is `AppState.row-h(card-h)` (title + cards + zoom room) — never `card-h + row-chrome-h` by hand;
   a focusable picture zooms with `transform-scale-x/-y: AppState.zoom(focused)` (+ `z`), and whatever scrolls it keeps
   `AppState.zoom-pad(size)` of room or anchors edge items inward (`MediaCard.zoom-anchor-x/-y`).
+- The sidebar (layout.slint) and its Up/Down are one list: `browse::NavStop`/`next_stop` mirror the rows layout.slint
+  shows (Home's dashboards / Library's grids only while the cursor is in their group, `nav-home-open`/`nav-library-open`).
+  An entry is selected only through `AppState.sidebar-open-nav(nav)` / `sidebar-open-grid(nav)` — the clicks and the keys.
 - Dashboard rows and Discover's landing rows are lists in AppState (`home-rows` … `music-rows`, `discover-rows`:
   `DashRow { title, items, discover }`, index = row number) drawn by home.slint's `CardRows` (dashboards through
   `DashboardView`); keyboard nav reads the same lists (`nav-rows()`). A new row: append it there, to the

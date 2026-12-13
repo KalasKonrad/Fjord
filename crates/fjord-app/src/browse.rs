@@ -12,8 +12,11 @@
 //   clear_browse_results     on leaving Browse All (from discover's on_nav_selected): rebuild only
 //                            after a search, reset the search field focus
 //   handle_key               keyboard dispatch for the browse list / sidebar
-//   sidebar_nav              sidebar Up/Down cycle (Discover only with Seerr enabled; Profile
-//                            always, before Settings)
+//   NavStop / next_stop      the sidebar's rows as shown (Home's dashboards / Library's grids only
+//                            while the cursor is in their group; Library's heading lands on its
+//                            first/last grid; Discover only with Seerr enabled) — unit-tested
+//   sidebar_nav              sidebar Up/Down: next_stop, then AppState.sidebar-open-nav / -open-grid
+//                            (the functions the clicks use) or Search
 //   wire_play_item           callbacks moved from main() (0.5.0 step 3): play from the Browse list
 // ─────────────────────────────────────────────────────────────────────────────
 use std::sync::Arc;
@@ -572,74 +575,122 @@ pub(crate) fn handle_key(action: &crate::keys::Action, g: &AppState) -> bool {
     }
 }
 
+/// A place the sidebar cursor can be — the rows layout.slint draws. Home's dashboards and Library's
+/// grids are shown only while the cursor is in their group (AppState.nav-home-open /
+/// nav-library-open), and Library's heading is not a place of its own: the cursor lands on its first
+/// grid going down, its last going up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NavStop {
+    Home,
+    /// A dashboard, nav 1–4.
+    Dashboard(i32),
+    LibraryHeading,
+    /// A library grid, nav 1–4 + show-library.
+    Grid(i32),
+    Search,
+    Discover,
+    Profile,
+    Settings,
+    Quit,
+}
+
+impl NavStop {
+    /// Where the cursor is, from active-nav and show-library.
+    pub(crate) fn current(nav: i32, show_library: bool) -> Self {
+        match nav {
+            1..=4 if show_library => Self::Grid(nav),
+            1..=4 => Self::Dashboard(nav),
+            5 => Self::Search,
+            6 => Self::Discover,
+            7 => Self::Profile,
+            10 => Self::Settings,
+            11 => Self::Quit,
+            _ => Self::Home,
+        }
+    }
+
+    /// Its active-nav.
+    pub(crate) fn nav(self) -> i32 {
+        match self {
+            Self::Home => 0,
+            Self::Dashboard(n) | Self::Grid(n) => n,
+            Self::LibraryHeading => 1,
+            Self::Search => 5,
+            Self::Discover => 6,
+            Self::Profile => 7,
+            Self::Settings => 10,
+            Self::Quit => 11,
+        }
+    }
+}
+
+/// The sidebar's rows, top to bottom, as they are shown with the cursor on `at` (Discover only with
+/// Seerr enabled — a hidden tab can't take the cursor).
+fn visible_stops(at: NavStop, seerr_on: bool) -> Vec<NavStop> {
+    let mut rows = vec![NavStop::Home];
+    if matches!(at, NavStop::Home | NavStop::Dashboard(_)) {
+        rows.extend((1..=4).map(NavStop::Dashboard));
+    }
+    if matches!(at, NavStop::Grid(_)) {
+        rows.extend((1..=4).map(NavStop::Grid));
+    } else {
+        rows.push(NavStop::LibraryHeading);
+    }
+    rows.push(NavStop::Search);
+    if seerr_on {
+        rows.push(NavStop::Discover);
+    }
+    rows.extend([NavStop::Profile, NavStop::Settings, NavStop::Quit]);
+    rows
+}
+
+/// The row above (`dir` < 0) or below `at`, wrapping at the ends; Library's heading becomes its
+/// first grid going down, its last going up.
+pub(crate) fn next_stop(at: NavStop, dir: i32, seerr_on: bool) -> NavStop {
+    let rows = visible_stops(at, seerr_on);
+    let at_row = rows.iter().position(|r| *r == at).unwrap_or(0) as i32;
+    let next = rows[(at_row + dir.signum()).rem_euclid(rows.len() as i32) as usize];
+    match next {
+        NavStop::LibraryHeading => NavStop::Grid(if dir < 0 { 4 } else { 1 }),
+        stop => stop,
+    }
+}
+
+/// Sidebar Up/Down: moves to the next row (next_stop) and opens it — a dashboard or page through
+/// AppState.sidebar-open-nav, a library grid through sidebar-open-grid (shown at once, the keys
+/// stay here), Search like before.
 pub(crate) fn sidebar_nav(g: &AppState, dir: i32) {
+    let at = NavStop::current(g.get_active_nav(), g.get_show_library());
     g.set_show_library(false);
+    g.set_library_sidebar_focused(false);
     g.set_show_browse(false);
     g.set_settings_section("".into());
     g.set_settings_focused("".into());
     g.set_settings_dropdown_open(false);
     g.set_keybinding_focused(-1);
-    let nav = g.get_active_nav();
 
     // Up from the topmost sidebar item: focus the mini-player bar when it is visible.
-    if dir < 0 && nav == 0 && g.get_has_background_player() && !g.get_is_playing() {
+    if dir < 0 && at == NavStop::Home && g.get_has_background_player() && !g.get_is_playing() {
         g.set_float_card_focused(0);
         return;
     }
 
-    // Discover (nav 6) is in the cycle only when Seerr is enabled (a hidden tab can't take the
-    // cursor). Profile (nav 7) always is, right before Settings.
     let seerr_on = g.get_settings_seerr_enabled();
-    let next = if dir < 0 {
-        match nav {
-            0 => 11,
-            11 => 10,
-            10 => 7,
-            7 => {
-                if seerr_on {
-                    6
-                } else {
-                    5
-                }
-            }
-            6 => 5,
-            5 => 4,
-            4 => 3,
-            3 => 2,
-            2 => 1,
-            _ => 0,
-        }
-    } else {
-        match nav {
-            0 => 1,
-            1 => 2,
-            2 => 3,
-            3 => 4,
-            4 => 5,
-            5 => {
-                if seerr_on {
-                    6
-                } else {
-                    7
-                }
-            }
-            6 => 7,
-            7 => 10,
-            10 => 11,
-            _ => 0,
-        }
-    };
+    let next = next_stop(at, dir, seerr_on);
     debug!(
-        "sidebar_nav: dir={dir} nav={nav} -> next={next} seerr_on={seerr_on} current_item={} show_browse_before={}",
-        g.get_current_item(),
-        g.get_show_browse()
+        "sidebar_nav: dir={dir} {at:?} -> {next:?} seerr_on={seerr_on} current_item={}",
+        g.get_current_item()
     );
-    g.set_active_nav(next);
-    if next == 5 {
-        g.set_show_browse(true);
-        g.invoke_browse_search_clear();
+    match next {
+        NavStop::Grid(nav) => g.invoke_sidebar_open_grid(nav),
+        NavStop::Search => {
+            g.set_active_nav(5);
+            g.set_show_browse(true);
+            g.invoke_browse_search_clear();
+            g.invoke_nav_selected(5);
+        }
+        stop => g.invoke_sidebar_open_nav(stop.nav()),
     }
-    g.invoke_nav_selected(next);
 }
 
 // ── wire_play_item (moved from main(), 0.5.0 step 3) ─────────────────────
@@ -701,5 +752,65 @@ pub(crate) fn wire_play_item(
                 });
             });
         });
+    }
+}
+
+#[cfg(test)]
+mod sidebar_tests {
+    use super::{NavStop, next_stop};
+    use NavStop::*;
+
+    /// Up/Down follow the rows as shown: a group's entries only while the cursor is in it, Library's
+    /// heading resolved to its first/last grid, Discover only with Seerr, wrapping at the ends.
+    #[test]
+    fn the_sidebar_moves_through_the_rows_it_shows() {
+        let down = |at| next_stop(at, 1, true);
+        let up = |at| next_stop(at, -1, true);
+        assert_eq!(down(Home), Dashboard(1));
+        assert_eq!(down(Dashboard(1)), Dashboard(2));
+        assert_eq!(down(Dashboard(4)), Grid(1));
+        assert_eq!(down(Grid(1)), Grid(2));
+        assert_eq!(down(Grid(4)), Search);
+        assert_eq!(down(Search), Discover);
+        assert_eq!(down(Discover), Profile);
+        assert_eq!(down(Profile), Settings);
+        assert_eq!(down(Settings), Quit);
+        assert_eq!(down(Quit), Home);
+
+        assert_eq!(up(Home), Quit);
+        assert_eq!(up(Dashboard(1)), Home);
+        assert_eq!(up(Grid(1)), Home);
+        assert_eq!(up(Grid(2)), Grid(1));
+        assert_eq!(up(Search), Grid(4));
+        assert_eq!(up(Discover), Search);
+        assert_eq!(up(Profile), Discover);
+
+        // Without Seerr there's no Discover row.
+        assert_eq!(next_stop(Search, 1, false), Profile);
+        assert_eq!(next_stop(Profile, -1, false), Search);
+        assert_eq!(next_stop(Settings, -1, false), Profile);
+        assert_eq!(next_stop(Quit, 1, false), Home);
+    }
+
+    #[test]
+    fn the_cursor_position_comes_from_the_nav_and_the_grid_flag() {
+        assert_eq!(NavStop::current(0, false), Home);
+        assert_eq!(NavStop::current(2, false), Dashboard(2));
+        assert_eq!(NavStop::current(2, true), Grid(2));
+        assert_eq!(NavStop::current(5, false), Search);
+        assert_eq!(NavStop::current(10, false), Settings);
+        for stop in [
+            Home,
+            Dashboard(3),
+            Grid(3),
+            Search,
+            Discover,
+            Profile,
+            Settings,
+            Quit,
+        ] {
+            let grid = matches!(stop, Grid(_));
+            assert_eq!(NavStop::current(stop.nav(), grid), stop);
+        }
     }
 }

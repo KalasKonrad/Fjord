@@ -1,8 +1,11 @@
 // ── fjord-app · layout.slint ─────────────────────────────────────────────────
-//   AppShell  sidebar (NavItems: Home/TV Shows/Movies/Collections/Music(nav=4)/Browse All/
-//             Discover(nav=6, hidden unless settings-seerr-enabled)/Profile(nav=7 — avatar +
-//             name row, opens the sidebar quick-menu)/Settings/Quit + mini-player card) +
-//             content area slot
+//   AppShell  sidebar: Home (nav 0) with its dashboards TV Shows/Movies/Collections/Music (nav 1–4)
+//             indented below while Home's group is open (AppState.nav-home-open); Library, a group
+//             heading, with the same four as library grids (nav 1–4 + show-library) while its group
+//             is open (nav-library-open); Search (nav 5, the Browse screen); Discover (nav 6, hidden
+//             unless settings-seerr-enabled); Profile (nav 7 — avatar + name row, opens the sidebar
+//             quick-menu); Settings; Quit. Clicks go through AppState.sidebar-open-nav /
+//             sidebar-open-grid, the same functions the keys use. + content area slot
 // ─────────────────────────────────────────────────────────────────────────────
 import { Theme } from "theme.slint";
 import { AppState } from "app_state.slint";
@@ -57,111 +60,53 @@ export component AppShell inherits HorizontalLayout {
                 label: "Home";
                 active: AppState.active-nav == 0;
                 clicked => {
-                    AppState.show-browse = false;
-                    AppState.show-library = false;
-                    AppState.active-nav = 0;
-                    AppState.nav-selected(0);
-                    AppState.focused-section = -1;
+                    AppState.sidebar-open-nav(0);
                 }
             }
 
+            // Home's dashboards, only while the cursor is in Home's group.
+            if AppState.nav-home-open: VerticalLayout {
+                spacing: Theme.sp-xs;
+                for label[i] in ["TV Shows", "Movies", "Collections", "Music"]: NavItem {
+                    label: label;
+                    indented: true;
+                    active: AppState.active-nav == i + 1;
+                    clicked => {
+                        AppState.sidebar-open-nav(i + 1);
+                    }
+                }
+            }
+
+            // Library is a group heading, not an entry of its own: a click opens its first grid,
+            // the keys land on its first (Down) or last (Up) grid (browse.rs's NavStop).
             NavItem {
-                label: "TV Shows";
-                active: AppState.active-nav == 1;
+                label: "Library";
+                active: false;
                 clicked => {
-                    AppState.show-browse = false;
-                    AppState.show-library = false;
-                    AppState.active-nav = 1;
-                    AppState.nav-selected(1);
-                    AppState.focused-section = -1;
+                    AppState.sidebar-open-grid(1);
                 }
-                double-clicked => {
-                    AppState.active-nav = 1;
-                    AppState.nav-selected(1);
-                    AppState.show-browse = false;
-                    AppState.library-focused = 0;
-                    AppState.library-focused-row = 0;
-                    AppState.focused-section = -1;
-                    AppState.library-search-clear();
-                    AppState.open-library(1);
-                    AppState.show-library = true;
+            }
+
+            // Library's grids (everything of a type on the server), only while the cursor is in
+            // Library's group.
+            if AppState.nav-library-open: VerticalLayout {
+                spacing: Theme.sp-xs;
+                for label[i] in ["TV Shows", "Movies", "Collections", "Music"]: NavItem {
+                    label: label;
+                    indented: true;
+                    active: AppState.active-nav == i + 1;
+                    clicked => {
+                        AppState.sidebar-open-grid(i + 1);
+                    }
                 }
             }
 
             NavItem {
-                label: "Movies";
-                active: AppState.active-nav == 2;
-                clicked => {
-                    AppState.show-browse = false;
-                    AppState.show-library = false;
-                    AppState.active-nav = 2;
-                    AppState.nav-selected(2);
-                    AppState.focused-section = -1;
-                }
-                double-clicked => {
-                    AppState.active-nav = 2;
-                    AppState.nav-selected(2);
-                    AppState.show-browse = false;
-                    AppState.library-focused = 0;
-                    AppState.library-focused-row = 0;
-                    AppState.focused-section = -1;
-                    AppState.library-search-clear();
-                    AppState.open-library(2);
-                    AppState.show-library = true;
-                }
-            }
-
-            NavItem {
-                label: "Collections";
-                active: AppState.active-nav == 3;
-                clicked => {
-                    AppState.show-browse = false;
-                    AppState.show-library = false;
-                    AppState.active-nav = 3;
-                    AppState.nav-selected(3);
-                    AppState.focused-section = -1;
-                }
-                double-clicked => {
-                    AppState.active-nav = 3;
-                    AppState.nav-selected(3);
-                    AppState.show-browse = false;
-                    AppState.library-focused = 0;
-                    AppState.library-focused-row = 0;
-                    AppState.focused-section = -1;
-                    AppState.library-search-clear();
-                    AppState.open-library(3);
-                    AppState.show-library = true;
-                }
-            }
-
-            NavItem {
-                label: "Music";
-                active: AppState.active-nav == 4;
-                clicked => {
-                    AppState.show-browse = false;
-                    AppState.show-library = false;
-                    AppState.active-nav = 4;
-                    AppState.nav-selected(4);
-                    AppState.focused-section = -1;
-                }
-                double-clicked => {
-                    AppState.active-nav = 4;
-                    AppState.nav-selected(4);
-                    AppState.show-browse = false;
-                    AppState.library-focused = 0;
-                    AppState.library-focused-row = 0;
-                    AppState.focused-section = -1;
-                    AppState.library-search-clear();
-                    AppState.open-library(4);
-                    AppState.show-library = true;
-                }
-            }
-
-            NavItem {
-                label: "Browse All";
+                label: "Search";
                 active: AppState.active-nav == 5;
                 clicked => {
                     AppState.show-library = false;
+                    AppState.library-sidebar-focused = false;
                     AppState.show-browse = true;
                     AppState.active-nav = 5;
                     AppState.nav-selected(5);
@@ -175,11 +120,7 @@ export component AppShell inherits HorizontalLayout {
                 label: "Discover";
                 active: AppState.active-nav == 6;
                 clicked => {
-                    AppState.show-browse = false;
-                    AppState.show-library = false;
-                    AppState.active-nav = 6;
-                    AppState.nav-selected(6);
-                    AppState.focused-section = -1;
+                    AppState.sidebar-open-nav(6);
                 }
             }
 

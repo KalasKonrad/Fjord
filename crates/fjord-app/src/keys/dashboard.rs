@@ -1,6 +1,7 @@
 // ── fjord-app · keys/dashboard.rs ────────────────────────────────────────────
 //   handle_global_shortcuts  F/Ctrl+Q/B/1/2/3/S shortcuts shared between Dashboard and Settings
-//   dispatch_dashboard  content grid nav + item actions
+//   dispatch_dashboard  content grid nav + item actions; Enter/Right on a dashboard's sidebar entry go
+//                       into its rows (the grids have their own entries under Library)
 //   focus_bar_on_up / focus_bar_on_down  music-bar / mini-player-bar focus fallbacks
 // ─────────────────────────────────────────────────────────────────────────────
 use super::*;
@@ -60,14 +61,20 @@ pub(crate) fn handle_global_shortcuts(action: &Action, window: &crate::MainWindo
             true
         }
         Action::OpenBrowse => {
+            // Search, as if picked in the sidebar: its entry lights up and the groups close (the
+            // sidebar used to stay on the entry B was pressed on).
             let g = crate::AppState::get(window);
             if g.get_active_nav() < 10 {
                 g.set_show_library(false);
+                g.set_library_sidebar_focused(false);
                 g.set_library_scrubber_focused(false);
                 g.set_settings_section("".into());
                 g.set_settings_focused("".into());
+                g.set_focused_section(-1);
+                g.set_active_nav(5);
                 g.set_show_browse(true);
                 g.invoke_browse_search_clear();
+                g.invoke_nav_selected(5);
             }
             true
         }
@@ -232,17 +239,13 @@ pub(crate) fn dispatch_dashboard(
             return true;
         }
         if nav < 10 {
+            // Enter on a dashboard's entry goes into its rows, like Right; the library grids have
+            // their own entries under Library (sidebar groups, 2026-12-13).
             if nav == 5 {
-                // Browse All
+                // Search (the Browse screen)
                 if g.get_media_items().row_count() > 0 {
                     g.set_current_item(0);
                 }
-            } else if nav == 1 || nav == 2 || nav == 3 || nav == 4 {
-                g.set_show_library(true);
-                g.set_library_focused(0);
-                g.set_library_focused_row(0);
-                g.set_library_header_focused(false);
-                g.invoke_open_library(nav);
             } else {
                 g.set_focused_section(g.invoke_find_first_section());
                 g.set_focused_card(0);

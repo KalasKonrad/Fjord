@@ -4,8 +4,10 @@
 //                         card-focused(int) callbacks for Discover-style rows (whole card for the
 //                         Discover menu; clicked index syncs keyboard focus)
 //   LibraryGrid           2-D poster grid for full library browse (70px top bar, Back at x/y 16
-//                         like every page; Back button ring when
-//                         library-back-focused; search caret at library-query-cursor); edge cards zoom
+//                         like every page — it hands the keys back to the sidebar; Back button ring when
+//                         library-back-focused; search caret at library-query-cursor); no card ring while
+//                         the sidebar has the keys (library-sidebar-focused) — every click into the grid
+//                         takes them (focus-bar/-scrubber, search field, cards); edge cards zoom
 //                         inward, the focused card's row is raised (z) — as in the Discover/artist/collection grids
 //   Card sizes            SectionRow's default and the grid's cards scale with AppState.card-scale
 //                         (Settings → Interface → Card size); the dashboards pass dash-cw/-ch (scaled too)
@@ -118,6 +120,7 @@ export component LibraryGrid inherits Rectangle {
     // A click on the bar or the letter strip takes the focus there first, like the keys
     // (CLAUDE.md: mouse = remote) — the bar's cursor numbering is keys/library.rs's.
     function focus-bar(cursor: int) {
+        AppState.library-sidebar-focused = false;
         AppState.library-back-focused = false;
         AppState.library-scrubber-focused = false;
         AppState.library-header-focused = false;
@@ -125,6 +128,7 @@ export component LibraryGrid inherits Rectangle {
         AppState.library-sort-cursor = cursor;
     }
     function focus-scrubber(letter: int) {
+        AppState.library-sidebar-focused = false;
         AppState.library-back-focused = false;
         AppState.library-sort-focused = false;
         AppState.library-header-focused = false;
@@ -159,12 +163,13 @@ export component LibraryGrid inherits Rectangle {
                     text: "← Back";
                     width: 88px * AppState.text-scale;
                     kbd-focused: AppState.library-back-focused;
+                    // Back to the grid's Library entry in the sidebar (the grid stays, as on Back).
                     clicked => {
-                        AppState.show-library = false;
                         AppState.library-header-focused = false;
                         AppState.library-sort-focused = false;
                         AppState.library-back-focused = false;
-                        AppState.library-search-clear();
+                        AppState.library-scrubber-focused = false;
+                        AppState.library-sidebar-focused = true;
                     }
                 }
 
@@ -441,6 +446,7 @@ export component LibraryGrid inherits Rectangle {
                 TouchArea {
                     mouse-cursor: MouseCursor.text;
                     clicked => {
+                        AppState.library-sidebar-focused = false;
                         AppState.library-header-focused = true;
                         AppState.library-sort-focused = false;
                         AppState.library-back-focused = false;
@@ -536,9 +542,10 @@ export component LibraryGrid inherits Rectangle {
                             visible: idx < AppState.library-display.length;
                             item: AppState.library-display[idx];
                             width: card-w;
-                            // No card ring while focus is in another zone (search, sort bar, alphabet scrubber, Back) —
-                            // like every other grid screen.
+                            // No card ring while focus is in another zone (search, sort bar, alphabet scrubber, Back,
+                            // the sidebar) — like every other grid screen.
                             focused: idx == AppState.library-focused
+                                && !AppState.library-sidebar-focused
                                 && !AppState.library-header-focused
                                 && !AppState.library-sort-focused
                                 && !AppState.library-back-focused
@@ -546,6 +553,7 @@ export component LibraryGrid inherits Rectangle {
                             clicked => {
                                 // Sync keyboard focus to the clicked card so Back
                                 // returns the cursor to where the user actually was.
+                                AppState.library-sidebar-focused = false;
                                 AppState.library-focused = idx;
                                 AppState.library-focused-row = row-idx;
                                 let c = AppState.library-display[idx];
@@ -554,6 +562,7 @@ export component LibraryGrid inherits Rectangle {
                             }
                             // Focus the card first, like a click (the menu returns to it when it closes).
                             right-clicked => {
+                                AppState.library-sidebar-focused = false;
                                 AppState.library-focused = idx;
                                 AppState.library-focused-row = row-idx;
                                 let c = AppState.library-display[idx];

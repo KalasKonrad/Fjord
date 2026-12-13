@@ -29,6 +29,14 @@ are bumped together as one step, not separately.
   Quick Connect) — no password to type with the remote. It works for Add
   Account too and follows "Remember this login". If the server has Quick
   Connect turned off, the login screen says so.
+- **Improved: a sidebar that shows where everything is.** Home now has its
+  four dashboards (TV Shows, Movies, Collections, Music) indented below it while
+  you're there, and a new Library entry holds the full grids of everything on
+  the server — TV Shows, Movies, Collections, Music — which used to hide behind
+  OK on a dashboard's entry (or a double-click). A grid shows as soon as the
+  cursor lands on its entry; Right or OK goes in, Back or Left at the edge comes
+  back to the sidebar. OK on a dashboard's entry now goes into its rows.
+  Browse All is now called Search.
 - **Improved: the last odd spacings follow the size scale.** About fifty gaps
   and paddings of 6 and 10 px (buttons, the on-screen keyboard, the player's
   panels, the sidebar, menus, card rows) are now 8 and 12 px like the rest, so

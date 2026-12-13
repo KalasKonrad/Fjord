@@ -1,23 +1,61 @@
 // ── fjord-app · keys/library.rs ──────────────────────────────────────────────
-//   dispatch_library   keyboard nav for the library grid (4 focus states: grid → search → sort → back);
-//                      Enter on a card → open-detail (open_item.rs picks the page); Left wraps to
-//                      the row above, on the first item it goes to the header like Up
+//   dispatch_library   keyboard nav for the library grid (5 focus states: sidebar → grid → search →
+//                      sort → back). While the cursor is on the grid's Library entry
+//                      (library-sidebar-focused) Up/Down move the sidebar, Right/Enter go into the
+//                      grid (the search field when it's empty). Back, the Back button and Left at a
+//                      row's start (not held) return to the sidebar; the grid stays shown. Enter on a
+//                      card → open-detail (open_item.rs picks the page)
+//   to_sidebar         the keys back to the grid's sidebar entry
 // ─────────────────────────────────────────────────────────────────────────────
 use super::*;
 
 // ── Library grid dispatch ─────────────────────────────────────────────────────
 
-pub(crate) fn dispatch_library(action: &Action, g: &crate::AppState) -> bool {
+/// The keys back to the grid's Library entry in the sidebar; the grid stays shown and keeps its
+/// cursor, search and sort for when Right/Enter go back in.
+pub(crate) fn to_sidebar(g: &crate::AppState) {
+    g.set_library_back_focused(false);
+    g.set_library_header_focused(false);
+    g.set_library_sort_focused(false);
+    g.set_library_scrubber_focused(false);
+    g.set_library_sidebar_focused(true);
+}
+
+pub(crate) fn dispatch_library(action: &Action, repeat: bool, g: &crate::AppState) -> bool {
+    // ── The sidebar has the keys (the cursor is on the grid's Library entry) ──
+    if g.get_library_sidebar_focused() {
+        return match action {
+            Action::Up => {
+                crate::browse::sidebar_nav(g, -1);
+                true
+            }
+            Action::Down => {
+                crate::browse::sidebar_nav(g, 1);
+                true
+            }
+            Action::Right | Action::Confirm => {
+                g.set_library_sidebar_focused(false);
+                // An empty grid (nothing loaded yet, or no match) has no card to land on.
+                if g.get_library_display().row_count() == 0 {
+                    g.set_library_header_focused(true);
+                }
+                true
+            }
+            Action::SearchJump => {
+                g.set_library_sidebar_focused(false);
+                g.set_library_header_focused(true);
+                true
+            }
+            // Back on the sidebar does nothing, as on a dashboard's entry.
+            _ => false,
+        };
+    }
+
     // ── Back button focused (top bar) ─────────────────────────────────────────
     if g.get_library_back_focused() {
         return match action {
             Action::Confirm | Action::Back => {
-                g.set_library_back_focused(false);
-                g.set_show_library(false);
-                g.set_library_header_focused(false);
-                g.set_library_sort_focused(false);
-                g.set_library_scrubber_focused(false);
-                g.invoke_library_search_clear();
+                to_sidebar(g);
                 true
             }
             Action::Down => {
@@ -162,11 +200,7 @@ pub(crate) fn dispatch_library(action: &Action, g: &crate::AppState) -> bool {
 
     match action {
         Action::Back => {
-            g.set_library_back_focused(false);
-            g.set_show_library(false);
-            g.set_library_header_focused(false);
-            g.set_library_scrubber_focused(false);
-            g.invoke_library_search_clear();
+            to_sidebar(g);
             true
         }
         Action::Left => {
@@ -174,13 +208,10 @@ pub(crate) fn dispatch_library(action: &Action, g: &crate::AppState) -> bool {
             let cols = g.get_library_cols();
             if f % cols > 0 {
                 g.set_library_focused(f - 1); // within row — no scroll
-            } else if f > 0 {
-                let nf = f - 1;
-                g.set_library_focused(nf);
-                g.set_library_focused_row(nf / cols); // wrap to prev row — scroll
-            } else {
-                // The first item: to the header, like Up from the top row (9b: no dead keys).
-                g.set_library_header_focused(true);
+            } else if !repeat {
+                // A row's first card: to the sidebar, as from a dashboard's first card (a held Left
+                // stops here instead of running on into the sidebar).
+                to_sidebar(g);
             }
             true
         }
@@ -253,5 +284,114 @@ pub(crate) fn dispatch_library(action: &Action, g: &crate::AppState) -> bool {
             true
         }
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slint::{ComponentHandle, Global};
+
+    /// A key as the app routes it (keys::handle_key without the raw tiers and the key lookup).
+    fn press(w: &crate::MainWindow, action: Action) {
+        let g = crate::AppState::get(w);
+        match active_mode(&g) {
+            AppMode::Library => {
+                dispatch_library(&action, false, &g);
+            }
+            AppMode::Browse => {
+                crate::browse::handle_key(&action, &g);
+            }
+            mode => {
+                assert_eq!(mode, AppMode::Dashboard);
+                dispatch_dashboard(&action, false, w);
+            }
+        }
+    }
+
+    /// The sidebar's groups with the remote: Home's dashboards while in Home's group, Library's
+    /// grids while in Library's; a grid shows as the cursor lands on it and Right/Back/Left move
+    /// between it and the sidebar; a dashboard's Enter goes into its rows, not the grid.
+    #[test]
+    fn the_sidebar_groups_work_with_the_remote() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = crate::MainWindow::new().unwrap();
+        w.show().unwrap();
+        let g = crate::AppState::get(&w);
+        g.set_show_login(false);
+        let at = |nav: i32, grid: bool| {
+            assert_eq!(
+                (g.get_active_nav(), g.get_show_library()),
+                (nav, grid),
+                "cursor position"
+            );
+        };
+
+        assert!(g.get_nav_home_open() && !g.get_nav_library_open());
+        press(&w, Action::Down);
+        at(1, false);
+        // Enter on a dashboard's entry: its rows, not the TV Shows grid any more.
+        press(&w, Action::Confirm);
+        at(1, false);
+        g.set_focused_section(-1);
+        for _ in 0..3 {
+            press(&w, Action::Down);
+        }
+        at(4, false);
+
+        // Down from Music: Home's group closes, Library's opens on its first grid; the sidebar
+        // keeps the keys.
+        press(&w, Action::Down);
+        at(1, true);
+        assert!(!g.get_nav_home_open() && g.get_nav_library_open());
+        assert!(g.get_library_sidebar_focused() && g.get_sidebar_kb_active());
+        assert_eq!(active_mode(&g), AppMode::Library);
+
+        // Right into the grid, Left at a row's start back to the sidebar, Enter in, Back out.
+        let cards: Vec<crate::CardItem> = (0..3).map(|_| crate::CardItem::default()).collect();
+        g.set_library_display(slint::ModelRc::new(slint::VecModel::from(cards)));
+        press(&w, Action::Right);
+        assert!(!g.get_library_sidebar_focused() && !g.get_sidebar_kb_active());
+        assert!(!g.get_library_header_focused());
+        press(&w, Action::Left);
+        assert!(g.get_library_sidebar_focused());
+        press(&w, Action::Confirm);
+        assert!(!g.get_library_sidebar_focused());
+        press(&w, Action::Back);
+        assert!(g.get_library_sidebar_focused());
+        at(1, true);
+        // A held Left stops at the row's start.
+        press(&w, Action::Right);
+        assert!(dispatch_library(&Action::Left, true, &g));
+        assert!(!g.get_library_sidebar_focused());
+        press(&w, Action::Back);
+
+        // On through the grids to Search; Up comes back to the last grid.
+        for nav in 2..=4 {
+            press(&w, Action::Down);
+            at(nav, true);
+        }
+        press(&w, Action::Down);
+        assert_eq!(g.get_active_nav(), 5);
+        assert!(g.get_show_browse() && !g.get_show_library() && !g.get_nav_library_open());
+        press(&w, Action::Up);
+        at(4, true);
+        assert!(g.get_library_sidebar_focused());
+        for nav in (1..=3).rev() {
+            press(&w, Action::Up);
+            at(nav, true);
+        }
+        // Up from the first grid: Home (Library's heading isn't a stop of its own).
+        press(&w, Action::Up);
+        at(0, false);
+        assert!(g.get_nav_home_open() && !g.get_library_sidebar_focused());
+
+        // The mouse opens a grid through the same function: the same state.
+        g.invoke_sidebar_open_grid(3);
+        at(3, true);
+        assert!(g.get_library_sidebar_focused() && g.get_sidebar_kb_active());
+        g.invoke_sidebar_open_nav(0);
+        at(0, false);
+        assert!(!g.get_library_sidebar_focused());
     }
 }
