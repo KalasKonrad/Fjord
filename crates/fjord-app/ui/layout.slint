@@ -5,7 +5,8 @@
 //             group (show-library); Search (nav 5, the Browse screen); Discover (nav 6, hidden
 //             unless settings-seerr-enabled); Profile (nav 7 — avatar + name row, opens the sidebar
 //             quick-menu); Settings; Quit. Clicks go through AppState.sidebar-open-nav /
-//             sidebar-open-grid, the same functions the keys use. + content area slot
+//             sidebar-open-grid, the same functions the keys use. Two small gaps shrink when the
+//             window is too short for every row (fits 720 px). + content area slot
 // ─────────────────────────────────────────────────────────────────────────────
 import { Theme } from "theme.slint";
 import { AppState } from "app_state.slint";
@@ -52,8 +53,12 @@ export component AppShell inherits HorizontalLayout {
                 }
             }
 
+            // The two small gaps (this one and the one above Profile) give way when the window is
+            // too short for every row (1280x720: Quit would lose its bottom edge); never grow.
             Rectangle {
-                height: Theme.sp;
+                min-height: 0px;
+                preferred-height: Theme.sp;
+                max-height: Theme.sp;
             }
 
             NavItem {
@@ -130,7 +135,9 @@ export component AppShell inherits HorizontalLayout {
             }
 
             Rectangle {
-                height: 4px;
+                min-height: 0px;
+                preferred-height: 4px;
+                max-height: 4px;
             }
 
             // Sidebar profile row (active-nav 7, right before Settings in browse.rs's sidebar_nav): not
