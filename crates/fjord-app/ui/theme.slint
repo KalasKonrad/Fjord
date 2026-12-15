@@ -8,6 +8,7 @@
 //   MenuRow         one context-menu row (id, icon, icon-font, label) — context_menu.rs menu_rows
 //   ZoneSlot        one element of a page's D-pad list (id, stop) — AppState.*-buttons / *-zones
 //   KeyHint         one key hint (key, label) — AppState.key-hints, key_hints.rs
+//   LibraryEntry    one Library entry in the sidebar (name, title, nav, view-id, music-view)
 //   DashRowItem     one row in the Dashboard rows editor (title, shown)
 //   HeroInfo        the dashboard hero's content (title, meta, rating, overview, backdrop/cover)
 //   VideoRect       a video spot's logical position/size (HDR Stage 5)
@@ -209,6 +210,17 @@ export struct MenuRow {
     icon: string,
     icon-font: string,
     label: string,
+}
+
+// One entry of the sidebar's Library group (AppState.library-entries, libraries.rs): its sidebar
+// name, the grid's title, the type grid it opens (nav 1–4), the server library it's narrowed to
+// ("" = the whole type) and a music view it opens in (-1 = the remembered one).
+export struct LibraryEntry {
+    name: string,
+    title: string,
+    nav: int,
+    view-id: string,
+    music-view: int,
 }
 
 // One element of a page's D-pad list (AppState's *-buttons / *-zones): its id (the page's focus

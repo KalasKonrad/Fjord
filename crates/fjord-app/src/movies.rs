@@ -9,8 +9,9 @@
 //                                      push_library_cards (the grid fills as posters arrive)
 //   spawn_movies/collections/artists/albums/playlists_poster_loading  thin wrappers per kind
 //   wire_library                       callbacks moved from main() (0.5.0 step 3): lazy library
-//                                      grid (open_library ends browse.rs's grid wait) +
-//                                      Artists/Albums toggle
+//                                      grid (open_library ends browse.rs's grid wait; a Library
+//                                      entry's own music view; one server library's ids via
+//                                      libraries::ensure_view_ids) + Artists/Albums toggle
 //   spawn_library_fetch                the grid's list for a nav, once per session; also ws.rs's
 //                                      refresh after LibraryChanged
 //   spawn_movies_list_fetch            the movie list with or without posters (Discover needs only
@@ -331,20 +332,30 @@ pub(crate) fn wire_library(
             // Synchronously initialise sort/filter/query for this library type before any async
             // work.
             {
-                let sort_val = {
+                // A Library entry may open the Music grid in a view of its own (the server's
+                // Playlists library — libraries.rs); otherwise the profile's last view.
+                let entry_view = ww_ol.upgrade().and_then(|w| {
+                    let g = AppState::get(&w);
+                    let i = usize::try_from(g.get_library_entry()).ok()?;
+                    let e = g.get_library_entries().row_data(i)?;
+                    (e.nav == nav && e.music_view >= 0).then_some(e.music_view)
+                });
+                let (sort_val, music_view) = {
                     let s = state_ol.lock().unwrap();
                     let cp = s.config.active();
-                    match nav {
+                    let music_view = entry_view.unwrap_or(cp.library_music_view as i32);
+                    let sort = match nav {
                         1 => cp.library_series_sort,
                         2 => cp.library_movies_sort,
                         3 => cp.library_collections_sort,
-                        4 => match cp.library_music_view {
+                        4 => match music_view {
                             1 => cp.library_albums_sort,
                             2 => cp.library_playlists_sort,
                             _ => cp.library_artists_sort,
                         },
                         _ => 0,
-                    }
+                    };
+                    (sort, music_view)
                 };
                 if let Some(w) = ww_ol.upgrade() {
                     let g = AppState::get(&w);
@@ -359,11 +370,11 @@ pub(crate) fn wire_library(
                     g.set_library_back_focused(false);
                     g.set_library_has_filters(nav != 3 && nav != 4);
                     if nav == 4 {
-                        let music_view =
-                            state_ol.lock().unwrap().config.active().library_music_view as i32;
                         g.set_library_music_view(music_view);
                     }
                     browse::refresh_library_display(&w);
+                    // One of the server's libraries: its own items' ids (libraries.rs).
+                    crate::libraries::ensure_view_ids(&g, &state_ol, ww_ol.clone(), &rth_ol);
                 }
             }
             spawn_library_fetch(nav, Arc::clone(&state_ol), ww_ol.clone(), rth_ol.clone());
@@ -395,6 +406,7 @@ pub(crate) fn wire_library(
                     g.set_library_sort(sort_val as i32);
                     g.set_library_focused(0);
                     browse::refresh_library_display(&w);
+                    crate::libraries::ensure_view_ids(&g, &state_mv, ww_mv.clone(), &rth_mv);
                 }
             }
             // Trigger a fetch of the other data source if not yet done.

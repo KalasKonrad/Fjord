@@ -76,6 +76,8 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
 - Accounts/profiles: `auth.rs` (login + Quick Connect, `finish_session_setup`), `profile.rs` (pickers, `switch_to_profile`,
   Bonfire sync, idle lock), `profile_edit.rs`, `bonfire_admin.rs`, `secrets.rs` (secrets encrypted at rest).
 - `open_item.rs` — the item router (type → page) behind `AppState.open-detail`.
+- `libraries.rs` — the sidebar's Library entries (Settings "Library shows": the type grids or the server's libraries
+  from `/UserViews`) and one library's item ids, which `browse::refresh_library_display` narrows a grid to.
 - `ui_watch.rs` — debug log of UI-thread stalls and slow frames (`ui: event loop busy …`, `ui: slow frame …`), and a
   2 s frame trace after every screen change (`ui: trace → …`, `ui: frame #n …`, `ui: trace done …`).
 - `key_hints.rs` — the key-hint pill's text (`AppState.key-hints`): the place from the raw tiers + `active_mode()`
@@ -195,9 +197,11 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
   a focusable picture zooms with `transform-scale-x/-y: AppState.zoom(focused)` (+ `z`), and whatever scrolls it keeps
   `AppState.zoom-pad(size)` of room or anchors edge items inward (`MediaCard.zoom-anchor-x/-y`).
 - The sidebar (layout.slint) and its Up/Down are one list: `browse::NavStop`/`next_stop` mirror the rows layout.slint
-  shows (Home's dashboards and Library's grids, always expanded; Library's heading is passed by).
-  An entry is selected only through `AppState.sidebar-open-nav(nav)` / `sidebar-open-grid(nav)` — the clicks and the keys
-  (quick key steps over a grid: `sidebar-select-grid` + browse.rs's waiting grid, built when the cursor rests).
+  shows (Home's dashboards and Library's entries, always expanded; Library's heading is passed by). Library's entries are
+  `AppState.library-entries` (the four type grids or the server's libraries — `libraries.rs` sets them; each opens one of
+  the four type grids, narrowed by `library-view-id`). An entry is selected only through `AppState.sidebar-open-nav(nav)`
+  / `sidebar-open-grid(i)` (`i` = the entry's position) — the clicks and the keys (quick key steps over a grid:
+  `sidebar-select-grid` + browse.rs's waiting grid, built when the cursor rests).
 - Dashboard rows and Discover's landing rows are lists in AppState (`home-rows` … `music-rows`, `discover-rows`:
   `DashRow { title, items, discover }`, index = row number) drawn by home.slint's `CardRows` (dashboards through
   `DashboardView`); keyboard nav reads the same lists (`nav-rows()`). A new row: append it there, to the

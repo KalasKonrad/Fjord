@@ -10,9 +10,10 @@
 //             (append = Add Account; a direct login resets Bonfire-discovery fields; display_name
 //             backfilled), persist, then finish_session_setup
 //   finish_session_setup  shared tail of login and profile switch: profile settings + Seerr client for
-//             the new profile, sidebar tile, warm start from this user's cached home/series/screen
-//             caches, then home data/series/system info/plugins in parallel; persists caches, starts
-//             the WebSocket, posters, movie collections, Bonfire sync; closes the pickers
+//             the new profile, sidebar tile + Library entries (libraries.rs), warm start from this
+//             user's cached home/series/screen caches, then home data/series/system info/plugins
+//             in parallel; persists caches, starts the WebSocket, posters, movie collections,
+//             Bonfire sync; closes the pickers
 //   spawn_not_watched_rows / push_not_watched_row  the "Not watched" rows off the login path: TV
 //             at once (home::not_watched_tv), Movies after its server query; each row then its
 //             posters (session-guarded)
@@ -392,6 +393,8 @@ pub(crate) async fn finish_session_setup(
         window_weak.clone(),
         rt_handle.clone(),
     );
+    // The sidebar's Library entries for this profile (its type grids or the server's libraries).
+    crate::libraries::refresh_entries(&state, window_weak.clone(), &rt_handle);
 
     // Warm start: a profile used before on this device has its own home/series cache
     // (per user_id) — paint from it now, like spawn_auto_login's push_cached_data, while

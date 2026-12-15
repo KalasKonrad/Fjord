@@ -18,6 +18,8 @@
 //                   IncludeItemTypes=Audio), get_recently_played_albums, get_album_tracks (disc,
 //                   then track), get_album_artists, get_artist_albums, get_folder_tracks (an
 //                   artist folder's loose tracks), get_all_albums, get_lyrics
+//     libraries     get_user_views (/UserViews: the user's libraries + CollectionType, in order),
+//                   get_library_item_ids (one library's ids of a type — narrows a type's full list)
 //     playlists     get_all_playlists (audio only), get_playlist_items (with PlaylistItemId),
 //                   create_playlist, add_to_playlist, remove_from_playlist (EntryIds)
 //     favorites     get_favorites(item_types)
@@ -1268,6 +1270,60 @@ impl JellyfinClient {
             .json::<ItemsResponse>()
             .await?
             .items)
+    }
+
+    /// The user's libraries (`/UserViews`), in the user's order: Id, Name, CollectionType
+    /// ("movies", "tvshows", "music", "boxsets", "playlists", …; none for a mixed library).
+    pub async fn get_user_views(&self) -> Result<Vec<MediaItem>> {
+        let url = self.user_api_url("/UserViews")?;
+        Ok(self
+            .http
+            .get(url)
+            .header("Authorization", self.auth_header())
+            .send()
+            .await?
+            .error_for_status()?
+            .json::<ItemsResponse>()
+            .await?
+            .items)
+    }
+
+    /// The ids of the `item_type` items in the library `view_id`, at any depth — enough to narrow
+    /// a type's full list (get_all_movies…) to one library. "MusicArtist" means the library's
+    /// album artists (`/Artists/AlbumArtists?ParentId=`, like get_album_artists). Ids only: no
+    /// images, user data or fields.
+    pub async fn get_library_item_ids(
+        &self,
+        view_id: &str,
+        item_type: &str,
+    ) -> Result<Vec<String>> {
+        let mut url = if item_type == "MusicArtist" {
+            let mut url = self.api_url("/Artists/AlbumArtists")?;
+            url.query_pairs_mut().append_pair("userId", &self.user_id);
+            url
+        } else {
+            let mut url = self.user_api_url("/Items")?;
+            url.query_pairs_mut()
+                .append_pair("IncludeItemTypes", item_type);
+            url
+        };
+        url.query_pairs_mut()
+            .append_pair("ParentId", view_id)
+            .append_pair("Recursive", "true")
+            .append_pair("EnableImages", "false")
+            .append_pair("EnableUserData", "false")
+            .append_pair("EnableTotalRecordCount", "false");
+        let items = self
+            .http
+            .get(url)
+            .header("Authorization", self.auth_header())
+            .send()
+            .await?
+            .error_for_status()?
+            .json::<ItemsResponse>()
+            .await?
+            .items;
+        Ok(items.into_iter().map(|i| i.id).collect())
     }
 
     /// All album artists in the library, sorted by name.

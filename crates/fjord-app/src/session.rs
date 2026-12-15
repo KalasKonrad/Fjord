@@ -1,7 +1,7 @@
 // ── fjord-app · session.rs ───────────────────────────────────────────────────
 //   reset_session_state  the one teardown for sign-out and profile switch (also closes the screen
-//                        stack and ends the screensaver; moved from main.rs,
-//                        0.5.0 step 3) — every new transient flag/cache/overlay is reset here
+//                        stack, ends the screensaver and puts the sidebar's Library back to the
+//                        type list — libraries::reset; moved from main.rs, 0.5.0 step 3) — every new transient flag/cache/overlay is reset here
 //                        (incl. the pages' *-loaded flags)
 // ─────────────────────────────────────────────────────────────────────────────
 use std::sync::{Arc, Mutex};
@@ -135,6 +135,7 @@ pub(crate) fn reset_session_state(
         g.set_show_library(false);
         g.set_library_sidebar_focused(false);
         crate::browse::cancel_grid_wait(&g);
+        crate::libraries::reset(&g);
         // The stacked pages (Detail, Series, Season, Person, Collection, Album, Artist, Request
         // Detail/Options, Calendar, Blocklist) close and their open order (keys::open_screen)
         // starts over.

@@ -215,6 +215,7 @@ const UI_CARD_SIZE: &str = "ui.card_size"; // per profile, unlike the other UI r
 const UI_TEXT_SIZE: &str = "ui.text_size"; // per profile, like card size
 const UI_DASHBOARD_ROWS: &str = "ui.dashboard_rows"; // per profile; opens dashboard_rows.rs's editor
 const UI_DASHBOARD_HERO: &str = "ui.dashboard_hero"; // per profile, a dropdown; hero.rs
+const UI_LIBRARY_SOURCE: &str = "ui.library_source"; // per profile, a dropdown; libraries.rs
 // Focus highlight, per profile (AppState.focus-*).
 const UI_THEME: &str = "ui.theme";
 const UI_ACCENT_COLOR: &str = "ui.accent_color";
@@ -349,6 +350,7 @@ const SECTION_ROWS: &[(&str, &[&str])] = &[
             UI_CARD_SIZE,
             UI_DASHBOARD_HERO,
             UI_DASHBOARD_ROWS,
+            UI_LIBRARY_SOURCE,
             UI_FOCUS_COLOR,
             UI_FOCUS_WIDTH,
             UI_FOCUS_STYLE,
@@ -921,6 +923,14 @@ const CARD_SIZE_OPTIONS: &[(&str, &str)] = &[
     ("extra-large", "Extra large"),
     ("huge", "Huge"),
 ];
+// Stored values = libraries.rs's SOURCE_TYPES / SOURCE_SERVER.
+const LIBRARY_SOURCE_OPTIONS: &[(&str, &str)] = &[
+    (
+        crate::libraries::SOURCE_TYPES,
+        "TV Shows, Movies, Collections, Music",
+    ),
+    (crate::libraries::SOURCE_SERVER, "The server's libraries"),
+];
 const HERO_STYLE_OPTIONS: &[(&str, &str)] = &[
     ("off", "Off"),
     ("band", "Band at the top"),
@@ -1366,6 +1376,14 @@ static CHOICES: &[Choice] = &[
         field: Field::Str(
             |g| g.get_settings_dashboard_hero(),
             |g, v| g.set_settings_dashboard_hero(v),
+        ),
+    },
+    Choice {
+        key: UI_LIBRARY_SOURCE,
+        options: LIBRARY_SOURCE_OPTIONS,
+        field: Field::Str(
+            |g| g.get_settings_library_source(),
+            |g, v| g.set_settings_library_source(v),
         ),
     },
     Choice {
@@ -2307,6 +2325,13 @@ pub(crate) static PROFILE_BINDS: &[ProfileBind] = &[
         dashboard_hero,
         get_settings_dashboard_hero,
         set_settings_dashboard_hero,
+        str
+    ),
+    bind!(
+        Profile,
+        library_source,
+        get_settings_library_source,
+        set_settings_library_source,
         str
     ),
     bind!(Profile, theme, get_settings_theme, set_settings_theme, str),
@@ -3414,7 +3439,9 @@ pub(crate) fn wire_settings_changed(
             // Diagnostics (2026-10-08, a Slint panic right after a settings
             // change on the HTPC): which settings this change touched.
             let before = settings_snapshot(&s.config);
+            let library_source_before = s.config.active().library_source.clone();
             read_settings_from_window(&w, &mut s);
+            let library_source_changed = s.config.active().library_source != library_source_before;
             let changed = settings_diff(&before, &settings_snapshot(&s.config));
             debug!(
                 "settings changed: {}",
@@ -3466,6 +3493,10 @@ pub(crate) fn wire_settings_changed(
                 "Settings saved: Launch fullscreen",
             );
             rt_handle.spawn_blocking(move || pipewire_fix::apply_alsa_irq_scheduling(irq_enable));
+            // Settings → Interface → Library: the sidebar's Library group follows at once.
+            if library_source_changed {
+                crate::libraries::refresh_entries(&state, w.as_weak(), &rt_handle);
+            }
             info!("settings saved");
         });
     }

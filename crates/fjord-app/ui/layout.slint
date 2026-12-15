@@ -1,8 +1,9 @@
 // ── fjord-app · layout.slint ─────────────────────────────────────────────────
 //   AppShell  sidebar: Home (nav 0) with its dashboards TV Shows/Movies/Collections/Music (nav 1–4)
-//             always shown indented below; Library, a group heading, with the same four as library
-//             grids (nav 1–4 + show-library), also always shown; an entry is lit only in its own
-//             group (show-library); Search (nav 5, the Browse screen); Discover (nav 6, hidden
+//             always shown indented below; Library, a group heading, with AppState.library-entries
+//             below it (Fjord's four type grids or the server's libraries — nav 1–4 + show-library +
+//             library-entry), also always shown; an entry is lit only in its own group; Search
+//             (nav 5, the Browse screen); Discover (nav 6, hidden
 //             unless settings-seerr-enabled); Profile (nav 7 — avatar + name row, opens the sidebar
 //             quick-menu); Settings; Quit. Clicks go through AppState.sidebar-open-nav /
 //             sidebar-open-grid, the same functions the keys use. Two small gaps shrink when the
@@ -89,20 +90,20 @@ export component AppShell inherits HorizontalLayout {
                 label: "Library";
                 active: false;
                 clicked => {
-                    AppState.sidebar-open-grid(1);
+                    AppState.sidebar-open-grid(0);
                 }
             }
 
-            // Library's grids (everything of a type on the server), always shown; lit only while
-            // that grid is showing (the same nav as Home's dashboard of that type).
+            // Library's entries (AppState.library-entries: Fjord's four type grids, or the server's
+            // own libraries), always shown; lit only while that entry's grid is showing.
             VerticalLayout {
                 spacing: Theme.sp-xs;
-                for label[i] in ["TV Shows", "Movies", "Collections", "Music"]: NavItem {
-                    label: label;
+                for entry[i] in AppState.library-entries: NavItem {
+                    label: entry.name;
                     indented: true;
-                    active: AppState.show-library && AppState.active-nav == i + 1;
+                    active: AppState.show-library && AppState.library-entry == i;
                     clicked => {
-                        AppState.sidebar-open-grid(i + 1);
+                        AppState.sidebar-open-grid(i);
                     }
                 }
             }

@@ -17,7 +17,9 @@
 //                    item_detail_cache and invalidates relationship-cache keys; removes watched,
 //                    watchlisted series from the Seerr watchlist once they stop Continuing
 //   run_session      messages until the connection drops; client KeepAlive every 30 s (server
-//                    acks ignored). LibraryChanged: clear *_fetched flags, purge removed ids from
+//                    acks ignored). LibraryChanged: clear *_fetched flags (and libraries.rs's
+//                    per-library ids — mark_stale; the delta refresh fetches the shown
+//                    library's again), purge removed ids from
 //                    state/models/poster cache/screen caches, queue added/updated ids → delta
 //                    refresh. UserDataChanged: patch played/favorite in place; immediate removal
 //                    (played → every dynamic row; position reset → Continue Watching only;
@@ -536,6 +538,7 @@ fn maybe_spawn_delta_refresh(
         let sections = home_data_sections(&home_data);
         let ww3 = ww2.clone();
         let state3 = Arc::clone(&state2);
+        let rt3 = rt2.clone();
         let episodes2 = episodes.clone();
         let _ = slint::invoke_from_event_loop(move || {
             let Some(w) = ww3.upgrade() else { return };
@@ -559,6 +562,10 @@ fn maybe_spawn_delta_refresh(
                 |g| g.get_all_albums(),    |g, m| g.set_all_albums(m));
             upsert_library_bucket(&w, 4, &playlists, &poster_map, music_view == 2,
                 |g| g.get_all_playlists(), |g, m| g.set_all_playlists(m));
+            // A grid narrowed to one server library: its ids again (LibraryChanged made them
+            // stale), so an item added to it shows without reopening the grid.
+            let g = crate::AppState::get(&w);
+            crate::libraries::ensure_view_ids(&g, &state3, ww3.clone(), &rt3);
         });
         spawn_poster_loading(client2, sections, ww2, rt2, state2);
     });
@@ -638,6 +645,7 @@ async fn run_session(
 
                 // Any library change invalidates the per-session list caches:
                 // the next grid open (or the open grid, below) re-fetches (S1/S3).
+                crate::libraries::mark_stale();
                 {
                     let mut s = state.lock().unwrap();
                     s.movies_fetched = false;

@@ -29,9 +29,10 @@
 //       Music        gapless; Now Playing auto-open (off / 15 s … 5 min), Now Playing background
 //                    (plain / soft / strong), screensaver while music plays
 //       Interface    ("ui") APPEARANCE theme, accent, text size, text font, card size; DASHBOARDS
-//                    highlight, rows; FOCUS ring color/thickness/style, glow strength + Glow on
-//                    (only when the style isn't Line), transparency, zoom; BEHAVIOR video behind
-//                    UI, on-screen keyboard, key hints, message duration, scroll and animation speed
+//                    highlight, rows, Library shows (types / the server's libraries); FOCUS ring
+//                    color/thickness/style, glow strength + Glow on (only when the style isn't
+//                    Line), transparency, zoom; BEHAVIOR video behind UI, on-screen keyboard, key
+//                    hints, message duration, scroll and animation speed
 //       Profiles     launch policy (+ default profile), Manage Profiles (master account), Copy
 //                    settings from… (when other profiles exist), account launch policy (+ default
 //                    account), Add Account, remember login, Sign Out, Bonfire Group (master
@@ -1241,6 +1242,15 @@ export component SettingsScreen inherits Rectangle {
                                 text: "Edit…";
                                 clicked => { AppState.settings-row-focused("ui.dashboard_rows"); AppState.dash-rows-open(); }
                             }
+                        }
+
+                        SettingsRow {
+                            key: "ui.library_source";
+                            choice: true;
+                            value: AppState.settings-library-source;
+                            per-profile: true;
+                            title: "Library shows";
+                            subtitle: "What's under Library in the sidebar: Fjord's four grids of everything of a kind, or the server's own libraries in its order — saved for this profile";
                         }
 
                         SectionHeader {

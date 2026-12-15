@@ -387,9 +387,11 @@ mod tests {
         at(4, false);
         assert!(!g.get_library_sidebar_focused());
 
-        // The mouse opens a grid through the same function: the same state.
-        g.invoke_sidebar_open_grid(3);
+        // The mouse opens a grid through the same function: the same state. Its argument is the
+        // Library entry (Collections is the third).
+        g.invoke_sidebar_open_grid(2);
         at(3, true);
+        assert_eq!(g.get_library_entry(), 2);
         assert!(g.get_library_sidebar_focused() && g.get_sidebar_kb_active());
         g.invoke_sidebar_open_nav(0);
         at(0, false);

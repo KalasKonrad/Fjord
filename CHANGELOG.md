@@ -45,6 +45,13 @@ are bumped together as one step, not separately.
   on is loaded); Right or OK goes in, Back or Left at the edge comes back to the
   sidebar. OK on a dashboard's entry now goes into its rows. Browse All is now
   called Search.
+- **New: the server's own libraries under Library.** Settings → Interface →
+  Library shows can list the libraries as they're set up on the server — their
+  names, in the server's order — instead of Fjord's four (TV Shows, Movies,
+  Collections, Music). Each opens the matching grid; with two film (or show, or
+  music) libraries, each shows only its own. A Playlists library opens the
+  Music grid's playlists; books, photos and other kinds Fjord has no grid for
+  are left out. Per profile; the four stay the default.
 - **Improved: the last odd spacings follow the size scale.** About fifty gaps
   and paddings of 6 and 10 px (buttons, the on-screen keyboard, the player's
   panels, the sidebar, menus, card rows) are now 8 and 12 px like the rest, so

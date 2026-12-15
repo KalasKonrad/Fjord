@@ -510,8 +510,7 @@ export component MainWindow inherits Window {
 
     // LibraryGrid — permanently-mounted sibling, one instance shared across
     // nav 1/2/3/4 (see library-ever-shown's doc comment above). Same
-    // geometry as Browse's own sibling; `grid-title` reproduces the 4
-    // literal per-nav strings the old separate instantiations used.
+    // geometry as Browse's own sibling; `grid-title` is the Library entry's.
     if !AppState.show-connecting && !AppState.show-offline && !AppState.show-login && !AppState.show-profile-picker && !AppState.show-account-picker
         && (_library-vis || library-ever-shown): LibraryGrid {
         x: Theme.sidebar-width;
@@ -519,10 +518,10 @@ export component MainWindow inherits Window {
         width: parent.width - Theme.sidebar-width;
         height: parent.height - total-bar-h;
         visible: _library-vis && !_video-covers-content;
-        grid-title: AppState.active-nav == 1 ? "All Shows" :
-            AppState.active-nav == 2 ? "All Movies" :
-            AppState.active-nav == 3 ? "Collections" :
-            "All Artists";
+        // The Library entry's title (a server library's own name in that mode).
+        grid-title: AppState.library-entry >= 0 && AppState.library-entry < AppState.library-entries.length
+            ? AppState.library-entries[AppState.library-entry].title
+            : AppState.active-nav == 1 ? "All Shows" : AppState.active-nav == 2 ? "All Movies" : AppState.active-nav == 3 ? "Collections" : "All Artists";
         opacity: fade-lib.fade-opacity;
         animate opacity {
             duration: 200ms * AppState.settings-animation-speed;

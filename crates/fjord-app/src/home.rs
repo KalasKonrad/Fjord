@@ -8,7 +8,7 @@
 //   load_cache<T> / save_cache<T>  JSON cache file read / write
 //   home cache      load_home_cache, save_home_cache (home.json)
 //   library caches  load/save_movies_cache, _series_cache, _collections_cache, _artists_cache,
-//                   _albums_cache, _playlists_cache
+//                   _albums_cache, _playlists_cache, _library_views_cache (the server's libraries)
 //   "Not watched" TV  NOT_WATCHED_ROW_LEN; pick_never_started_series (pure, unit-tested): random
 //                   series with PlayedPercentage 0 that aren't in started_series_ids (Continue
 //                   Watching / Next Up; _from_models reads the rows on screen); not_watched_tv
@@ -193,6 +193,14 @@ pub(crate) fn load_movies_cache(user_id: &str) -> Option<Vec<MediaItem>> {
 }
 pub(crate) fn save_movies_cache(user_id: &str, items: &[MediaItem]) {
     save_cache(movies_cache_path(user_id), items)
+}
+/// The server's libraries as last fetched (libraries.rs — the sidebar's Library group in the
+/// "server" mode shows them before /UserViews answers).
+pub(crate) fn load_library_views_cache(user_id: &str) -> Option<Vec<MediaItem>> {
+    load_cache(cache_path(user_id, "library_views.json"))
+}
+pub(crate) fn save_library_views_cache(user_id: &str, views: &[MediaItem]) {
+    save_cache(cache_path(user_id, "library_views.json"), views)
 }
 pub(crate) fn load_series_cache(user_id: &str) -> Option<Vec<MediaItem>> {
     load_cache(series_cache_path(user_id))

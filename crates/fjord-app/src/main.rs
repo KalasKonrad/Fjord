@@ -61,6 +61,7 @@ mod hero;
 mod home;
 mod key_hints;
 mod keys;
+mod libraries;
 mod movies;
 mod mpris;
 mod music;

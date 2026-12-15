@@ -12,11 +12,11 @@
 //                        session-guarded
 //   wire_screen_cache_save_timer  60 s flush of the screen-open caches (+ person_tmdb_id) to the
 //                        live client's user's screen_caches.json; no client → no save
-//   spawn_auto_login     probe the saved session (check_auth, 8 s) → display_name backfill →
-//                        push_cached_data + profile tile → home data/series/system info,
-//                        WebSocket, screen-cache refresh, Bonfire sync, admin check (all
-//                        session-guarded after the join), 24 h poster-cache cleanup; 401 →
-//                        Login, unreachable → Offline.
+//   spawn_auto_login     probe the saved session (check_auth, 8 s) → the sidebar's Library
+//                        entries (libraries.rs) → display_name backfill → push_cached_data +
+//                        profile tile → home data/series/system info, WebSocket, screen-cache
+//                        refresh, Bonfire sync, admin check (all session-guarded after the
+//                        join), 24 h poster-cache cleanup; 401 → Login, unreachable → Offline.
 //                        Re-invoked by AppState.retry-connection
 // ─────────────────────────────────────────────────────────────────────────────
 use std::sync::{Arc, Mutex};
@@ -495,6 +495,10 @@ pub(crate) fn spawn_auto_login(
                 Err(e) => warn!("get_user_info (display_name backfill): {:#}", e),
             }
         }
+
+        // The sidebar's Library entries (the type grids, or the server's libraries — cached list
+        // first, then /UserViews).
+        crate::libraries::refresh_entries(&state, window_weak.clone(), &rt_handle2);
 
         // Reachable — load on-disk caches now for instant display, then
         // continue refreshing in the background exactly as before.

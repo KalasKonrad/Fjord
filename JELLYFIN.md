@@ -137,6 +137,30 @@ GET /Items?userId={userId}
     &Limit=50&StartIndex=0
 ```
 
+### The user's libraries **[used]** (verified live 2026-12-15)
+```
+GET /UserViews?userId={userId}
+```
+`{ "Items": [...] }`: the libraries the user can see, **in the order the server shows them**
+(the user's own order from their display settings). Each has `Id`, `Name` and `CollectionType`:
+`tvshows`, `movies`, `music`, `boxsets`, `playlists`, … (`books`, `photos`, `homevideos`,
+`musicvideos`; a mixed library has none). Libraries are `CollectionFolder`s; the Playlists view
+is `Type: "UserView"`. `get_user_views`; the sidebar's Library with Settings → Library shows =
+the server's libraries (libraries.rs).
+
+One library's items: the usual queries with `ParentId={libraryId}&Recursive=true`:
+```
+GET /Items?userId={userId}&ParentId={libraryId}&Recursive=true&IncludeItemTypes=Movie
+GET /Artists/AlbumArtists?userId={userId}&ParentId={libraryId}
+```
+- Two film libraries split the server's whole `IncludeItemTypes=Movie` list between them (the
+  sum matched exactly); `/Artists/AlbumArtists` honours `ParentId` too. `get_library_item_ids`.
+- **Inside the Playlists view `IncludeItemTypes` is ignored** — every type returned the same
+  playlists — so that view isn't narrowed; its items are the user's playlists anyway.
+- A collection can belong to a film library: `ParentId={films}&IncludeItemTypes=BoxSet` returned
+  all but one of the Collections library's sets. Fjord never narrows Collections (the Collections
+  library is every set).
+
 ### Single item detail **[used]** (via `on_open_detail`)
 ```
 GET /Items/{itemId}?userId={userId}

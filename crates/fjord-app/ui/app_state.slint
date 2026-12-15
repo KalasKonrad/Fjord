@@ -36,8 +36,10 @@
 //   Screen stack          screen-seq + series-/season-/artist-/collection-/album-/detail-/request-detail-/
 //                         request-options-/calendar-/blocklist-/person-z (open order; keys::open_screen)
 //   Navigation state      active-nav, focused-section, focused-card, float-card-focused;
-//                         sidebar-open-nav / sidebar-open-grid / sidebar-select-grid (a grid's entry
-//                         without building it — the cursor passing over; library-waiting meanwhile);
+//                         sidebar-open-nav / sidebar-open-grid(i) / sidebar-select-grid(i) (Library
+//                         entry i without building its grid — the cursor passing over;
+//                         library-waiting meanwhile); library-entries (Fjord's types or the server's
+//                         libraries — libraries.rs) / library-entry / library-view-id;
 //                         music-bar-active /
 //                         float-card-active / bar-focus + bar-focused(n) / float-focused(n) (a bottom bar has
 //                         the keys — keys/global.rs; everything else's focus is hidden meanwhile)
@@ -199,6 +201,7 @@ import {
     ZoneSlot,
     HeroInfo,
     KeyHint,
+    LibraryEntry,
 } from "theme.slint";
 import { StandardListView } from "std-widgets.slint";
 
@@ -662,8 +665,8 @@ export global AppState {
 
     // ── Navigation state ──────────────────────────────────────────────────────
     // active-nav: 0 Home, 1 TV Shows, 2 Movies, 3 Collections, 4 Music (a dashboard, or with
-    // show-library that type's library grid), 5 Search (Browse), 6 Discover, 7 Profile, 10 Settings,
-    // 11 Quit.
+    // show-library that type's library grid — which Library entry: library-entry), 5 Search
+    // (Browse), 6 Discover, 7 Profile, 10 Settings, 11 Quit.
     in-out property <int> active-nav:         0;
     // Selecting a sidebar entry — the click (layout.slint) and the keys (browse.rs's sidebar_nav)
     // both come through these, so they leave the same state behind.
@@ -675,15 +678,39 @@ export global AppState {
         nav-selected(nav);
         focused-section = -1;
     }
-    // A library grid (nav 1–4) with the cursor still on its sidebar entry: the grid shows at once
+    // The Library group's entries (layout.slint draws them, browse.rs's NavStop::Grid(i) steps
+    // through them): Fjord's four type grids, or — Settings → Interface → Library, per profile — the
+    // server's own libraries, in its order (libraries.rs builds both lists; this default is its
+    // type list, a test checks they agree). Each opens its type's grid (nav 1–4), narrowed to one
+    // library when view-id is set, in music-view when that isn't -1 (the Playlists library).
+    in-out property <[LibraryEntry]> library-entries: [
+        { name: "TV Shows", title: "All Shows", nav: 1, view-id: "", music-view: -1 },
+        { name: "Movies", title: "All Movies", nav: 2, view-id: "", music-view: -1 },
+        { name: "Collections", title: "Collections", nav: 3, view-id: "", music-view: -1 },
+        { name: "Music", title: "All Artists", nav: 4, view-id: "", music-view: -1 },
+    ];
+    // The entry whose grid shows (-1: none yet) and the server library it's narrowed to ("" = the
+    // whole type).
+    in-out property <int> library-entry: -1;
+    in-out property <string> library-view-id: "";
+    // Library entry `i`'s grid with the cursor still on its sidebar entry: the grid shows at once
     // (as a dashboard does), Right/Enter go into it. open-library resets its search, sort and filters.
-    public function sidebar-open-grid(nav: int) {
-        sidebar-select-grid(nav);
-        open-library(nav);
+    public function sidebar-open-grid(i: int) {
+        if i < 0 || i >= library-entries.length {
+            return;
+        }
+        sidebar-select-grid(i);
+        open-library(library-entries[i].nav);
     }
-    // The cursor on a grid's entry without building the grid yet: browse.rs's sidebar_nav when the
+    // The cursor on entry `i` without building its grid yet: browse.rs's sidebar_nav when the
     // cursor passes over it (library-waiting); open-library follows once it stops there.
-    public function sidebar-select-grid(nav: int) {
+    public function sidebar-select-grid(i: int) {
+        if i < 0 || i >= library-entries.length {
+            return;
+        }
+        let nav = library-entries[i].nav;
+        library-entry = i;
+        library-view-id = library-entries[i].view-id;
         show-browse = false;
         library-back-focused = false;
         library-header-focused = false;
@@ -2360,6 +2387,8 @@ export global AppState {
     // / Search.
     // "off" | "band" | "background" (the picture behind the whole dashboard, the text above the rows).
     in-out property <string> settings-dashboard-hero: "band";
+    // Settings → Interface → Library shows (per profile): "types" or "server" (libraries.rs).
+    in-out property <string> settings-library-source: "types";
     out property <bool> hero-background: settings-dashboard-hero == "background";
     in-out property <HeroInfo> hero-a;
     in-out property <HeroInfo> hero-b;

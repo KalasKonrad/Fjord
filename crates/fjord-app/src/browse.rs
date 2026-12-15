@@ -1,6 +1,7 @@
 // ── fjord-app · browse.rs ────────────────────────────────────────────────────
-//   refresh_library_display  current sort + filter + query → library-display (preserving
-//                            identity) + alpha-offsets; #[track_caller] logs the caller
+//   refresh_library_display  the type's list narrowed to one server library (libraries.rs's
+//                            view_filter) + current sort + filter + query → library-display
+//                            (preserving identity) + alpha-offsets; #[track_caller] logs the caller
 //   build_alpha_offsets      [i32; 27] first flat index for A–Z + # in the display model
 //   pseudo_shuffle / SHUFFLE_SEED / reseed_shuffle  deterministic Fisher-Yates; the Shuffle
 //                            sort's seed changes only when a sort is applied or a grid opens
@@ -12,9 +13,9 @@
 //   clear_browse_results     on leaving Browse All (from discover's on_nav_selected): rebuild only
 //                            after a search, reset the search field focus
 //   handle_key               keyboard dispatch for the browse list / sidebar
-//   NavStop / next_stop      the sidebar's rows as shown (Home's dashboards and Library's grids
-//                            always; Library's heading passed by; Discover only with Seerr
-//                            enabled) — unit-tested
+//   NavStop / next_stop      the sidebar's rows as shown (Home's dashboards and Library's entries
+//                            — AppState.library-entries, Grid(i) — always; Library's heading
+//                            passed by; Discover only with Seerr enabled) — unit-tested
 //   sidebar_nav              sidebar Up/Down: next_stop, then AppState.sidebar-open-nav / -open-grid
 //                            (the functions the clicks use) or Search; a grid reached by a quick
 //                            step (< QUICK_STEP after the last) only waits (library-waiting)
@@ -120,6 +121,12 @@ pub(crate) fn refresh_library_display(w: &MainWindow) {
     let mut items: Vec<CardItem> = (0..source.row_count())
         .filter_map(|i| source.row_data(i))
         .collect();
+
+    // One of the server's libraries (Settings → Interface → Library shows): only its own items —
+    // none while their ids load (libraries.rs).
+    if let Some(ids) = crate::libraries::view_filter(&g) {
+        items.retain(|c| ids.contains(c.id.as_str()));
+    }
 
     // Filters (not applicable for Collections or Artists)
     if nav != 3 && nav != 4 {
@@ -583,14 +590,15 @@ pub(crate) fn handle_key(action: &crate::keys::Action, g: &AppState) -> bool {
 }
 
 /// A place the sidebar cursor can be — the rows layout.slint draws. Home's dashboards and Library's
-/// grids are always shown; Library's heading is not a place of its own (the cursor goes from Music's
-/// dashboard straight to the TV Shows grid and back).
+/// entries (AppState.library-entries: Fjord's four types or the server's libraries) are always
+/// shown; Library's heading is not a place of its own (the cursor goes from Music's dashboard
+/// straight to the first entry and back).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NavStop {
     Home,
     /// A dashboard, nav 1–4.
     Dashboard(i32),
-    /// A library grid, nav 1–4 + show-library.
+    /// Library entry `i` (0-based): its grid — show-library + library-entry.
     Grid(i32),
     Search,
     Discover,
@@ -600,10 +608,10 @@ pub(crate) enum NavStop {
 }
 
 impl NavStop {
-    /// Where the cursor is, from active-nav and show-library.
-    pub(crate) fn current(nav: i32, show_library: bool) -> Self {
+    /// Where the cursor is, from active-nav, show-library and library-entry.
+    pub(crate) fn current(nav: i32, show_library: bool, entry: i32) -> Self {
         match nav {
-            1..=4 if show_library => Self::Grid(nav),
+            1..=4 if show_library => Self::Grid(entry.max(0)),
             1..=4 => Self::Dashboard(nav),
             5 => Self::Search,
             6 => Self::Discover,
@@ -614,26 +622,27 @@ impl NavStop {
         }
     }
 
-    /// Its active-nav.
-    pub(crate) fn nav(self) -> i32 {
-        match self {
+    /// Its active-nav; None for a Library entry (its nav is the entry's).
+    pub(crate) fn nav(self) -> Option<i32> {
+        Some(match self {
             Self::Home => 0,
-            Self::Dashboard(n) | Self::Grid(n) => n,
+            Self::Dashboard(n) => n,
+            Self::Grid(_) => return None,
             Self::Search => 5,
             Self::Discover => 6,
             Self::Profile => 7,
             Self::Settings => 10,
             Self::Quit => 11,
-        }
+        })
     }
 }
 
 /// The sidebar's rows the cursor can stop on, top to bottom (Discover only with Seerr enabled — a
 /// hidden tab can't take the cursor).
-fn visible_stops(seerr_on: bool) -> Vec<NavStop> {
+fn visible_stops(seerr_on: bool, entries: usize) -> Vec<NavStop> {
     let mut rows = vec![NavStop::Home];
     rows.extend((1..=4).map(NavStop::Dashboard));
-    rows.extend((1..=4).map(NavStop::Grid));
+    rows.extend((0..entries as i32).map(NavStop::Grid));
     rows.push(NavStop::Search);
     if seerr_on {
         rows.push(NavStop::Discover);
@@ -643,8 +652,8 @@ fn visible_stops(seerr_on: bool) -> Vec<NavStop> {
 }
 
 /// The row above (`dir` < 0) or below `at`, wrapping at the ends.
-pub(crate) fn next_stop(at: NavStop, dir: i32, seerr_on: bool) -> NavStop {
-    let rows = visible_stops(seerr_on);
+pub(crate) fn next_stop(at: NavStop, dir: i32, seerr_on: bool, entries: usize) -> NavStop {
+    let rows = visible_stops(seerr_on, entries);
     let at_row = rows.iter().position(|r| *r == at).unwrap_or(0) as i32;
     rows[(at_row + dir.signum()).rem_euclid(rows.len() as i32) as usize]
 }
@@ -657,7 +666,11 @@ pub(crate) fn sidebar_nav(g: &AppState, dir: i32) {
     let quick = LAST_STEP
         .with(|last| last.replace(Some(now)))
         .is_some_and(|t| now.duration_since(t) < QUICK_STEP);
-    let at = NavStop::current(g.get_active_nav(), g.get_show_library());
+    let at = NavStop::current(
+        g.get_active_nav(),
+        g.get_show_library(),
+        g.get_library_entry(),
+    );
     g.set_show_library(false);
     g.set_library_sidebar_focused(false);
     g.set_show_browse(false);
@@ -673,19 +686,19 @@ pub(crate) fn sidebar_nav(g: &AppState, dir: i32) {
     }
 
     let seerr_on = g.get_settings_seerr_enabled();
-    let next = next_stop(at, dir, seerr_on);
+    let next = next_stop(at, dir, seerr_on, g.get_library_entries().row_count());
     debug!(
         "sidebar_nav: dir={dir} {at:?} -> {next:?} seerr_on={seerr_on} current_item={}",
         g.get_current_item()
     );
     match next {
         // Passing through: the grid shows its name now and its cards once the cursor stops.
-        NavStop::Grid(nav) if quick => {
-            g.invoke_sidebar_select_grid(nav);
+        NavStop::Grid(i) if quick => {
+            g.invoke_sidebar_select_grid(i);
             g.set_library_waiting(true);
-            wait_for_grid(nav);
+            wait_for_grid(i);
         }
-        NavStop::Grid(nav) => g.invoke_sidebar_open_grid(nav),
+        NavStop::Grid(i) => g.invoke_sidebar_open_grid(i),
         NavStop::Search => {
             cancel_grid_wait(g);
             g.set_active_nav(5);
@@ -695,7 +708,7 @@ pub(crate) fn sidebar_nav(g: &AppState, dir: i32) {
         }
         stop => {
             cancel_grid_wait(g);
-            g.invoke_sidebar_open_nav(stop.nav());
+            g.invoke_sidebar_open_nav(stop.nav().unwrap_or(0));
         }
     }
 }
@@ -713,8 +726,8 @@ const GRID_SETTLE: Duration = Duration::from_millis(180);
 struct GridWait {
     timer: Timer,
     window: slint::Weak<MainWindow>,
-    /// The grid waiting to be built, -1 for none.
-    nav: Cell<i32>,
+    /// The Library entry whose grid waits to be built, -1 for none.
+    entry: Cell<i32>,
 }
 
 thread_local! {
@@ -728,17 +741,17 @@ pub(crate) fn wire_grid_wait(window: &MainWindow) {
         *gw.borrow_mut() = Some(GridWait {
             timer: Timer::default(),
             window: window.as_weak(),
-            nav: Cell::new(-1),
+            entry: Cell::new(-1),
         });
     });
 }
 
-/// (Re)starts the wait for `nav`'s grid.
-fn wait_for_grid(nav: i32) {
+/// (Re)starts the wait for Library entry `entry`'s grid.
+fn wait_for_grid(entry: i32) {
     GRID_WAIT.with(|gw| {
         let gw = gw.borrow();
         let Some(gw) = gw.as_ref() else { return };
-        gw.nav.set(nav);
+        gw.entry.set(entry);
         let ww = gw.window.clone();
         gw.timer.start(TimerMode::SingleShot, GRID_SETTLE, move || {
             if let Some(w) = ww.upgrade() {
@@ -751,13 +764,14 @@ fn wait_for_grid(nav: i32) {
 /// Builds the waiting grid now (its timer ran out, or Right/Enter/search went into it) if the
 /// cursor is still on it; nothing when no grid waits.
 pub(crate) fn open_waiting_grid(g: &AppState) {
-    let nav = take_waiting_grid();
-    if nav < 0 {
+    let entry = take_waiting_grid();
+    if entry < 0 {
         return;
     }
     g.set_library_waiting(false);
-    if g.get_show_library() && g.get_active_nav() == nav {
-        debug!("sidebar: the cursor stopped on grid {nav} — building it");
+    if g.get_show_library() && g.get_library_entry() == entry {
+        let nav = g.get_active_nav();
+        debug!("sidebar: the cursor stopped on Library entry {entry} (grid {nav}) — building it");
         g.invoke_open_library(nav);
     }
 }
@@ -772,7 +786,7 @@ fn take_waiting_grid() -> i32 {
     GRID_WAIT.with(|gw| {
         gw.borrow().as_ref().map_or(-1, |gw| {
             gw.timer.stop();
-            gw.nav.replace(-1)
+            gw.entry.replace(-1)
         })
     })
 }
@@ -854,13 +868,13 @@ mod sidebar_tests {
     /// Discover only with Seerr, wrapping at the ends.
     #[test]
     fn the_sidebar_moves_through_the_rows_it_shows() {
-        let down = |at| next_stop(at, 1, true);
-        let up = |at| next_stop(at, -1, true);
+        let down = |at| next_stop(at, 1, true, 4);
+        let up = |at| next_stop(at, -1, true, 4);
         assert_eq!(down(Home), Dashboard(1));
         assert_eq!(down(Dashboard(1)), Dashboard(2));
-        assert_eq!(down(Dashboard(4)), Grid(1));
-        assert_eq!(down(Grid(1)), Grid(2));
-        assert_eq!(down(Grid(4)), Search);
+        assert_eq!(down(Dashboard(4)), Grid(0));
+        assert_eq!(down(Grid(0)), Grid(1));
+        assert_eq!(down(Grid(3)), Search);
         assert_eq!(down(Search), Discover);
         assert_eq!(down(Discover), Profile);
         assert_eq!(down(Profile), Settings);
@@ -870,38 +884,49 @@ mod sidebar_tests {
         assert_eq!(up(Home), Quit);
         assert_eq!(up(Dashboard(1)), Home);
         assert_eq!(up(Dashboard(2)), Dashboard(1));
-        assert_eq!(up(Grid(1)), Dashboard(4));
-        assert_eq!(up(Grid(2)), Grid(1));
-        assert_eq!(up(Search), Grid(4));
+        assert_eq!(up(Grid(0)), Dashboard(4));
+        assert_eq!(up(Grid(1)), Grid(0));
+        assert_eq!(up(Search), Grid(3));
         assert_eq!(up(Discover), Search);
         assert_eq!(up(Profile), Discover);
 
         // Without Seerr there's no Discover row.
-        assert_eq!(next_stop(Search, 1, false), Profile);
-        assert_eq!(next_stop(Profile, -1, false), Search);
-        assert_eq!(next_stop(Settings, -1, false), Profile);
-        assert_eq!(next_stop(Quit, 1, false), Home);
+        assert_eq!(next_stop(Search, 1, false, 4), Profile);
+        assert_eq!(next_stop(Profile, -1, false, 4), Search);
+        assert_eq!(next_stop(Settings, -1, false, 4), Profile);
+        assert_eq!(next_stop(Quit, 1, false, 4), Home);
+
+        // The server's libraries: as many entries as it has; none, and Music's dashboard is next
+        // to Search.
+        assert_eq!(next_stop(Grid(5), 1, true, 6), Search);
+        assert_eq!(next_stop(Search, -1, true, 6), Grid(5));
+        assert_eq!(next_stop(Dashboard(4), 1, true, 0), Search);
+        assert_eq!(next_stop(Search, -1, true, 0), Dashboard(4));
     }
 
     #[test]
     fn the_cursor_position_comes_from_the_nav_and_the_grid_flag() {
-        assert_eq!(NavStop::current(0, false), Home);
-        assert_eq!(NavStop::current(2, false), Dashboard(2));
-        assert_eq!(NavStop::current(2, true), Grid(2));
-        assert_eq!(NavStop::current(5, false), Search);
-        assert_eq!(NavStop::current(10, false), Settings);
+        assert_eq!(NavStop::current(0, false, -1), Home);
+        assert_eq!(NavStop::current(2, false, 1), Dashboard(2));
+        assert_eq!(NavStop::current(2, true, 1), Grid(1));
+        assert_eq!(
+            NavStop::current(2, true, 5),
+            Grid(5),
+            "a second film library"
+        );
+        assert_eq!(NavStop::current(5, false, -1), Search);
+        assert_eq!(NavStop::current(10, false, -1), Settings);
+        assert_eq!(Grid(2).nav(), None);
         for stop in [
             Home,
             Dashboard(3),
-            Grid(3),
             Search,
             Discover,
             Profile,
             Settings,
             Quit,
         ] {
-            let grid = matches!(stop, Grid(_));
-            assert_eq!(NavStop::current(stop.nav(), grid), stop);
+            assert_eq!(NavStop::current(stop.nav().unwrap(), false, -1), stop);
         }
     }
 }
