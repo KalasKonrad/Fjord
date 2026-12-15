@@ -28,6 +28,8 @@
 //                         (-1 = tab switcher)/-col, bonfire-admin-rows / -audit-rows (lazy), Reset PIN
 //                         confirm (stashes its target) — bonfire_admin.rs::open_bonfire_admin_screen
 //   Toast notification    toast-message, toast-visible (auto-dismissed after settings-toast-secs)
+//   Key hints             key-hints ([KeyHint], key_hints.rs keeps it current; main.slint's pill),
+//                         settings-key-hints (Settings → Interface, per profile)
 //   Press animation       kb-activate-pulse; sidebar-kb-active (the sidebar holds the keyboard focus:
 //                         dashboards/Discover, a library grid before it's entered, Search (Browse) before
 //                         its list, Settings before its sections)
@@ -196,6 +198,7 @@ import {
     MenuRow,
     ZoneSlot,
     HeroInfo,
+    KeyHint,
 } from "theme.slint";
 import { StandardListView } from "std-widgets.slint";
 
@@ -2110,6 +2113,11 @@ export global AppState {
     // physical keyboard). Checked by open-onscreen-keyboard (nothing opens when off),
     // every QwertyKeyboard mount, and keys.rs's keyboard gate.
     in-out property <bool> settings-onscreen-keyboard-enabled: true;
+    // Settings → Interface "Key hints" (per profile): the pill main.slint draws from key-hints.
+    in-out property <bool> settings-key-hints: true;
+    // What the main buttons do where the cursor is, named for the last input device (key_hints.rs
+    // keeps it current; empty = no pill: off, video, the on-screen keyboard…).
+    in-out property <[KeyHint]> key-hints;
 
     // ── Seerr integration (Settings → Integrations, discover/, seerr_auth.rs) ───
     // settings-seerr-enabled is the persisted toggle; seerr-connected (+ -label) is

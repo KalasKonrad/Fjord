@@ -31,7 +31,7 @@
 //                   strength and scope, picture zoom), screensaver_mins (0 = off),
 //                   now_playing_auto_open_secs (0 = off; reads the old bool), controls_hide_secs,
 //                   toast_secs, now_playing_background ("plain"|"soft"|"strong"), video_behind, seek_step_secs/_long_secs, skip_fade_ms,
-//                   scroll/animation_speed_pct, ui_font_family, onscreen_keyboard_enabled,
+//                   scroll/animation_speed_pct, ui_font_family, onscreen_keyboard_enabled, key_hints,
 //                   Seerr connection (seerr_enabled/_url/_auth_method/_api_key/
 //                   _session_cookie), Discover filters (genres by name, providers by id), Request
 //                   Options' remembered choices; remember_login (false → never resumed silently,
@@ -805,6 +805,10 @@ pub(crate) struct ProfileSettings {
     // QwertyKeyboard mount and keys.rs's keyboard gate.
     #[serde(default = "default_true")]
     pub onscreen_keyboard_enabled: bool,
+    // The key-hint pill in the bottom-right corner (key_hints.rs) — default on, for people who
+    // don't use Fjord every day; each profile can turn it off.
+    #[serde(default = "default_true")]
+    pub key_hints: bool,
 
     // ── Intro Skipper skip modes ─────────────────────────────────────────────
     // "always-skip" | "ask" | "ask-timed" | "never-skip"  (Intro/Recap/Preview/Commercial)
@@ -1063,6 +1067,7 @@ impl Default for ProfileSettings {
             animation_speed_pct: default_speed_pct(),
             ui_font_family: default_ui_font_family(),
             onscreen_keyboard_enabled: true,
+            key_hints: true,
             focus_opacity: default_focus_opacity(),
             focus_zoom: default_focus_zoom(),
             seerr_enabled: false,
@@ -1476,6 +1481,7 @@ fn migrate_legacy_config(l: LegacyConfig) -> Config {
         animation_speed_pct: default_speed_pct(),
         ui_font_family: default_ui_font_family(),
         onscreen_keyboard_enabled: true,
+        key_hints: true,
         focus_opacity: default_focus_opacity(),
         focus_zoom: default_focus_zoom(),
     };

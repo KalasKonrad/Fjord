@@ -31,7 +31,7 @@
 //       Interface    ("ui") APPEARANCE theme, accent, text size, text font, card size; DASHBOARDS
 //                    highlight, rows; FOCUS ring color/thickness/style, glow strength + Glow on
 //                    (only when the style isn't Line), transparency, zoom; BEHAVIOR video behind
-//                    UI, on-screen keyboard, message duration, scroll and animation speed
+//                    UI, on-screen keyboard, key hints, message duration, scroll and animation speed
 //       Profiles     launch policy (+ default profile), Manage Profiles (master account), Copy
 //                    settings from… (when other profiles exist), account launch policy (+ default
 //                    account), Add Account, remember login, Sign Out, Bonfire Group (master
@@ -1336,6 +1336,18 @@ export component SettingsScreen inherits Rectangle {
                             ToggleSwitch {
                                 checked <=> AppState.settings-onscreen-keyboard-enabled;
                                 toggled => { AppState.settings-row-focused("ui.onscreen_keyboard"); AppState.settings-changed(); AppState.refocus(); }
+                            }
+                        }
+
+                        // Key hints (key_hints.rs) — default on, each profile can turn them off.
+                    SettingsRow {
+                            key: "ui.key_hints";
+                            per-profile: true;
+                            title: "Key hints";
+                            subtitle: "A small note in the corner saying what OK, Back and Menu do where you are — named for the remote, keyboard or game pad you used last";
+                            ToggleSwitch {
+                                checked <=> AppState.settings-key-hints;
+                                toggled => { AppState.settings-row-focused("ui.key_hints"); AppState.settings-changed(); AppState.refocus(); }
                             }
                         }
 

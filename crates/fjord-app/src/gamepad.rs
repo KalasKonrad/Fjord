@@ -4,7 +4,8 @@
 //                 AppState.handle-key — the same path as a key press (activity clock, screensaver
 //                 wake, raw-key tiers, bindings); volume calls AppState.volume-up/-down directly
 //                 (its keys are the arrows, which navigate outside the player), after the same
-//                 activity/screensaver step. Only while Fjord's window has focus
+//                 activity/screensaver step. Only while Fjord's window has focus. Every input tells
+//                 key_hints it's the pad (note_pad; its key goes through key_hints::pad_key)
 //   PadInput      what a pad does: the four directions, Confirm/Back, the other buttons, volume
 //   PadState      held directions repeat like a held key (REPEAT_DELAY, then REPEAT_EVERY); the
 //                 left stick is a D-pad with hysteresis (STICK_ON / STICK_OFF), the right stick's
@@ -563,6 +564,8 @@ fn deliver(
             return;
         }
         let g = AppState::get(&w);
+        // The key hints name the pad's buttons from now on.
+        crate::key_hints::note_pad();
         if matches!(input, PadInput::VolumeUp | PadInput::VolumeDown) {
             // What AppState.handle-key's callback does first (keys/mod.rs): count the input, and
             // a press that ends the screensaver does nothing else.
@@ -624,7 +627,9 @@ fn deliver(
         if !repeat {
             debug!("gamepad: {input:?} → key {:?}", combo.key);
         }
-        g.invoke_handle_key(combo.key.into(), combo.shift, combo.ctrl, repeat);
+        crate::key_hints::pad_key(|| {
+            g.invoke_handle_key(combo.key.into(), combo.shift, combo.ctrl, repeat)
+        });
     });
 }
 

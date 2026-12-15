@@ -229,6 +229,7 @@ const UI_SCROLL_SPEED: &str = "ui.scroll_speed";
 const UI_ANIMATION_SPEED: &str = "ui.animation_speed";
 const UI_FONT_FAMILY: &str = "ui.font_family";
 const UI_ONSCREEN_KEYBOARD: &str = "ui.onscreen_keyboard"; // 2026-08-27, default on
+const UI_KEY_HINTS: &str = "ui.key_hints"; // per profile, default on; key_hints.rs
 const UI_TOAST_SECS: &str = "ui.toast_secs"; // per profile; main.slint's toast timer
 
 // ── Integrations section rows ─────────────────────────────────────────────────
@@ -357,6 +358,7 @@ const SECTION_ROWS: &[(&str, &[&str])] = &[
             UI_FOCUS_ZOOM,
             GEN_VIDEO_BEHIND,
             UI_ONSCREEN_KEYBOARD,
+            UI_KEY_HINTS,
             UI_TOAST_SECS,
             UI_SCROLL_SPEED,
             UI_ANIMATION_SPEED,
@@ -2462,6 +2464,13 @@ pub(crate) static PROFILE_BINDS: &[ProfileBind] = &[
         set_settings_onscreen_keyboard_enabled,
         bool
     ),
+    bind!(
+        Profile,
+        key_hints,
+        get_settings_key_hints,
+        set_settings_key_hints,
+        bool
+    ),
 ];
 
 /// The on/off rows: Enter/Right flips the property and saves (settings_row_action).
@@ -2575,6 +2584,11 @@ static TOGGLES: &[Toggle] = &[
         UI_ONSCREEN_KEYBOARD,
         |g| g.get_settings_onscreen_keyboard_enabled(),
         |g, v| g.set_settings_onscreen_keyboard_enabled(v),
+    ),
+    (
+        UI_KEY_HINTS,
+        |g| g.get_settings_key_hints(),
+        |g, v| g.set_settings_key_hints(v),
     ),
     (
         PLY_SUB_ENABLED,

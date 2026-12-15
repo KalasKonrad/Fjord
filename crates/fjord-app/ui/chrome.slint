@@ -3,6 +3,7 @@
 //                      `indented` for a group's entries (Home's dashboards, Library's grids)
 //   LoadingSpinner     animated ring (speed-scaled dot rhythm)
 //   ToastNotification  bottom-centre message pill (dismissed by main.slint's Timer)
+//   KeyHintPill        the key hints (AppState.key-hints): a key cap + meaning per hint, hugs them
 //   SidebarProfileMenu quick-menu from the sidebar's profile row (rows pushed by Rust)
 // ─────────────────────────────────────────────────────────────────────────────
 import { Theme } from "theme.slint";
@@ -198,6 +199,56 @@ export component ToastNotification inherits Rectangle {
         font-size: Theme.fs-md * AppState.text-scale;
         wrap: word-wrap;
         vertical-alignment: center;
+    }
+}
+
+// ── Key hints ─────────────────────────────────────────────────────────────────
+// What the main buttons do where the cursor is (key_hints.rs → AppState.key-hints): a key cap per
+// hint and its meaning — "[OK] Select  [Menu] Options  [Back] Go back". Dark in both themes, like
+// the toast; main.slint puts it in the bottom-right corner. Hugs its hints.
+export component KeyHintPill inherits Rectangle {
+    width: row.preferred-width;
+    height: row.preferred-height;
+    border-radius: Theme.radius-lg;
+    background: Theme.toast-bg;
+    border-width: 1px;
+    border-color: Theme.dark-border-strong;
+
+    row := HorizontalLayout {
+        padding-left: Theme.sp-md;
+        padding-right: Theme.sp-md;
+        padding-top: Theme.sp-sm;
+        padding-bottom: Theme.sp-sm;
+        spacing: Theme.sp-lg;
+
+        for hint in AppState.key-hints: HorizontalLayout {
+            spacing: Theme.sp-sm;
+            Rectangle {
+                width: max(cap.preferred-width + 2 * Theme.sp-sm, self.height);
+                height: cap.preferred-height + 2 * Theme.sp-xs;
+                y: (parent.height - self.height) / 2;
+                border-radius: Theme.radius-sm;
+                background: Theme.dark-surface-overlay;
+                border-width: 1px;
+                border-color: Theme.dark-border-strong;
+                // Inter (bundled) has the arrows ▲▼ ↑↓ — pinned so a system font without them
+                // never sends the first frame looking for one.
+                cap := Text {
+                    text: hint.key;
+                    font-family: "Inter";
+                    color: Theme.dark-text;
+                    font-size: Theme.fs-sm * AppState.text-scale;
+                    font-weight: 700;
+                }
+            }
+
+            Text {
+                text: hint.label;
+                color: Theme.dark-text-muted;
+                font-size: Theme.fs-sm * AppState.text-scale;
+                vertical-alignment: center;
+            }
+        }
     }
 }
 

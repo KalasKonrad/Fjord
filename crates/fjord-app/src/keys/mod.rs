@@ -27,7 +27,8 @@
 //                Bonfire join code)
 //   wire_key_dispatch  callbacks moved from main() (0.5.0 step 3): the global key dispatch (fs
 //                FocusScope → handle_key); every key touches the ActivityClock (idle lock,
-//                screensaver, Now Playing auto-open)
+//                screensaver, Now Playing auto-open) and the key hints (key_hints::note_key before,
+//                refresh after)
 // ─────────────────────────────────────────────────────────────────────────────
 
 use serde::{Deserialize, Serialize};
@@ -555,7 +556,11 @@ pub(crate) fn wire_key_dispatch(
                     return true;
                 }
             }
-            keys::handle_key(key.as_str(), shift, ctrl, repeat, &state2, &w, &rt2)
+            // The key hints name the device this key came from, and change with the place.
+            crate::key_hints::note_key(key.as_str(), ctrl);
+            let handled = keys::handle_key(key.as_str(), shift, ctrl, repeat, &state2, &w, &rt2);
+            crate::key_hints::refresh(&w, &state2);
+            handled
         });
     }
 }

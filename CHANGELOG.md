@@ -29,6 +29,13 @@ are bumped together as one step, not separately.
   Quick Connect) — no password to type with the remote. It works for Add
   Account too and follows "Remember this login". If the server has Quick
   Connect turned off, the login screen says so.
+- **New: key hints.** A small note in the bottom-right corner says what OK,
+  Back and Menu do where you are — "OK Select · Menu Options · Back Go back" on
+  a row of posters, "▲▼ Choose · OK Open" in the sidebar. It names the buttons of
+  whatever you used last: the remote's, the keyboard's (as bound in Key
+  bindings) or the game pad's. It hides during video and over the on-screen
+  keyboard. On for every profile; turn it off in Settings → Interface → Key
+  hints.
 - **Improved: a sidebar that shows where everything is.** Home now has its
   four dashboards (TV Shows, Movies, Collections, Music) indented below it, and
   a new Library entry holds the full grids of everything on the server — TV

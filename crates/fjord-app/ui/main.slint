@@ -27,7 +27,8 @@
 //                 order they were opened (z = AppState *-z, keys::open_screen); NowPlaying, ContextMenu, PlaylistPicker,
 //                 SidebarProfileMenu, ConnectSeerr, ManageProfiles, DashboardRows, ProfileEdit,
 //                 RememberLoginConfirm, BonfireGroup, BonfireAdmin, Sign Out confirm, Cancel
-//                 Request confirm, QueuePanel, LyricsView, VolumeOverlay, Toast (4 s), screensaver
+//                 Request confirm, QueuePanel, LyricsView, VolumeOverlay, the key hints (gate48:
+//                 KeyHintPill bottom-right, from AppState.key-hints), Toast (4 s), screensaver
 //                 (gate47: Theme.blackout over everything while AppState.screensaver-active)
 //   fades         free-floating overlays mount through `gateN := FadeGate` (fade in and out);
 //                 the permanently-mounted screens use FadeInTrigger once; PlayerScreen and the
@@ -53,6 +54,7 @@ import {
     VideoSpot,
     MusicPlayerBar,
     ToastNotification,
+    KeyHintPill,
     QueuePanel,
     LyricsView,
     VolumeOverlay,
@@ -1023,6 +1025,23 @@ export component MainWindow inherits Window {
         x: (parent.width - self.width) / 2;
         y: 24px;
         opacity: gate27.fade-opacity;
+        animate opacity {
+            duration: 200ms * AppState.settings-animation-speed;
+            easing: ease-out-expo;
+        }
+    }
+
+    // Key hints (key_hints.rs, Settings → Interface "Key hints"): what OK/Back/Menu do where the
+    // cursor is, in the bottom-right corner above the bottom bars; over everything but the toast.
+    // key-hints is empty when there's nothing to show (off, video, the on-screen keyboard…).
+    gate48 := FadeGate {
+        show: AppState.key-hints.length > 0 && !AppState.is-playing;
+    }
+
+    if gate48.mounted: KeyHintPill {
+        x: parent.width - self.width - Theme.sp-lg;
+        y: parent.height - self.height - total-bar-h - Theme.sp-md;
+        opacity: gate48.fade-opacity;
         animate opacity {
             duration: 200ms * AppState.settings-animation-speed;
             easing: ease-out-expo;

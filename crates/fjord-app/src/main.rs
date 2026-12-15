@@ -59,6 +59,7 @@ mod halo;
 mod hdr;
 mod hero;
 mod home;
+mod key_hints;
 mod keys;
 mod movies;
 mod mpris;
@@ -1345,6 +1346,7 @@ fn main() -> Result<()> {
     prewarm::wire_prewarm(&window, &state, &rt);
 
     keys::wire_key_dispatch(&window, &state, &rt, &activity_clock);
+    key_hints::wire_key_hints(&window, &state);
     screensaver::wire_screensaver(&window, activity_clock.clone());
 
     keys::wire_keybindings(&window, &state);
