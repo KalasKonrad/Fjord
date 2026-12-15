@@ -9,7 +9,8 @@
 //                                      push_library_cards (the grid fills as posters arrive)
 //   spawn_movies/collections/artists/albums/playlists_poster_loading  thin wrappers per kind
 //   wire_library                       callbacks moved from main() (0.5.0 step 3): lazy library
-//                                      grid + Artists/Albums toggle
+//                                      grid (open_library ends browse.rs's grid wait) +
+//                                      Artists/Albums toggle
 //   spawn_library_fetch                the grid's list for a nav, once per session; also ws.rs's
 //                                      refresh after LibraryChanged
 //   spawn_movies_list_fetch            the movie list with or without posters (Discover needs only
@@ -347,6 +348,8 @@ pub(crate) fn wire_library(
                 };
                 if let Some(w) = ww_ol.upgrade() {
                     let g = AppState::get(&w);
+                    // A real open (a click, or the waiting grid itself) ends any wait.
+                    crate::browse::cancel_grid_wait(&g);
                     crate::browse::reseed_shuffle();
                     g.set_library_sort(sort_val as i32);
                     g.set_library_filter_unwatched(false);

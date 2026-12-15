@@ -34,9 +34,10 @@ are bumped together as one step, not separately.
   a new Library entry holds the full grids of everything on the server — TV
   Shows, Movies, Collections, Music — always in view, which used to hide behind
   OK on a dashboard's entry (or a double-click). A grid shows as soon as the
-  cursor lands on its entry; Right or OK goes in, Back or Left at the edge comes
-  back to the sidebar. OK on a dashboard's entry now goes into its rows.
-  Browse All is now called Search.
+  cursor lands on its entry (when you scroll past quickly, only the one you stop
+  on is loaded); Right or OK goes in, Back or Left at the edge comes back to the
+  sidebar. OK on a dashboard's entry now goes into its rows. Browse All is now
+  called Search.
 - **Improved: the last odd spacings follow the size scale.** About fifty gaps
   and paddings of 6 and 10 px (buttons, the on-screen keyboard, the player's
   panels, the sidebar, menus, card rows) are now 8 and 12 px like the rest, so

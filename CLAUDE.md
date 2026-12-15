@@ -194,7 +194,8 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
   `AppState.zoom-pad(size)` of room or anchors edge items inward (`MediaCard.zoom-anchor-x/-y`).
 - The sidebar (layout.slint) and its Up/Down are one list: `browse::NavStop`/`next_stop` mirror the rows layout.slint
   shows (Home's dashboards and Library's grids, always expanded; Library's heading is passed by).
-  An entry is selected only through `AppState.sidebar-open-nav(nav)` / `sidebar-open-grid(nav)` — the clicks and the keys.
+  An entry is selected only through `AppState.sidebar-open-nav(nav)` / `sidebar-open-grid(nav)` — the clicks and the keys
+  (quick key steps over a grid: `sidebar-select-grid` + browse.rs's waiting grid, built when the cursor rests).
 - Dashboard rows and Discover's landing rows are lists in AppState (`home-rows` … `music-rows`, `discover-rows`:
   `DashRow { title, items, discover }`, index = row number) drawn by home.slint's `CardRows` (dashboards through
   `DashboardView`); keyboard nav reads the same lists (`nav-rows()`). A new row: append it there, to the

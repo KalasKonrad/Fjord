@@ -2,7 +2,7 @@
 //   dispatch_library   keyboard nav for the library grid (5 focus states: sidebar → grid → search →
 //                      sort → back). While the cursor is on the grid's Library entry
 //                      (library-sidebar-focused) Up/Down move the sidebar, Right/Enter go into the
-//                      grid (the search field when it's empty). Back, the Back button and Left at a
+//                      grid (the search field when it's empty), building a waiting grid first. Back, the Back button and Left at a
 //                      row's start (not held) return to the sidebar; the grid stays shown. Enter on a
 //                      card → open-detail (open_item.rs picks the page)
 //   to_sidebar         the keys back to the grid's sidebar entry
@@ -34,6 +34,8 @@ pub(crate) fn dispatch_library(action: &Action, repeat: bool, g: &crate::AppStat
                 true
             }
             Action::Right | Action::Confirm => {
+                // A grid still waiting to be built (the cursor just passed onto it) is built now.
+                crate::browse::open_waiting_grid(g);
                 g.set_library_sidebar_focused(false);
                 // An empty grid (nothing loaded yet, or no match) has no card to land on.
                 if g.get_library_display().row_count() == 0 {
@@ -42,6 +44,7 @@ pub(crate) fn dispatch_library(action: &Action, repeat: bool, g: &crate::AppStat
                 true
             }
             Action::SearchJump => {
+                crate::browse::open_waiting_grid(g);
                 g.set_library_sidebar_focused(false);
                 g.set_library_header_focused(true);
                 true
@@ -319,6 +322,7 @@ mod tests {
         w.show().unwrap();
         let g = crate::AppState::get(&w);
         g.set_show_login(false);
+        crate::browse::wire_grid_wait(&w);
         let at = |nav: i32, grid: bool| {
             assert_eq!(
                 (g.get_active_nav(), g.get_show_library()),
@@ -390,5 +394,60 @@ mod tests {
         g.invoke_sidebar_open_nav(0);
         at(0, false);
         assert!(!g.get_library_sidebar_focused());
+    }
+
+    /// Quick steps over the Library's entries don't build each grid: the cursor's last stop is
+    /// built once it rests there (or at once on Right), and stepping off the grids drops the wait.
+    #[test]
+    fn the_grids_wait_while_the_cursor_passes_over_them() {
+        use std::{cell::RefCell, rc::Rc, time::Duration};
+        i_slint_backend_testing::init_no_event_loop();
+        let w = crate::MainWindow::new().unwrap();
+        w.show().unwrap();
+        let g = crate::AppState::get(&w);
+        g.set_show_login(false);
+        crate::browse::wire_grid_wait(&w);
+        let opened = Rc::new(RefCell::new(Vec::new()));
+        let o = Rc::clone(&opened);
+        g.on_open_library(move |nav| o.borrow_mut().push(nav));
+        let tick = |ms| i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(ms));
+
+        // From Music's dashboard, a single press: the grid is built at once.
+        g.invoke_sidebar_open_nav(4);
+        crate::browse::forget_last_step();
+        press(&w, Action::Down);
+        assert_eq!(*opened.borrow(), [1]);
+        assert!(!g.get_library_waiting());
+
+        // Quick presses: the grids passed over only wait; each step restarts the wait.
+        press(&w, Action::Down);
+        press(&w, Action::Down);
+        assert_eq!((g.get_active_nav(), g.get_show_library()), (3, true));
+        assert!(g.get_library_waiting() && g.get_library_sidebar_focused());
+        tick(100);
+        press(&w, Action::Down);
+        tick(100);
+        assert_eq!(*opened.borrow(), [1]);
+        // The cursor rests on the last one: it's built.
+        tick(100);
+        assert_eq!(*opened.borrow(), [1, 4]);
+        assert!(!g.get_library_waiting());
+
+        // Right into a grid that still waits builds it first.
+        press(&w, Action::Up);
+        assert!(g.get_library_waiting());
+        press(&w, Action::Right);
+        assert_eq!(*opened.borrow(), [1, 4, 3]);
+        assert!(!g.get_library_waiting() && !g.get_library_sidebar_focused());
+
+        // Stepping on past the grids drops the wait: nothing more is built.
+        to_sidebar(&g);
+        press(&w, Action::Down);
+        assert!(g.get_library_waiting());
+        press(&w, Action::Down);
+        assert_eq!(g.get_active_nav(), 5);
+        assert!(!g.get_library_waiting());
+        tick(300);
+        assert_eq!(*opened.borrow(), [1, 4, 3]);
     }
 }

@@ -8,7 +8,8 @@
 //                         library-back-focused; search caret at library-query-cursor); no card ring while
 //                         the sidebar has the keys (library-sidebar-focused) — every click into the grid
 //                         takes them (focus-bar/-scrubber, search field, cards); edge cards zoom
-//                         inward, the focused card's row is raised (z) — as in the Discover/artist/collection grids
+//                         inward, the focused card's row is raised (z) — as in the Discover/artist/collection grids;
+//                         cards, count and letter strip hidden while AppState.library-waiting
 //   Card sizes            SectionRow's default and the grid's cards scale with AppState.card-scale
 //                         (Settings → Interface → Card size); the dashboards pass dash-cw/-ch (scaled too)
 //   CardRows              the rows of a [DashRow] in row-order, scrolled by kb-y; `stagger` builds
@@ -182,6 +183,8 @@ export component LibraryGrid inherits Rectangle {
                 }
 
                 Text {
+                    // Not the previous grid's count while this one waits to be built.
+                    visible: !AppState.library-waiting;
                     text: AppState.library-query != "" ? AppState.plural(AppState.library-display.length, "result", "results")
                         : AppState.plural(AppState.library-display.length, "item", "items");
                     color: AppState.library-query != "" ? Theme.accent : Theme.text-muted;
@@ -504,6 +507,9 @@ export component LibraryGrid inherits Rectangle {
         fl-container := Rectangle {
             vertical-stretch: 1;
             horizontal-stretch: 1;
+            // The previous grid's cards stay (no teardown while the cursor passes over the
+            // entries), hidden until this grid is built.
+            visible: !AppState.library-waiting;
             property <length> kb-y: clamp(
                 -AppState.library-focused-row * (card-h + gap) + self.height / 2 - card-h / 2,
                 min(0px, self.height - root.grid-content-height),

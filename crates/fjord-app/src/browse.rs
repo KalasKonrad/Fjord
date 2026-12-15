@@ -16,14 +16,20 @@
 //                            always; Library's heading passed by; Discover only with Seerr
 //                            enabled) — unit-tested
 //   sidebar_nav              sidebar Up/Down: next_stop, then AppState.sidebar-open-nav / -open-grid
-//                            (the functions the clicks use) or Search
+//                            (the functions the clicks use) or Search; a grid reached by a quick
+//                            step (< QUICK_STEP after the last) only waits (library-waiting)
+//   wire_grid_wait / wait_for_grid / open_waiting_grid / cancel_grid_wait  the waiting grid: built
+//                            GRID_SETTLE after the cursor stops on it, at once on Right/Enter;
+//                            any real open-library or a step off the grids drops the wait
 //   wire_play_item           callbacks moved from main() (0.5.0 step 3): play from the Browse list
 // ─────────────────────────────────────────────────────────────────────────────
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
-use slint::{ComponentHandle, Global, Model, ModelRc, VecModel};
+use slint::{ComponentHandle, Global, Model, ModelRc, Timer, TimerMode, VecModel};
 use tracing::debug;
 
 use crate::AppState;
@@ -263,6 +269,7 @@ pub(crate) fn wire_browse(
     rt_handle: tokio::runtime::Handle,
 ) {
     let browse_gen = Arc::new(AtomicU64::new(0));
+    wire_grid_wait(window);
 
     // ── Browse list: client-side filter over all_movies + all_series ─────────
     {
@@ -646,6 +653,10 @@ pub(crate) fn next_stop(at: NavStop, dir: i32, seerr_on: bool) -> NavStop {
 /// AppState.sidebar-open-nav, a library grid through sidebar-open-grid (shown at once, the keys
 /// stay here), Search like before.
 pub(crate) fn sidebar_nav(g: &AppState, dir: i32) {
+    let now = Instant::now();
+    let quick = LAST_STEP
+        .with(|last| last.replace(Some(now)))
+        .is_some_and(|t| now.duration_since(t) < QUICK_STEP);
     let at = NavStop::current(g.get_active_nav(), g.get_show_library());
     g.set_show_library(false);
     g.set_library_sidebar_focused(false);
@@ -668,15 +679,108 @@ pub(crate) fn sidebar_nav(g: &AppState, dir: i32) {
         g.get_current_item()
     );
     match next {
+        // Passing through: the grid shows its name now and its cards once the cursor stops.
+        NavStop::Grid(nav) if quick => {
+            g.invoke_sidebar_select_grid(nav);
+            g.set_library_waiting(true);
+            wait_for_grid(nav);
+        }
         NavStop::Grid(nav) => g.invoke_sidebar_open_grid(nav),
         NavStop::Search => {
+            cancel_grid_wait(g);
             g.set_active_nav(5);
             g.set_show_browse(true);
             g.invoke_browse_search_clear();
             g.invoke_nav_selected(5);
         }
-        stop => g.invoke_sidebar_open_nav(stop.nav()),
+        stop => {
+            cancel_grid_wait(g);
+            g.invoke_sidebar_open_nav(stop.nav());
+        }
     }
+}
+
+// ── The waiting grid ──────────────────────────────────────────────────────
+// A grid builds a card for every item (619 for a big film library): 50–105 ms frames on the HTPC
+// per switch. Passing over the Library's entries with quick presses or a held key would build
+// each one; now only the one the cursor stops on is.
+
+/// Sidebar steps closer together than this are the cursor passing through.
+const QUICK_STEP: Duration = Duration::from_millis(300);
+/// How long a grid reached by a quick step waits before it's built; each step restarts it.
+const GRID_SETTLE: Duration = Duration::from_millis(180);
+
+struct GridWait {
+    timer: Timer,
+    window: slint::Weak<MainWindow>,
+    /// The grid waiting to be built, -1 for none.
+    nav: Cell<i32>,
+}
+
+thread_local! {
+    static LAST_STEP: Cell<Option<Instant>> = const { Cell::new(None) };
+    static GRID_WAIT: RefCell<Option<GridWait>> = const { RefCell::new(None) };
+}
+
+/// Gives the waiting grid's timer the window (from wire_browse; tests call it themselves).
+pub(crate) fn wire_grid_wait(window: &MainWindow) {
+    GRID_WAIT.with(|gw| {
+        *gw.borrow_mut() = Some(GridWait {
+            timer: Timer::default(),
+            window: window.as_weak(),
+            nav: Cell::new(-1),
+        });
+    });
+}
+
+/// (Re)starts the wait for `nav`'s grid.
+fn wait_for_grid(nav: i32) {
+    GRID_WAIT.with(|gw| {
+        let gw = gw.borrow();
+        let Some(gw) = gw.as_ref() else { return };
+        gw.nav.set(nav);
+        let ww = gw.window.clone();
+        gw.timer.start(TimerMode::SingleShot, GRID_SETTLE, move || {
+            if let Some(w) = ww.upgrade() {
+                open_waiting_grid(&AppState::get(&w));
+            }
+        });
+    });
+}
+
+/// Builds the waiting grid now (its timer ran out, or Right/Enter/search went into it) if the
+/// cursor is still on it; nothing when no grid waits.
+pub(crate) fn open_waiting_grid(g: &AppState) {
+    let nav = take_waiting_grid();
+    if nav < 0 {
+        return;
+    }
+    g.set_library_waiting(false);
+    if g.get_show_library() && g.get_active_nav() == nav {
+        debug!("sidebar: the cursor stopped on grid {nav} — building it");
+        g.invoke_open_library(nav);
+    }
+}
+
+/// Drops the wait: a real open-library, a step off the grids, a sign-out.
+pub(crate) fn cancel_grid_wait(g: &AppState) {
+    take_waiting_grid();
+    g.set_library_waiting(false);
+}
+
+fn take_waiting_grid() -> i32 {
+    GRID_WAIT.with(|gw| {
+        gw.borrow().as_ref().map_or(-1, |gw| {
+            gw.timer.stop();
+            gw.nav.replace(-1)
+        })
+    })
+}
+
+/// The next sidebar step counts as a single press, whenever it comes.
+#[cfg(test)]
+pub(crate) fn forget_last_step() {
+    LAST_STEP.with(|last| last.set(None));
 }
 
 // ── wire_play_item (moved from main(), 0.5.0 step 3) ─────────────────────

@@ -34,6 +34,8 @@
 //   Screen stack          screen-seq + series-/season-/artist-/collection-/album-/detail-/request-detail-/
 //                         request-options-/calendar-/blocklist-/person-z (open order; keys::open_screen)
 //   Navigation state      active-nav, focused-section, focused-card, float-card-focused;
+//                         sidebar-open-nav / sidebar-open-grid / sidebar-select-grid (a grid's entry
+//                         without building it — the cursor passing over; library-waiting meanwhile);
 //                         music-bar-active /
 //                         float-card-active / bar-focus + bar-focused(n) / float-focused(n) (a bottom bar has
 //                         the keys — keys/global.rs; everything else's focus is hidden meanwhile)
@@ -673,6 +675,12 @@ export global AppState {
     // A library grid (nav 1–4) with the cursor still on its sidebar entry: the grid shows at once
     // (as a dashboard does), Right/Enter go into it. open-library resets its search, sort and filters.
     public function sidebar-open-grid(nav: int) {
+        sidebar-select-grid(nav);
+        open-library(nav);
+    }
+    // The cursor on a grid's entry without building the grid yet: browse.rs's sidebar_nav when the
+    // cursor passes over it (library-waiting); open-library follows once it stops there.
+    public function sidebar-select-grid(nav: int) {
         show-browse = false;
         library-back-focused = false;
         library-header-focused = false;
@@ -685,7 +693,6 @@ export global AppState {
         show-library = true;
         library-sidebar-focused = true;
         nav-selected(nav);
-        open-library(nav);
     }
     in-out property <int> focused-section:   -1;
     in-out property <int> focused-card:       0;
@@ -864,6 +871,9 @@ export global AppState {
     // keys (keys/library.rs), no card shows focus. Right/Enter go into the grid, Back or Left at its
     // left edge come back here.
     in-out property <bool> library-sidebar-focused:   false;
+    // The cursor passed onto this grid's entry quickly and the grid isn't built yet (browse.rs's
+    // waiting grid, ≤ 180 ms): the grid hides its old cards, count and letter strip meanwhile.
+    in-out property <bool> library-waiting:           false;
     in-out property <int> library-focused-row:       0;     // row that drives vertical scroll; only updated on Up/Down
     in-out property <bool> library-scrubber-focused:  false;
     in-out property <int> library-scrubber-cursor:   0;
