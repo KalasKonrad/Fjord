@@ -247,7 +247,7 @@ export component AccountPickerScreen inherits Rectangle {
         text: "Quit";
         width: 90px * AppState.text-scale;
         x: parent.width - self.width - 16px;
-        y: parent.height - self.height - 16px;
+        y: parent.height - self.height - 16px - AppState.hint-bar-h; // above the key hints
         // 2026-08-16, same keyboard-reachability fix as
         // profile_picker.slint's own Quit button — Down from the tile row
         // focuses it, Up returns, Enter activates.

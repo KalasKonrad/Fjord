@@ -7,7 +7,8 @@
 //             unless settings-seerr-enabled); Profile (nav 7 — avatar + name row, opens the sidebar
 //             quick-menu); Settings; Quit. Clicks go through AppState.sidebar-open-nav /
 //             sidebar-open-grid, the same functions the keys use. Two small gaps shrink when the
-//             window is too short for every row (fits 720 px). + content area slot
+//             window is too short for every row (fits 720 px). + the content slot, which ends
+//             above the key-hint strip (AppState.hint-bar-h); the sidebar goes on beside it
 // ─────────────────────────────────────────────────────────────────────────────
 import { Theme } from "theme.slint";
 import { AppState } from "app_state.slint";
@@ -285,5 +286,11 @@ export component AppShell inherits HorizontalLayout {
         background: Theme.border;
     }
 
-    @children
+    // The content slot ends above the key-hint strip; the sidebar doesn't (all its rows only just fit
+    // a 720px window).
+    HorizontalLayout {
+        horizontal-stretch: 1;
+        padding-bottom: AppState.hint-bar-h;
+        @children
+    }
 }

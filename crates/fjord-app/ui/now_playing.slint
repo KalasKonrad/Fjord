@@ -1,7 +1,8 @@
 // ── fjord-app · now_playing.slint ────────────────────────────────────────────
 //   NowPlayingScreen   fullscreen music view: 70px top bar (← Back at x/y 16 like every
 //                      screen's), the cover (sized from the window: what's left after the
-//                      bar, the strip and the column's text/controls, 240–640px) + the whole
+//                      bar, the strip, the key hints (AppState.hint-bar-h, free at the bottom)
+//                      and the column's text/controls, 120–640px) + the whole
 //                      title (wraps), artist (only when there is one), format, progress, then
 //                      two control rows — ⏮ ⏯ ⏭ (⏯ 68px, filled) / ⇌ ↻ 🔉 🔊 ☾ Open Album —
 //                      (left), synced lyrics (right), "Up Next" strip (bottom: 104px covers,
@@ -49,7 +50,7 @@ export component NowPlayingScreen inherits Rectangle {
     // The left column without the cover: title (up to two lines) + artist + format, the
     // progress bar + times, the two control rows (68 + 12 + 38), the gaps between them.
     property <length> info-h: 117px * AppState.text-scale + 198px;
-    property <length> cover-size: clamp(root.height - root.bar-h - root.strip-h - 2 * root.pad - root.info-h, 240px, 640px);
+    property <length> cover-size: clamp(root.height - AppState.hint-bar-h - root.bar-h - root.strip-h - 2 * root.pad - root.info-h, 120px, 640px);
     property <length> col-w: max(root.cover-size, 440px * AppState.text-scale);
     // Settings → Audio "Now Playing background": the cover blurred behind everything.
     property <bool> blur-on: AppState.settings-now-playing-background != "plain" && AppState.music-bar-has-art;
@@ -75,6 +76,7 @@ export component NowPlayingScreen inherits Rectangle {
 
     VerticalLayout {
         spacing: 0px;
+        padding-bottom: AppState.hint-bar-h; // the key hints' strip
 
         // ── Top bar: Back ───────────────────────────────────────────────────
         Rectangle {

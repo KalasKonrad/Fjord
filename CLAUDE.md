@@ -80,7 +80,7 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
   from `/UserViews`) and one library's item ids, which `browse::refresh_library_display` narrows a grid to.
 - `ui_watch.rs` — debug log of UI-thread stalls and slow frames (`ui: event loop busy …`, `ui: slow frame …`), and a
   2 s frame trace after every screen change (`ui: trace → …`, `ui: frame #n …`, `ui: trace done …`).
-- `key_hints.rs` — the key-hint pill's text (`AppState.key-hints`): the place from the raw tiers + `active_mode()`
+- `key_hints.rs` — the key-hint pill's text (`AppState.key-hints`; its strip: `hint-bar-h`): the place from the raw tiers + `active_mode()`
   (a new raw tier needs a `tier_place` — tested), the names from the last input device and the bindings.
 - `screensaver.rs` — black overlay while music plays after N minutes without real input (`ActivityClock::input_idle_for`;
   playback only refreshes the idle lock's `idle_for`). Never turns the screen off; playback keeps the inhibits.
@@ -196,6 +196,9 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
 - A card row's height is `AppState.row-h(card-h)` (title + cards + zoom room) — never `card-h + row-chrome-h` by hand;
   a focusable picture zooms with `transform-scale-x/-y: AppState.zoom(focused)` (+ `z`), and whatever scrolls it keeps
   `AppState.zoom-pad(size)` of room or anchors edge items inward (`MediaCard.zoom-anchor-x/-y`).
+- The window's bottom belongs to the bars and, above them, the key hints' own strip (`AppState.hint-bar-h`, 0 when off or
+  during video): pages are `page-h` high (main.slint; StackPage and AppShell's content slot do it for theirs), a screen
+  over the whole window keeps its content and bottom buttons `hint-bar-h` higher.
 - The sidebar (layout.slint) and its Up/Down are one list: `browse::NavStop`/`next_stop` mirror the rows layout.slint
   shows (Home's dashboards and Library's entries, always expanded; Library's heading is passed by). Library's entries are
   `AppState.library-entries` (the four type grids or the server's libraries — `libraries.rs` sets them; each opens one of

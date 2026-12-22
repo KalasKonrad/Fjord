@@ -2,7 +2,8 @@
 //   BonfireAdminScreen Settings → Profiles → "Bonfire Admin" (Jellyfin server admins only); a
 //                      FadeGate overlay from main.slint with the floating "← Back". Header: Back,
 //                      title, tab switcher (widgets.slint TabButton). Mappings: a flat scrollable
-//                      list (BlocklistScreen's Flickable/kb-y) of BonfireAdminRow — each master
+//                      list (BlocklistScreen's Flickable/kb-y; it ends above the key-hint
+//                      strip) of BonfireAdminRow — each master
 //                      (avatar, name, PIN badge, Reset PIN when it has a PIN, profile-limit stepper)
 //                      followed by its indented sub-profiles (Reset PIN when they have one). Audit
 //                      Logs: the same list, read-only. Reset PIN asks via ConfirmDialog. All keys in
@@ -117,7 +118,7 @@ export component BonfireAdminScreen inherits Rectangle {
     // ── Mappings tab ─────────────────────────────────────────────────────────
     if AppState.bonfire-admin-tab == 0 && !AppState.bonfire-admin-loading: mappings-container := Rectangle {
         y: root.header-h;
-        height: parent.height - root.header-h;
+        height: parent.height - root.header-h - AppState.hint-bar-h; // the list ends above the key hints
         clip: true;
 
         property <length> kb-y: AppState.bonfire-admin-cursor < 0 ? 0px : clamp(
@@ -356,7 +357,7 @@ export component BonfireAdminScreen inherits Rectangle {
     // ── Audit Logs tab ───────────────────────────────────────────────────────
     if AppState.bonfire-admin-tab == 1 && !AppState.bonfire-admin-loading: audit-container := Rectangle {
         y: root.header-h;
-        height: parent.height - root.header-h;
+        height: parent.height - root.header-h - AppState.hint-bar-h; // the list ends above the key hints
         clip: true;
 
         property <length> kb-y: AppState.bonfire-admin-cursor < 0 ? 0px : clamp(

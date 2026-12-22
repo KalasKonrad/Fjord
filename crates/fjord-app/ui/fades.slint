@@ -4,7 +4,8 @@
 //   FadeGate           symmetric fade in/out that owns mount/unmount (`if gate.mounted: X {
 //                      opacity: gate.fade-opacity; }`) — every main.slint screen/overlay uses it
 //   StackPage          base of main.slint's stacked full-screen pages: fills the stack, page background
-//                      (see-through for video behind the UI), `fade` from its FadeGate
+//                      (see-through for video behind the UI) also under the key-hint strip below
+//                      it, `fade` from its FadeGate
 // ─────────────────────────────────────────────────────────────────────────────
 import { Theme } from "theme.slint";
 import { AppState } from "app_state.slint";
@@ -14,7 +15,9 @@ import { AppState } from "app_state.slint";
 // Album, Detail, Person, Request Detail/Options, Calendar, Blocklist): it fills the stack (the window
 // above the bottom bars), has the page background — see-through while a video plays behind the UI —
 // and fades with its FadeGate (`fade: gateN.fade-opacity`). A page with its own background (a
-// modal's scrim, an always-opaque page) sets `background:` in its definition.
+// modal's scrim, an always-opaque page) sets `background:` in its definition. The stack ends above the
+// key-hint strip (AppState.hint-bar-h); the page's background goes on below it, or the sidebar's last
+// row would show there — and take clicks.
 export component StackPage inherits Rectangle {
     in property <float> fade: 1;
     background: (AppState.video-behind-ui && AppState.has-background-player) ? transparent : Theme.bg;
@@ -22,6 +25,15 @@ export component StackPage inherits Rectangle {
     animate opacity {
         duration: 200ms * AppState.settings-animation-speed;
         easing: ease-out-expo;
+    }
+
+    if AppState.hint-bar-h > 0px: Rectangle {
+        x: 0;
+        y: root.height;
+        width: root.width;
+        height: AppState.hint-bar-h;
+        background: root.background;
+        TouchArea { }
     }
 }
 

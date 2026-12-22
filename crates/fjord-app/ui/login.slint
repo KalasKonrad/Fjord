@@ -1,7 +1,7 @@
 // ── fjord-app · login.slint ──────────────────────────────────────────────────
 //   LoginScreen  server + username + password → AppState.do-login(…, login-append-mode,
 //                login-remember); "Remember this login" toggle (default on, stored on the
-//                profile); Quit bottom-right (Ctrl+Q too); "← Back" top-left in append mode
+//                profile); Quit bottom-right above the key-hint strip (Ctrl+Q too); "← Back" top-left in append mode
 //                (Add Account — cancel-add-account() returns to where it was opened from).
 //                Server/username bind to login-server-prefill/-username-prefill (a known
 //                account re-login only needs the password); init focuses the first field that
@@ -414,7 +414,7 @@ export component LoginScreen inherits Rectangle {
         text: "Quit";
         width: 90px * AppState.text-scale;
         x: parent.width - self.width - 16px;
-        y: parent.height - self.height - 16px;
+        y: parent.height - self.height - 16px - AppState.hint-bar-h; // above the key hints
         // Zone 6, 2026-08-21 — see this file's own header doc comment.
         kbd-focused: AppState.login-zone == 6;
         clicked => {

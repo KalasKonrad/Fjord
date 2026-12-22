@@ -3,7 +3,8 @@
 //                      `indented` for a group's entries (Home's dashboards, Library's grids)
 //   LoadingSpinner     animated ring (speed-scaled dot rhythm)
 //   ToastNotification  bottom-centre message pill (dismissed by main.slint's Timer)
-//   KeyHintPill        the key hints (AppState.key-hints): a key cap + meaning per hint, hugs them
+//   KeyHintPill        the key hints (AppState.key-hints): a key cap + meaning per hint, hugs them; fits
+//                      in the strip pages leave free for it (AppState.hint-bar-h)
 //   SidebarProfileMenu quick-menu from the sidebar's profile row (rows pushed by Rust)
 // ─────────────────────────────────────────────────────────────────────────────
 import { Theme } from "theme.slint";
@@ -205,7 +206,8 @@ export component ToastNotification inherits Rectangle {
 // ── Key hints ─────────────────────────────────────────────────────────────────
 // What the main buttons do where the cursor is (key_hints.rs → AppState.key-hints): a key cap per
 // hint and its meaning — "[OK] Select  [Menu] Options  [Back] Go back". Dark in both themes, like
-// the toast; main.slint puts it in the bottom-right corner. Hugs its hints.
+// the toast (it can lie over a dimmed page or a video). Hugs its hints; main.slint puts it at the
+// right end of the strip pages leave free for it, so it must stay lower than AppState.hint-bar-h.
 export component KeyHintPill inherits Rectangle {
     width: row.preferred-width;
     height: row.preferred-height;
@@ -217,8 +219,8 @@ export component KeyHintPill inherits Rectangle {
     row := HorizontalLayout {
         padding-left: Theme.sp-md;
         padding-right: Theme.sp-md;
-        padding-top: Theme.sp-sm;
-        padding-bottom: Theme.sp-sm;
+        padding-top: Theme.sp-xs;
+        padding-bottom: Theme.sp-xs;
         spacing: Theme.sp-lg;
 
         for hint in AppState.key-hints: HorizontalLayout {

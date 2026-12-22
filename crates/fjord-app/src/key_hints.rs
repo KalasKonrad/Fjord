@@ -1,7 +1,8 @@
 // ── fjord-app · key_hints.rs ─────────────────────────────────────────────────
-//   Settings → Interface "Key hints" (per profile, default on): a small pill in the window's
-//   bottom-right corner (main.slint's KeyHintPill) naming what the main buttons do where the
-//   cursor is — for people who don't use Fjord every day.
+//   Settings → Interface "Key hints" (per profile, default on): a small pill at the right end of
+//   its own strip at the window's bottom (main.slint's KeyHintPill, AppState.hint-bar-h — no page
+//   draws there) naming what the main buttons do where the cursor is — for people who don't use
+//   Fjord every day.
 //   InputKind       Remote | Keyboard | Pad — what the last key came from; the hints use that
 //                   device's names. note_pad (gamepad.rs, every pad input) / pad_key (its key going
 //                   through AppState.handle-key) / note_key (every key, keys::wire_key_dispatch):
@@ -481,5 +482,19 @@ mod tests {
         g.set_show_onscreen_keyboard(false);
         g.set_settings_key_hints(false);
         assert_eq!(place_now(&g), Place::Nothing);
+    }
+
+    /// The hints' own strip: there while they're on, gone with the switch and during video.
+    #[test]
+    fn the_strip_is_there_only_with_the_hints() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = crate::MainWindow::new().unwrap();
+        let g = AppState::get(&w);
+        assert!(g.get_hint_bar_h() > 0.0);
+        g.set_is_playing(true);
+        assert_eq!(g.get_hint_bar_h(), 0.0);
+        g.set_is_playing(false);
+        g.set_settings_key_hints(false);
+        assert_eq!(g.get_hint_bar_h(), 0.0);
     }
 }

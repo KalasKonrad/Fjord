@@ -254,7 +254,7 @@ export component ProfilePickerScreen inherits Rectangle {
         text: "Quit";
         width: 90px * AppState.text-scale;
         x: parent.width - self.width - 16px;
-        y: parent.height - self.height - 16px;
+        y: parent.height - self.height - 16px - AppState.hint-bar-h; // above the key hints
         // Keyboard-reachable: Down from the tile row, Up returns, Enter quits.
         kbd-focused: AppState.profile-picker-quit-focused;
         clicked => {

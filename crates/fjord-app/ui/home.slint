@@ -852,7 +852,8 @@ export component DashboardView inherits Rectangle {
         x: 0;
         y: 54px;
         width: root.width;
-        height: root.height - 54px;
+        // On to the bars, under the key-hint strip.
+        height: root.height - 54px + AppState.hint-bar-h;
     }
 
     VerticalLayout {

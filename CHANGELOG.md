@@ -31,7 +31,8 @@ are bumped together as one step, not separately.
   Connect turned off, the login screen says so.
 - **New: key hints.** A small note in the bottom-right corner says what OK,
   Back and Menu do where you are — "OK Select · Menu Options · Back Go back" on
-  a row of posters, "▲▼ Choose · OK Open" in the sidebar. It names the buttons of
+  a row of posters, "▲▼ Choose · OK Open" in the sidebar. It has a narrow strip
+  of its own at the bottom, so it never covers anything. It names the buttons of
   whatever you used last: the remote's, the keyboard's (as bound in Key
   bindings) or the game pad's. It hides during video and over the on-screen
   keyboard. On for every profile; turn it off in Settings → Interface → Key

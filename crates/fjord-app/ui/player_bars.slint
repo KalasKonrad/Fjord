@@ -13,7 +13,8 @@
 //                      (the bars' elements are `in-bar` / bar-ring-width: they stay lit while the
 //                      rest of the window hides its focus, AppState.bar-focus)
 //   QueuePanel         right-side queue overlay ("Queue N of M", Clear All → ConfirmDialog)
-//   LyricsView         lyrics overlay, active line highlighted and kept in view
+//   LyricsView         lyrics overlay, active line highlighted and kept in view; both end above the
+//                      key-hint strip (AppState.hint-bar-h)
 //   Mouse = keys       a MusicPlayerBar button's click sets music-bar-focused to its slot first
 // ─────────────────────────────────────────────────────────────────────────────
 import { Theme } from "theme.slint";
@@ -543,7 +544,7 @@ export component QueuePanel inherits Rectangle {
         x: parent.width - self.width;
         y: 0;
         width: 400px * AppState.text-scale;
-        height: parent.height;
+        height: parent.height - AppState.hint-bar-h; // the key hints' strip (0 in the player)
         background: Theme.surface;
         border-width: 1px;
         border-color: Theme.border;
@@ -812,7 +813,7 @@ export component LyricsView inherits Rectangle {
         x: 80px;
         y: 0;
         width: parent.width - 160px;
-        height: parent.height;
+        height: parent.height - AppState.hint-bar-h; // the key hints' strip (0 in the player)
         background: transparent;
 
         // kb-y + changed-handler (not a direct content-y binding) keeps

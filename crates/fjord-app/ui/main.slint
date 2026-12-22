@@ -5,8 +5,9 @@
 //                 (gate29, outside the fullscreen player), the one FocusScope `fs` →
 //                 AppState.handle-key() → keys.rs
 //   bar layout    MusicPlayerBar (72px, is-audio-playing) above MiniPlayerBar (108/56px,
-//                 has-background-player && !is-playing); content fills
-//                 height = parent.height - total-bar-h
+//                 has-background-player && !is-playing); above them the key-hint strip
+//                 (AppState.hint-bar-h) with the KeyHintPill at its right end; pages fill the
+//                 rest: page-h (the sidebar goes down beside the strip)
 //   video behind UI  layer 1 below AppShell (dashboard gaps show the video), layer 2 above it
 //                 while a Detail/Series/… screen is open. HDR Stage 5: the window is transparent
 //                 while video-surface-active — layer 1 gets a VideoSpot, layer 2 isn't mounted,
@@ -27,9 +28,8 @@
 //                 order they were opened (z = AppState *-z, keys::open_screen); NowPlaying, ContextMenu, PlaylistPicker,
 //                 SidebarProfileMenu, ConnectSeerr, ManageProfiles, DashboardRows, ProfileEdit,
 //                 RememberLoginConfirm, BonfireGroup, BonfireAdmin, Sign Out confirm, Cancel
-//                 Request confirm, QueuePanel, LyricsView, VolumeOverlay, the key hints (gate48:
-//                 KeyHintPill bottom-right, from AppState.key-hints), Toast (4 s), screensaver
-//                 (gate47: Theme.blackout over everything while AppState.screensaver-active)
+//                 Request confirm, QueuePanel, LyricsView, VolumeOverlay, the KeyHintPill
+//                 (AppState.key-hints), Toast (4 s), screensaver (gate47: Theme.blackout over everything while AppState.screensaver-active)
 //   fades         free-floating overlays mount through `gateN := FadeGate` (fade in and out);
 //                 the permanently-mounted screens use FadeInTrigger once; PlayerScreen and the
 //                 bars don't fade (start latency; bars change the layout height). All scale
@@ -230,6 +230,10 @@ export component MainWindow inherits Window {
         ? (AppState.video-behind-ui ? 56px : 108px) : 0px;
     property <length> music-bar-h: AppState.is-audio-playing ? 72px : 0px;
     property <length> total-bar-h: bar-h + music-bar-h;
+    // What a page gets: the window above the bars and the strip of the key hints. AppShell keeps
+    // the strip's height for its sidebar (which then still fits a 720px window) and shortens only
+    // its content slot (layout.slint).
+    property <length> page-h: root.height - total-bar-h - AppState.hint-bar-h;
 
     // Browse All's list is a plain `for` over AppState.media-items (~800 items, no
     // virtualization): rebuilding it on every sidebar pass through nav 5 caused hitches. So it
@@ -498,7 +502,7 @@ export component MainWindow inherits Window {
         x: Theme.sidebar-width;
         y: 0;
         width: parent.width - Theme.sidebar-width;
-        height: parent.height - total-bar-h;
+        height: page-h;
         visible: AppState.show-browse && !_video-covers-content;
         opacity: fade4.fade-opacity;
         animate opacity {
@@ -516,7 +520,7 @@ export component MainWindow inherits Window {
         x: Theme.sidebar-width;
         y: 0;
         width: parent.width - Theme.sidebar-width;
-        height: parent.height - total-bar-h;
+        height: page-h;
         visible: _library-vis && !_video-covers-content;
         // The Library entry's title (a server library's own name in that mode).
         grid-title: AppState.library-entry >= 0 && AppState.library-entry < AppState.library-entries.length
@@ -537,7 +541,7 @@ export component MainWindow inherits Window {
         x: Theme.sidebar-width;
         y: 0;
         width: parent.width - Theme.sidebar-width;
-        height: parent.height - total-bar-h;
+        height: page-h;
         visible: _discover-vis && !_video-covers-content;
         opacity: fade-disc.fade-opacity;
         animate opacity {
@@ -585,8 +589,9 @@ export component MainWindow inherits Window {
         x: 0;
         y: 0;
         width: root.width;
-        // The page area: the window above the bottom bars (each StackPage fills it).
-        height: root.height - total-bar-h;
+        // The page area: the window above the bottom bars and the key-hint strip (each StackPage
+        // fills it).
+        height: page-h;
 
         gate15 := FadeGate {
             show: AppState.show-series && !AppState.is-playing;
@@ -1031,20 +1036,14 @@ export component MainWindow inherits Window {
     }
 
     // Key hints (key_hints.rs, Settings → Interface "Key hints"): what OK/Back/Menu do where the
-    // cursor is, in the bottom-right corner above the bottom bars; over everything but the toast.
-    // key-hints is empty when there's nothing to show (off, video, the on-screen keyboard…).
-    gate48 := FadeGate {
-        show: AppState.key-hints.length > 0 && !AppState.is-playing;
-    }
-
-    if gate48.mounted: KeyHintPill {
+    // cursor is, at the right end of the strip every page leaves free (AppState.hint-bar-h), above
+    // the bottom bars — or at the window's bottom under a screen that covers the bars; over
+    // everything but the toast. key-hints is empty when there's nothing to show (off, video, the
+    // on-screen keyboard…): the strip stays, so nothing jumps. No fade, like the bars.
+    if AppState.hint-bar-h > 0px && AppState.key-hints.length > 0: KeyHintPill {
+        property <length> bars-h: (AppState.show-now-playing && AppState.is-audio-playing) || AppState.show-bonfire-admin ? 0px : total-bar-h;
         x: parent.width - self.width - Theme.sp-lg;
-        y: parent.height - self.height - total-bar-h - Theme.sp-md;
-        opacity: gate48.fade-opacity;
-        animate opacity {
-            duration: 200ms * AppState.settings-animation-speed;
-            easing: ease-out-expo;
-        }
+        y: parent.height - self.bars-h - (AppState.hint-bar-h + self.height) / 2;
     }
 
     // Toast: highest z-order, always on top.
@@ -1072,7 +1071,7 @@ export component MainWindow inherits Window {
 
     if gate28.mounted: ToastNotification {
         x: (parent.width - self.width) / 2;
-        y: parent.height - self.height - total-bar-h - 12px;
+        y: page-h - self.height - 12px;
         width: min(460px, parent.width - 48px);
         message: AppState.toast-message;
         opacity: gate28.fade-opacity;

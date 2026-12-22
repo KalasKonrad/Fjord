@@ -29,7 +29,8 @@
 //                         confirm (stashes its target) — bonfire_admin.rs::open_bonfire_admin_screen
 //   Toast notification    toast-message, toast-visible (auto-dismissed after settings-toast-secs)
 //   Key hints             key-hints ([KeyHint], key_hints.rs keeps it current; main.slint's pill),
-//                         settings-key-hints (Settings → Interface, per profile)
+//                         settings-key-hints (Settings → Interface, per profile), hint-bar-h (the
+//                         strip every page leaves free for the pill)
 //   Press animation       kb-activate-pulse; sidebar-kb-active (the sidebar holds the keyboard focus:
 //                         dashboards/Discover, a library grid before it's entered, Search (Browse) before
 //                         its list, Settings before its sections)
@@ -2145,6 +2146,11 @@ export global AppState {
     // What the main buttons do where the cursor is, named for the last input device (key_hints.rs
     // keeps it current; empty = no pill: off, video, the on-screen keyboard…).
     in-out property <[KeyHint]> key-hints;
+    // The strip at the bottom of every page that the pill has to itself: main.slint's pages end
+    // above it, full-window screens keep their bottom elements out of it. Reserved while the setting
+    // is on (0 during video) — not only while there are hints, or pages would jump as they change.
+    // Room for the pill at every text size (its text grows with text-scale, its padding doesn't).
+    out property <length> hint-bar-h: settings-key-hints && !is-playing ? 24px + 16px * text-scale : 0px;
 
     // ── Seerr integration (Settings → Integrations, discover/, seerr_auth.rs) ───
     // settings-seerr-enabled is the persisted toggle; seerr-connected (+ -label) is
