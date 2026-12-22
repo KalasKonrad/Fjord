@@ -57,6 +57,8 @@ are bumped together as one step, not separately.
   panels, the sidebar, menus, card rows) are now 8 and 12 px like the rest, so
   some things sit a pixel or two further apart. The player's Sync ▾ panel now
   grows with Text size instead of cutting off its buttons from Large up.
+- **Fixed: two buttons lit at once on a film's page.** On a film without a
+  story text, Play stayed lit when you went down to More Like This.
 - **Fixed: Jellyfin saw every Fjord as version 0.1.0.** Fjord now tells the
   server its real version, so the Dashboard's sessions and devices and Home
   Assistant's Jellyfin integration show the version that's actually running.
