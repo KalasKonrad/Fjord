@@ -1,9 +1,7 @@
 // ── fjord-app · main.slint ───────────────────────────────────────────────────
 //   MainWindow    window root: sync-widget-scheme (std-widgets' Palette.color-scheme follows Theme.light);
 //                 sync-layout (grid columns/card sizes from the width × AppState.card-scale,
-//                 re-run when the card size setting changes), the Up Next banner
-//                 (gate29, outside the fullscreen player), the one FocusScope `fs` →
-//                 AppState.handle-key() → keys.rs
+//                 re-run when the card size setting changes), the one FocusScope `fs` → AppState.handle-key() → keys.rs
 //   bar layout    MusicPlayerBar (72px, is-audio-playing) above MiniPlayerBar (108/56px,
 //                 has-background-player && !is-playing); above them the key-hint strip
 //                 (AppState.hint-bar-h) with the KeyHintPill at its right end; pages fill the
@@ -25,7 +23,8 @@
 //   _hero-key     the dashboard hero's target card id → AppState.hero-request (hero.rs)
 //   overlays (bottom → top)  PlayerScreen; `stack` — Series, Season, Artist, Collection, Album,
 //                 Detail, RequestDetail, RequestOptions, Calendar, Blocklist, Person, drawn in the
-//                 order they were opened (z = AppState *-z, keys::open_screen); NowPlaying, ContextMenu, PlaylistPicker,
+//                 order they were opened (z = AppState *-z, keys::open_screen); the Up Next banner
+//                 (gate29, outside the fullscreen player); NowPlaying, ContextMenu, PlaylistPicker,
 //                 SidebarProfileMenu, ConnectSeerr, ManageProfiles, DashboardRows, ProfileEdit,
 //                 RememberLoginConfirm, BonfireGroup, BonfireAdmin, Sign Out confirm, Cancel
 //                 Request confirm, QueuePanel, LyricsView, VolumeOverlay, the KeyHintPill
@@ -163,59 +162,6 @@ export component MainWindow inherits Window {
     // Mirrored so `changed` can watch it (it only sees this component's own properties).
     property <float> card-scale: AppState.card-scale;
     changed card-scale => { self.sync-layout(); }
-
-    // Auto-advance countdown banner — only shown outside the fullscreen player
-    // (player.slint has its own banner with Play Now + Skip buttons).
-    gate29 := FadeGate {
-        show: AppState.show-next-ep-banner && !AppState.is-playing;
-    }
-
-    if gate29.mounted: Rectangle {
-        x: root.width - 300px - 20px;
-        y: root.height - 110px - 20px;
-        width: 300px;
-        height: 110px;
-        border-radius: Theme.radius-lg;
-        background: Theme.surface;
-        border-width: 1px;
-        border-color: Theme.border-strong;
-        drop-shadow-blur: 12px;
-        drop-shadow-color: Theme.shadow;
-        drop-shadow-offset-y: 4px;
-        opacity: gate29.fade-opacity;
-        animate opacity {
-            duration: 200ms * AppState.settings-animation-speed;
-            easing: ease-out-expo;
-        }
-
-        VerticalLayout {
-            padding: Theme.sp;
-            spacing: Theme.sp-sm;
-
-            Text {
-                text: "Up Next in \{AppState.next-ep-secs}s";
-                color: Theme.text-muted;
-                font-size: Theme.fs-xs * AppState.text-scale;
-            }
-
-            Text {
-                text: AppState.next-ep-title;
-                color: Theme.text;
-                font-size: Theme.fs-md * AppState.text-scale;
-                font-weight: 600;
-                overflow: elide;
-            }
-
-            HorizontalLayout {
-                alignment: end;
-                FjordButton {
-                    text: "Cancel";
-                    width: 70px * AppState.text-scale;
-                    clicked => { AppState.cancel-auto-advance(); }
-                }
-            }
-        }
-    }
 
     fs := FocusScope {
         width: 0;
@@ -727,6 +673,60 @@ export component MainWindow inherits Window {
                             easing: ease-out-expo;
                         }
                     }
+                }
+            }
+        }
+    }
+
+    // Auto-advance countdown banner — only shown outside the fullscreen player
+    // (player.slint has its own banner with Play Now + Skip buttons). After the pages: before them it
+    // was drawn underneath, and the countdown of a minimized video couldn't be seen or cancelled.
+    gate29 := FadeGate {
+        show: AppState.show-next-ep-banner && !AppState.is-playing;
+    }
+
+    if gate29.mounted: Rectangle {
+        x: root.width - 300px - 20px;
+        y: page-h - 110px - 20px;
+        width: 300px;
+        height: 110px;
+        border-radius: Theme.radius-lg;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-offset-y: 4px;
+        opacity: gate29.fade-opacity;
+        animate opacity {
+            duration: 200ms * AppState.settings-animation-speed;
+            easing: ease-out-expo;
+        }
+
+        VerticalLayout {
+            padding: Theme.sp;
+            spacing: Theme.sp-sm;
+
+            Text {
+                text: "Up Next in \{AppState.next-ep-secs}s";
+                color: Theme.text-muted;
+                font-size: Theme.fs-xs * AppState.text-scale;
+            }
+
+            Text {
+                text: AppState.next-ep-title;
+                color: Theme.text;
+                font-size: Theme.fs-md * AppState.text-scale;
+                font-weight: 600;
+                overflow: elide;
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                FjordButton {
+                    text: "Cancel";
+                    width: 70px * AppState.text-scale;
+                    clicked => { AppState.cancel-auto-advance(); }
                 }
             }
         }
