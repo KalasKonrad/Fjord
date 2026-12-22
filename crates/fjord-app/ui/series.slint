@@ -6,8 +6,9 @@
 //                 underline when focused) · episode row · Missing Seasons · CastRow · More Like
 //                 This · Recommended
 //   Keyboard scroll: 0-height anchor Rectangles (next-up-, seasons-, ep-, missing-seasons-, cast-,
-//                 similar-, recommended-anchor) give each section's y; kb-y on fl maps the focused
-//                 section to a content-y, assigned in `changed kb-y` (mouse wheel stays native).
+//                 similar-, recommended-anchor) give each section's y; kb-y on fl shows the focused
+//                 section whole (AppState.scroll-to; the season tabs together with their episodes),
+//                 assigned in `changed kb-y` (mouse wheel stays native).
 //   Season tabs kb-x: root.width, not self.width (a conditional Rectangle's self.width comes from
 //                 the layout cache being evaluated → "Recursion detected").
 //   Mouse = keys     focus-btn(n): a header button's click focuses it (other rows' focus off)
@@ -57,21 +58,21 @@ export component SeriesScreen inherits StackPage {
         // is NOT bound to an expression; only changed kb-y assigns it.
         property <length> kb-y:
             AppState.series-recommended-focused >= 0 ?
-            clamp(root.height / 2 - recommended-anchor.y, min(0px, root.height - content.preferred-height), 0px) :
+            AppState.scroll-to(root.height, recommended-anchor.y, content.preferred-height, content.preferred-height) :
             AppState.series-similar-focused >= 0 ?
-            clamp(root.height / 2 - similar-anchor.y, min(0px, root.height - content.preferred-height), 0px) :
+            AppState.scroll-to(root.height, similar-anchor.y, recommended-anchor.y, content.preferred-height) :
             AppState.series-cast-focused >= 0 ?
-            clamp(root.height / 2 - cast-anchor.y, min(0px, root.height - content.preferred-height), 0px) :
+            AppState.scroll-to(root.height, cast-anchor.y, similar-anchor.y, content.preferred-height) :
             AppState.series-missing-seasons-focused >= 0 ?
-            clamp(root.height / 2 - missing-seasons-anchor.y, min(0px, root.height - content.preferred-height), 0px) :
+            AppState.scroll-to(root.height, missing-seasons-anchor.y, cast-anchor.y, content.preferred-height) :
             AppState.series-focused-btn >= 0 ?
             0px :  // header buttons: scroll to top
-            !AppState.series-in-season-row && !AppState.series-next-up-focused ?
-            clamp(root.height / 3 - ep-anchor.y, min(0px, root.height - content.preferred-height), 0px) :
-            AppState.series-in-season-row ?
-            clamp(root.height / 2 - seasons-anchor.y, min(0px, root.height - content.preferred-height), 0px) :
-            // series-next-up-focused: show near top
-            clamp(root.height / 3 - next-up-anchor.y, min(0px, root.height - content.preferred-height), 0px);
+            AppState.series-next-up-focused ?
+            AppState.scroll-to(root.height, next-up-anchor.y, seasons-anchor.y, content.preferred-height) :
+            // the season tabs and their episodes stay together where both fit
+            AppState.series-in-season-row || missing-seasons-anchor.y - seasons-anchor.y <= root.height ?
+            AppState.scroll-to(root.height, seasons-anchor.y, missing-seasons-anchor.y, content.preferred-height) :
+            AppState.scroll-to(root.height, ep-anchor.y, missing-seasons-anchor.y, content.preferred-height);
 
         changed kb-y => { self.content-y = kb-y; }
 
@@ -213,6 +214,7 @@ export component SeriesScreen inherits StackPage {
                 }
 
                 SectionRow {
+                    bleed: Theme.sp-2xl;
                     section-title: AppState.series-next-up-section-title;
                     items: AppState.series-next-up-cards;
                     section-focused: AppState.series-next-up-focused;
@@ -347,6 +349,7 @@ export component SeriesScreen inherits StackPage {
                 padding-left: Theme.sp-2xl;
                 padding-right: Theme.sp-2xl;
                 SectionRow {
+                    bleed: Theme.sp-2xl;
                     section-title: "Episodes";
                     items: AppState.series-episode-cards;
                     section-focused: !AppState.series-in-season-row
@@ -385,6 +388,7 @@ export component SeriesScreen inherits StackPage {
                 }
 
                 SectionRow {
+                    bleed: Theme.sp-2xl;
                     section-title: "Missing Seasons";
                     items: AppState.series-missing-seasons;
                     section-focused: AppState.series-missing-seasons-focused >= 0;
@@ -441,6 +445,7 @@ export component SeriesScreen inherits StackPage {
                 }
 
                 SectionRow {
+                    bleed: Theme.sp-2xl;
                     section-title: "More Like This";
                     items: AppState.series-similar;
                     section-focused: AppState.series-similar-focused >= 0;
@@ -469,6 +474,7 @@ export component SeriesScreen inherits StackPage {
                 }
 
                 SectionRow {
+                    bleed: Theme.sp-2xl;
                     section-title: "Recommended";
                     items: AppState.series-recommended;
                     section-focused: AppState.series-recommended-focused >= 0;

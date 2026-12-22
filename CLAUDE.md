@@ -195,7 +195,12 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
   in context_menu.slint; Enter and click both run `activate`).
 - A card row's height is `AppState.row-h(card-h)` (title + cards + zoom room) — never `card-h + row-chrome-h` by hand;
   a focusable picture zooms with `transform-scale-x/-y: AppState.zoom(focused)` (+ `z`), and whatever scrolls it keeps
-  `AppState.zoom-pad(size)` of room or anchors edge items inward (`MediaCard.zoom-anchor-x/-y`).
+  `AppState.zoom-pad(size)` of room on every side, or anchors edge items inward (`MediaCard.zoom-anchor-x/-y`) and keeps
+  the glow's `AppState.card-edge` — which is also the sidebar screens' one left edge (titles, bars, rows, grids; never
+  `Theme.sp` there). On an item page a `SectionRow` gets `bleed:` = the page's side padding. A name right below a zooming
+  photo keeps `zoom-grow(size)` of distance. The card grids' sizes: `grid-h` / `grid-row-y`.
+- A page's keyboard scroll shows the focused section whole: `AppState.scroll-to(view, top, bottom, content)` from the
+  0-height anchors before it and the next one — never only its top.
 - The window's bottom belongs to the bars and, above them, the key hints' own strip (`AppState.hint-bar-h`, 0 when off or
   during video): pages are `page-h` high (main.slint; StackPage and AppShell's content slot do it for theirs), a screen
   over the whole window keeps its content and bottom buttons `hint-bar-h` higher.

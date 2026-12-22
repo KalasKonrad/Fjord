@@ -151,7 +151,11 @@
 //                         glow strength's halos, cast by widgets.slint FocusGlow), settings-focus-glow-on →
 //                         sidebar-glow / row-glow + focus-halo(radius, layers) (FocusHalo's image, halo.rs),
 //                         focus-scale; the ring helpers ring-width / nav-ring-width / glow-ring-width;
-//                         zoom(focused) for focused pictures, zoom-pad(size) + row-h(card-h) for the room
+//                         zoom(focused) for focused pictures; the room for it: zoom-pad(size) + row-h(card-h),
+//                         zoom-grow(size) (photo above its name), card-edge (the sidebar screens' left
+//                         edge, the grids' sides)
+//   Grids and pages       grid-gap, grid-h(count, card-h), grid-row-y(row, card-h) for the four card
+//                         grids; scroll-to(view, top, bottom, content): content-y showing a section whole
 //   Dashboard hero        settings-dashboard-hero ("off"/"band"/"background") + hero-background,
 //                         hero-a/-b + hero-front-a (crossfading layers), hero-active, hero-target(),
 //                         hero-request (hero.rs)
@@ -2090,7 +2094,32 @@ export global AppState {
     // Zoom room: how far a focused picture of this size reaches past its edges (zoom + glow, which
     // zooms along). Card rows add it above and below the cards (row-h); grids anchor edge cards instead.
     public pure function zoom-pad(size: length) -> length {
-        size * (focus-scale - 1) / 2 + glow-reach * focus-scale
+        zoom-grow(size) + glow-reach * focus-scale
+    }
+    // The zoom's part of it: a photo with its name right below keeps this much free under it (cast
+    // photos, profile tiles), or the zoomed photo covers the name.
+    public pure function zoom-grow(size: length) -> length {
+        size * (focus-scale - 1) / 2
+    }
+    // The left edge of the sidebar screens (dashboards, library, Discover): titles, pills, search
+    // fields, rows and grids all start here — one step (sp), more only when the glow of a first
+    // card needs more (its zoom grows inward; "Glow" starts at the poster, 3px inside the card).
+    // The grids keep it on all four sides.
+    out property <length> card-edge: max(Theme.sp,
+        ceil((glow-reach * focus-scale - (focus-line-width > 0px ? 0px : 3px)) / 1px) * 1px);
+    // The poster grids (library, Discover results, artist albums, collection): height of `count`
+    // cards in library-cols columns, and the top of a row.
+    out property <length> grid-gap: 14px;
+    public pure function grid-h(count: int, card-h: length) -> length {
+        floor((count + library-cols - 1) / library-cols) * (card-h + grid-gap) - grid-gap + 2 * card-edge
+    }
+    public pure function grid-row-y(row: int, card-h: length) -> length {
+        card-edge + row * (card-h + grid-gap)
+    }
+    // content-y that shows a page's section (top … bottom) whole: in the middle of the view, from
+    // its top when it's taller than the view; never past the content's ends.
+    public pure function scroll-to(view: length, top: length, bottom: length, content: length) -> length {
+        clamp(bottom - top > view ? -top : (view - top - bottom) / 2, min(0px, view - content), 0px)
     }
     // A focused picture's transform-scale-x/-y (MediaCard, cast photos, profile tiles).
     // focus-scale as the percent transform-scale wants (Slint won't turn float × % into %).

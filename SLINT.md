@@ -264,6 +264,19 @@ Run it with `SLINT_EMIT_DEBUG_INFO=1 cargo test … -- --nocapture` — without 
 
 **Found this way:** Settings → Key bindings stopped following the focus (2026-10-17). `right-inner` (the content VerticalLayout in the right pane's Flickable) had no height, so it filled the Flickable's viewport, whose `content-height` is computed from that same layout's measurement (`kb-content-h-override` = Reset's y + height, + 2 × 32px margin). Each focus change: measure → content-height + 64 → the layout stretches → Reset moves down 64 → measure again. The rows crept down 64px per step while `kb-y` assumed fixed positions. `height: self.preferred-height` on the layout breaks the loop.
 
+## Screenshots without a screen (2026-12-22)
+
+The testing backend measures positions but draws nothing. To *see* the UI (clipping, glows, overlaps) without starting Fjord, a temporary `#[test]` can render the real window with femtovg offscreen:
+
+- EGL display from `eglGetPlatformDisplay(EGL_PLATFORM_SURFACELESS_MESA = 0x31DD)`, a GLES 3 context and a pbuffer surface of the window's size (functions through `libloading`), wrapped in an `OpenGLInterface`.
+- A `slint::platform::Platform` whose `create_window_adapter` returns a `WindowAdapter` around `FemtoVGRenderer::new(..)`; `duration_since_start` = real time.
+- `MainWindow::new()`, `show()`, a `WindowEvent::Resized`, then set `AppState` as Rust does (animation and scroll speed 0, `halo::wire` for the glow). Before a picture, a dozen rounds of `update_timers_and_animations()` + `renderer.render()` so `changed` handlers and timers settle.
+- `gl::ReadPixels` → flip → PNG. Settings from environment variables let one build render many variants at once (~45 scenes take about 45 s each).
+
+Use made-up titles in the test data. The pictures and the test never go into the repo.
+
+---
+
 ## Known Slint gotchas
 
 These have each caused real bugs in this codebase:

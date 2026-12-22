@@ -18,7 +18,8 @@
 //                          3 Watchlist ★/☆ (always), 4 Blocklist.
 //                          Keyboard: opens on the button row; Up reaches Back; request-detail-
 //                          zone 0 = buttons, 1 = storyline, 2 = cast (AppState.request-detail-zones;
-//                          handle_key_request_detail). Mouse clicks sync zone/back-focused.
+//                          handle_key_request_detail); the page scrolls to show the cast row
+//                          whole (kb-y, AppState.scroll-to). Mouse clicks sync zone/back-focused.
 //   RequestOptionsOverlay  modal from the Request button or the Discover context menu's
 //                          Request/Edit Request: Quality 2K/4K pair (hidden while editing —
 //                          Seerr can't change the tier), quality profile (radio chips, "Default"
@@ -96,6 +97,12 @@ export component RequestDetailScreen inherits StackPage {
             duration: 200ms * AppState.settings-scroll-speed;
             easing: ease-in-out;
         }
+
+        // Keyboard scroll: the cast row (zone 2) is shown whole, everything above it from the top.
+        property <length> kb-y: AppState.request-detail-zone == 2 && !AppState.request-detail-back-focused
+            ? AppState.scroll-to(root.height, cast-anchor.y, content.preferred-height, content.preferred-height)
+            : 0px;
+        changed kb-y => { self.content-y = kb-y; }
 
         content := VerticalLayout {
 
@@ -430,6 +437,11 @@ export component RequestDetailScreen inherits StackPage {
                         }
                     }
                 }
+            }
+
+            // ── Cast anchor (scroll target) ───────────────────────────────────
+            cast-anchor := Rectangle {
+                height: 0px;
             }
 
             // ── Cast & Crew (director/writer/top-billed cast, TMDB photos) ──

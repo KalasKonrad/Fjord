@@ -1,5 +1,6 @@
 // ── fjord-app · manage_profiles.slint ────────────────────────────────────────
-//   ManageProfileTile     one tile: a FocusGlow holder (glow + zoom) around the clipped avatar circle
+//   ManageProfileTile     one tile: a FocusGlow holder (glow + zoom) around the clipped avatar circle,
+//                         the zoom's room below it (AppState.zoom-grow)
 //   ManageProfilesScreen  Settings → Profiles → Manage Profiles (master accounts only): the
 //                         profile-picker tile row + "+" (reuses ProfileTile), but a tile opens
 //                         ProfileEditScreen in edit mode and "+" in create mode. A free-floating
@@ -23,72 +24,78 @@ component ManageProfileTile inherits VerticalLayout {
     spacing: Theme.sp-sm;
     width: 120px;
 
-    // The glow + zoom holder (FocusGlow); the avatar circle inside it is clipped, its ring over the content.
+    // The place of the avatar in the tile, with room for its zoom above the name.
+    Rectangle {
+        height: 96px + AppState.zoom-grow(96px);
+
+        // The glow + zoom holder (FocusGlow); the avatar circle inside it is clipped, its ring over the content.
     FocusGlow {
-        width: 96px;
-        height: 96px;
-        x: (parent.width - self.width) / 2;
-        // Focus zoom (AppState.focus-scale), a render transform; tiles have room around them.
+            width: 96px;
+            height: 96px;
+            x: (parent.width - self.width) / 2;
+            y: 0px;
+        // Focus zoom (AppState.focus-scale), a render transform.
         transform-scale-x: AppState.zoom(root.kbd-focused);
-        transform-scale-y: AppState.zoom(root.kbd-focused);
-        transform-origin: { x: self.width * 0.5, y: self.height / 2 };
-        animate transform-scale-x, transform-scale-y {
-            duration: 150ms * AppState.settings-animation-speed;
-            easing: ease-out-expo;
-        }
-        tile-pulse := PressPulse {
-            trigger: AppState.kb-activate-pulse;
-            active: root.kbd-focused;
-        }
-
-        radius: self.width / 2;
-        glowing: root.kbd-focused;
-
-        Rectangle {
-            border-radius: self.width / 2;
-            background: root.is-add-tile ? Theme.surface-overlay : root.tile.avatar-color;
-            border-width: AppState.glow-ring-width(root.kbd-focused, ta.pressed || tile-pulse.pulsing);
-            border-color: AppState.focus-color;
-            clip: true;
-            animate border-width {
-                duration: 90ms * AppState.settings-animation-speed;
+            transform-scale-y: AppState.zoom(root.kbd-focused);
+            transform-origin: { x: self.width * 0.5, y: self.height / 2 };
+            animate transform-scale-x, transform-scale-y {
+                duration: 150ms * AppState.settings-animation-speed;
                 easing: ease-out-expo;
             }
-
-            Text {
-                text: root.is-add-tile ? "+" : root.tile.avatar-initial;
-                color: Theme.text;
-                font-size: root.is-add-tile ? 36px : 38px;
-                font-weight: 700;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                width: parent.width;
-                height: parent.height;
+            tile-pulse := PressPulse {
+                trigger: AppState.kb-activate-pulse;
+                active: root.kbd-focused;
             }
 
-            if !root.is-add-tile && root.tile.has-pin: Rectangle {
-                width: 26px;
-                height: 26px;
-                x: parent.width - self.width - 2px;
-                y: parent.height - self.height - 2px;
+            radius: self.width / 2;
+            glowing: root.kbd-focused;
+
+            Rectangle {
                 border-radius: self.width / 2;
-                background: Theme.surface;
-                border-width: 1px;
-                border-color: Theme.border-strong;
+                background: root.is-add-tile ? Theme.surface-overlay : root.tile.avatar-color;
+                border-width: AppState.glow-ring-width(root.kbd-focused, ta.pressed || tile-pulse.pulsing);
+                border-color: AppState.focus-color;
+                clip: true;
+                animate border-width {
+                    duration: 90ms * AppState.settings-animation-speed;
+                    easing: ease-out-expo;
+                }
+
                 Text {
-                    text: "🔒";
-                    font-family: "Noto Sans Symbols 2";
-                    font-size: Theme.fs-sm * AppState.text-scale;
+                    text: root.is-add-tile ? "+" : root.tile.avatar-initial;
+                    color: Theme.text;
+                    font-size: root.is-add-tile ? 36px : 38px;
+                    font-weight: 700;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                     width: parent.width;
                     height: parent.height;
                 }
-            }
 
-            ta := TouchArea {
-                mouse-cursor: MouseCursor.pointer;
-                clicked => { root.activated(); }
+                if !root.is-add-tile && root.tile.has-pin: Rectangle {
+                    width: 26px;
+                    height: 26px;
+                    x: parent.width - self.width - 2px;
+                    y: parent.height - self.height - 2px;
+                    border-radius: self.width / 2;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.border-strong;
+                    Text {
+                        text: "🔒";
+                        font-family: "Noto Sans Symbols 2";
+                        font-size: Theme.fs-sm * AppState.text-scale;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        width: parent.width;
+                        height: parent.height;
+                    }
+                }
+
+                ta := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => { root.activated(); }
+                }
             }
         }
     }

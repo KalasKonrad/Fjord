@@ -58,6 +58,16 @@ are bumped together as one step, not separately.
   panels, the sidebar, menus, card rows) are now 8 and 12 px like the rest, so
   some things sit a pixel or two further apart. The player's Sync ▾ panel now
   grows with Text size instead of cutting off its buttons from Large up.
+- **Fixed: the selected poster was cut off in places.** Its glow and zoom now
+  have room everywhere: the first and last poster of a row, the edges of the
+  library, Discover, collection and artist grids, the first and last cast photo.
+  With a glow, everything on those screens starts a little further in, so titles
+  and posters still line up. A collection taller than the screen now scrolls to
+  the selected poster, a film, show, season or person page scrolls until the
+  whole selected row is in view (a request page to its cast), and a zoomed cast
+  photo or profile picture no longer covers the name below it. In a small window
+  the logo above the profiles shrinks instead of sitting behind the heading, and
+  Now Playing's cover shrinks further so Up Next stays in view.
 - **Fixed: two buttons lit at once on a film's page.** On a film without a
   story text, Play stayed lit when you went down to More Like This.
 - **Fixed: the next episode's countdown was invisible with a minimized video.**

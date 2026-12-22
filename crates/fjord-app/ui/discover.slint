@@ -18,7 +18,8 @@
 //                     component), built one row per frame (stagger); a click syncs keyboard
 //                     focus (card-clicked)
 //                   - the results grid (search, or filtered browse — both write discover-results),
-//                     MediaCards with the Flickable + kb-y idiom
+//                     MediaCards with the Flickable + kb-y idiom, AppState.card-edge of room for
+//                     the edge cards' glow (AppState.grid-h / grid-row-y; the bars start there too)
 //                   Empty states: not connected / loading (spinner) / no results. Right-click →
 //                   AppState.open-context-menu-discover. Search-field and filter-pill clicks clear
 //                   each other's focus flags. The filter popup is a free-floating sibling outside
@@ -173,8 +174,7 @@ component FilterChip inherits FocusGlow {
 export component DiscoverScreen inherits Rectangle {
     property <length> card-w: 145px * AppState.card-scale;
     property <length> card-h: 224px * AppState.card-scale;
-    property <length> gap:    14px;
-    property <length> grid-content-height: ((AppState.discover-results.length + AppState.library-cols - 1) / AppState.library-cols) * (card-h + gap) + gap;
+    property <length> grid-content-height: AppState.grid-h(AppState.discover-results.length, card-h);
     // root.height, not self.height: the grid and landing containers are conditionally mounted
     // in the VerticalLayout, and reading their own height in a tracked property is the
     // "Recursion detected" pattern (SLINT.md). 146px = 54 top bar + 52 search bar + 40 filter
@@ -200,7 +200,7 @@ export component DiscoverScreen inherits Rectangle {
             height: 54px;
             background: Theme.surface;
             HorizontalLayout {
-                padding-left: Theme.sp;
+                padding-left: AppState.card-edge;
                 padding-right: Theme.sp;
                 spacing: Theme.sp-sm;
                 alignment: start;
@@ -236,9 +236,9 @@ export component DiscoverScreen inherits Rectangle {
             background: Theme.surface;
 
             Rectangle {
-                x: Theme.sp;
+                x: AppState.card-edge;
                 y: 8px;
-                width: parent.width - Theme.sp * 2;
+                width: parent.width - AppState.card-edge * 2;
                 height: 36px;
                 border-radius: Theme.radius;
                 border-width: max(1px, AppState.ring-width(AppState.discover-header-focused, false));
@@ -313,7 +313,7 @@ export component DiscoverScreen inherits Rectangle {
             height: 40px;
             background: Theme.surface;
             HorizontalLayout {
-                padding-left: Theme.sp;
+                padding-left: AppState.card-edge;
                 padding-right: Theme.sp;
                 spacing: Theme.sp-sm;
                 alignment: start;
@@ -463,7 +463,7 @@ export component DiscoverScreen inherits Rectangle {
             // on content-h up top for why this container being conditionally
             // mounted makes self.height unsafe here specifically.
             property <length> kb-y: clamp(
-                -AppState.discover-focused-row * (card-h + gap) + root.content-h / 2 - card-h / 2,
+                root.content-h / 2 - AppState.grid-row-y(AppState.discover-focused-row, card-h) - card-h / 2,
                 min(0px, root.content-h - root.grid-content-height),
                 0px);
             changed kb-y => { fl.content-y = kb-y; }
@@ -477,14 +477,14 @@ export component DiscoverScreen inherits Rectangle {
                 }
 
                 VerticalLayout {
-                    padding: gap;
-                    spacing: gap;
+                    padding: AppState.card-edge;
+                    spacing: AppState.grid-gap;
 
                     for row-idx in (AppState.discover-results.length + AppState.library-cols - 1) / AppState.library-cols: HorizontalLayout {
                         // The focused card's row draws above the next one (its zoom reaches into the gap).
                         z: floor(AppState.discover-focused / AppState.library-cols) == row-idx ? 1 : 0;
                         alignment: start;
-                        spacing: gap;
+                        spacing: AppState.grid-gap;
                         height: card-h;
 
                         for col-idx in AppState.library-cols: MediaCard {

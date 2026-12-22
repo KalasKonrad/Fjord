@@ -1601,4 +1601,40 @@ mod tests {
         let long = "x".repeat(150);
         assert_eq!(short_error(&anyhow::anyhow!(long)).chars().count(), 101);
     }
+
+    /// AppState.scroll-to: a page's section is shown whole, never past the content's ends.
+    #[test]
+    fn a_section_is_scrolled_to_whole() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = crate::MainWindow::new().unwrap();
+        let g = crate::AppState::get(&w);
+        // (view, top, bottom, content) → content-y
+        assert_eq!(g.invoke_scroll_to(1000.0, 1200.0, 1600.0, 3000.0), -900.0); // centred
+        assert_eq!(g.invoke_scroll_to(1000.0, 100.0, 500.0, 3000.0), 0.0); // near the top
+        assert_eq!(g.invoke_scroll_to(1000.0, 2600.0, 3000.0, 3000.0), -2000.0); // at the end
+        assert_eq!(g.invoke_scroll_to(300.0, 1200.0, 1600.0, 3000.0), -1200.0); // taller: its top
+        assert_eq!(g.invoke_scroll_to(1000.0, 200.0, 600.0, 800.0), 0.0); // nothing to scroll
+    }
+
+    /// The card grids' room around the edge cards: one step without a glow, the glow's reach with
+    /// one — and a grid is as high as its rows, however full the last one is.
+    #[test]
+    fn a_card_grid_keeps_room_for_the_glow() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = crate::MainWindow::new().unwrap();
+        let g = crate::AppState::get(&w);
+        g.set_settings_focus_style("line".into());
+        g.set_settings_focus_zoom("30".into());
+        assert_eq!(g.get_card_edge(), 14.0);
+        g.set_library_cols(6);
+        assert_eq!(g.invoke_grid_h(7, 200.0), g.invoke_grid_h(12, 200.0));
+        assert_eq!(g.invoke_grid_h(12, 200.0), 2.0 * 200.0 + 14.0 + 2.0 * 14.0);
+        assert_eq!(g.invoke_grid_row_y(1, 200.0), 14.0 + 200.0 + 14.0);
+        g.set_settings_focus_style("line-glow".into());
+        for level in ["faint", "soft", "strong", "very-strong"] {
+            g.set_settings_focus_glow(level.into());
+            let room = g.get_glow_reach() * g.get_focus_scale();
+            assert!(g.get_card_edge() >= room.max(14.0), "{level}");
+        }
+    }
 }

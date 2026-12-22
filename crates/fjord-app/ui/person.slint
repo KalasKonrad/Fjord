@@ -7,7 +7,8 @@
 //                 dashboard Watchlist rows)
 //   Keyboard focus: person-in-film-row / person-in-other-work-row (both false =
 //                 Back/bio; see person.rs::handle_key for the 3-state chain)
-//   Keyboard scroll: kb-y on fl; scrolls to film-anchor / other-work-anchor.
+//   Keyboard scroll: kb-y on fl shows the focused row whole (AppState.scroll-to, from film-anchor /
+//                 other-work-anchor).
 // ─────────────────────────────────────────────────────────────────────────────
 import { Theme, CardItem } from "theme.slint";
 import { AppState } from "app_state.slint";
@@ -28,11 +29,9 @@ export component PersonScreen inherits StackPage {
 
         property <length> kb-y:
             AppState.person-in-other-work-row ?
-            clamp(root.height * 0.35 - other-work-anchor.y,
-                      min(0px, root.height - content.preferred-height), 0px) :
+            AppState.scroll-to(root.height, other-work-anchor.y, content.preferred-height, content.preferred-height) :
             AppState.person-in-film-row ?
-            clamp(root.height * 0.35 - film-anchor.y,
-                      min(0px, root.height - content.preferred-height), 0px) :
+            AppState.scroll-to(root.height, film-anchor.y, other-work-anchor.y, content.preferred-height) :
             0px;
         changed kb-y => { self.content-y = kb-y; }
 
@@ -108,6 +107,7 @@ export component PersonScreen inherits StackPage {
                 }
 
                 SectionRow {
+                    bleed: Theme.sp-2xl;
                     section-title: "Filmography";
                     items: AppState.person-filmography;
                     section-focused: AppState.person-in-film-row;
@@ -157,6 +157,7 @@ export component PersonScreen inherits StackPage {
                 }
 
                 SectionRow {
+                    bleed: Theme.sp-2xl;
                     section-title: "Other Work";
                     items: AppState.person-other-work;
                     section-focused: AppState.person-in-other-work-row;

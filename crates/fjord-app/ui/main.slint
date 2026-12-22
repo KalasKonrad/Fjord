@@ -1,7 +1,8 @@
 // ── fjord-app · main.slint ───────────────────────────────────────────────────
 //   MainWindow    window root: sync-widget-scheme (std-widgets' Palette.color-scheme follows Theme.light);
 //                 sync-layout (grid columns/card sizes from the width × AppState.card-scale,
-//                 re-run when the card size setting changes), the one FocusScope `fs` → AppState.handle-key() → keys.rs
+//                 re-run when the card size or the glow's room at the edges, AppState.card-edge,
+//                 changes), the one FocusScope `fs` → AppState.handle-key() → keys.rs
 //   bar layout    MusicPlayerBar (72px, is-audio-playing) above MiniPlayerBar (108/56px,
 //                 has-background-player && !is-playing); above them the key-hint strip
 //                 (AppState.hint-bar-h) with the KeyHintPill at its right end; pages fill the
@@ -125,10 +126,10 @@ export component MainWindow inherits Window {
     grab-keyboard-focus => { fs.focus(); }
 
     // Grid columns: as many 145px cards (× the card-size scale) + 14px gaps as fit next to the
-    // ~216px of sidebar and padding — at scale 1 the same steps as before (4 at 852px, one more
+    // sidebar and the grid's edges (216px without a glow) — at scale 1 the same steps as before (4 at 852px, one more
     // every 159px, up to 10); at least 2.
     pure function grid-cols() -> int {
-        return clamp(floor((self.width - 216px) / (145px * AppState.card-scale + 14px)), 2, 10);
+        return clamp(floor((self.width - 188px - 2 * AppState.card-edge) / (145px * AppState.card-scale + AppState.grid-gap)), 2, 10);
     }
     pure function dash-card-w() -> length {
         if self.width < 900px { return 115px * AppState.card-scale; }
@@ -162,6 +163,8 @@ export component MainWindow inherits Window {
     // Mirrored so `changed` can watch it (it only sees this component's own properties).
     property <float> card-scale: AppState.card-scale;
     changed card-scale => { self.sync-layout(); }
+    property <length> card-edge: AppState.card-edge;
+    changed card-edge => { self.sync-layout(); }
 
     fs := FocusScope {
         width: 0;

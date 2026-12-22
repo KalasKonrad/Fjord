@@ -4,7 +4,7 @@
 //               line (MetaLine) and up to 3 lines of overview. Two HeroLayers (AppState.hero-a /
 //               -b) crossfade on hero-front-a; hero.rs fills the hidden one. Not focusable — it
 //               follows the row focus.
-//   HeroLayer   one layer: backdrop (cover-fit, top-aligned) under a left and a bottom fade to the
+//   HeroLayer   one layer: text from AppState.card-edge (the rows' left edge) over the backdrop (cover-fit, top-aligned) under a left and a bottom fade to the
 //               page background (only with `picture`, i.e. the band style); Music adds the sharp
 //               album cover on the right
 //   HeroBackdrop  Background style: the two layers' pictures behind the whole dashboard below its
@@ -21,8 +21,8 @@ component HeroLayer inherits Rectangle {
     in property <HeroInfo> info;
     // false in the Background style: HeroBackdrop draws the picture behind the whole dashboard.
     in property <bool> picture: true;
-    // Text starts where the dashboard title and the row titles below do (SectionRow's padding).
-    property <length> text-x: Theme.sp;
+    // Text starts where the dashboard title and the row titles below do.
+    property <length> text-x: AppState.card-edge;
 
     if root.picture && root.info.has-backdrop: Image {
         x: 0;

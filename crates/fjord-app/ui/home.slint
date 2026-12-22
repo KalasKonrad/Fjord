@@ -1,6 +1,9 @@
 // ── fjord-app · home.slint ───────────────────────────────────────────────────
 //   SectionRow            horizontal-scroll card row with a title, AppState.row-h(card-h) tall (zoom room
-//                         above/below the cards; the first card zooms from its left edge); item-context-full(CardItem) and
+//                         above/below the cards and behind the last one; the first card zooms from its
+//                         left edge). Title and first card start at AppState.card-edge; the scroll area
+//                         reaches the row's own edges, and `bleed` past them (a page's side padding), so
+//                         no glow ends at a card's edge. item-context-full(CardItem) and
 //                         card-focused(int) callbacks for Discover-style rows (whole card for the
 //                         Discover menu; clicked index syncs keyboard focus)
 //   LibraryGrid           2-D poster grid for full library browse (70px top bar, Back at x/y 16
@@ -8,7 +11,8 @@
 //                         library-back-focused; search caret at library-query-cursor); no card ring while
 //                         the sidebar has the keys (library-sidebar-focused) — every click into the grid
 //                         takes them (focus-bar/-scrubber, search field, cards); edge cards zoom
-//                         inward, the focused card's row is raised (z) — as in the Discover/artist/collection grids;
+//                         inward with AppState.card-edge of room for their glow (grid-h / grid-row-y),
+//                         the focused card's row is raised (z) — as in the Discover/artist/collection grids;
 //                         cards, count and letter strip hidden while AppState.library-waiting
 //   Card sizes            SectionRow's default and the grid's cards scale with AppState.card-scale
 //                         (Settings → Interface → Card size); the dashboards pass dash-cw/-ch (scaled too)
@@ -57,19 +61,35 @@ export component SectionRow inherits Rectangle {
     // it.
     callback card-focused(int);
 
+    // How far the cards may go past this row's own sides — the side padding of the page it's on
+    // (item pages: sp-2xl). The cards then scroll through the page's margin, up to its edge.
+    in property <length> bleed: 0px;
+
     // Room for the focused card's zoom/glow (AppState.zoom-pad), above and below the cards.
     property <length> zoom-y: AppState.zoom-pad(root.card-h);
+    // The title and the first card start at `side`; `lead` is the same line inside the scroll area,
+    // which begins further left (a glow must not end at the card's edge). The last card keeps its
+    // zoom room behind it.
+    property <length> side: root.bleed > 0px ? Theme.sp : AppState.card-edge;
+    property <length> lead: root.side + root.bleed;
+    property <length> trail: max(root.lead, AppState.zoom-pad(root.card-w) + Theme.sp-sm);
     height: AppState.row-h(card-h);
 
     VerticalLayout {
         padding: Theme.sp;
+        padding-left: 0px;
+        padding-right: 0px;
         spacing: Theme.sp-sm;
 
-        Text {
-            text: section-title;
-            color: Theme.text;
-            font-size: Theme.fs-lg * AppState.text-scale;
-            font-weight: 700;
+        HorizontalLayout {
+            padding-left: root.side;
+            padding-right: root.side;
+            Text {
+                text: section-title;
+                color: Theme.text;
+                font-size: Theme.fs-lg * AppState.text-scale;
+                font-weight: 700;
+            }
         }
 
         // kb-x lives on the VerticalLayout (outer container), not on fl itself.
@@ -78,37 +98,46 @@ export component SectionRow inherits Rectangle {
         // Reading fl.width from a parent element is safe (no self-reference).
         property <length> kb-x: focused-card <= 0 ? 0px
             : clamp(
-                        -(focused-card * (root.card-w + Theme.sp-md) + root.card-w / 2 - fl.width / 2),
-                        min(0px, fl.width - hbox.preferred-width - Theme.sp),
+                        fl.width / 2 - root.lead - focused-card * (root.card-w + Theme.sp-md) - root.card-w / 2,
+                        min(0px, fl.width - hbox.preferred-width),
                         0px);
         changed kb-x => { fl.content-x = kb-x; }
 
-        fl := Flickable {
+        // The holder has the row's place in the layout, the scroll area reaches past it (bleed).
+        Rectangle {
             height: card-h + 2 * root.zoom-y;
-            content-width: hbox.preferred-width + Theme.sp + AppState.zoom-pad(root.card-w);
-            animate content-x {
-                duration: 150ms * AppState.settings-scroll-speed;
-                easing: ease-out-expo;
-            }
 
-            hbox := HorizontalLayout {
-                spacing: Theme.sp-md;
-                alignment: start;
-                padding-top: root.zoom-y;
-                padding-bottom: root.zoom-y;
+            fl := Flickable {
+                x: -root.bleed;
+                width: root.width + 2 * root.bleed;
+                height: parent.height;
+                content-width: hbox.preferred-width;
+                animate content-x {
+                    duration: 150ms * AppState.settings-scroll-speed;
+                    easing: ease-out-expo;
+                }
 
-                for itm[i] in items: MediaCard {
-                    width: root.card-w;
-                    height: root.card-h;
-                    zoom-anchor-x: i == 0 ? 0 : 0.5;
-                    item: itm;
-                    focused: root.section-focused && i == root.focused-card;
-                    clicked => { root.card-focused(i); root.item-play(itm.id, itm.item-type); }
-                    right-clicked => {
-                        root.card-focused(i);
-                        AppState.context-menu-title = itm.title;
-                        root.item-context(itm.id, itm.has-played, itm.is-favorite, itm.resume-pct, itm.item-type, itm.series-id);
-                        root.item-context-full(itm);
+                hbox := HorizontalLayout {
+                    spacing: Theme.sp-md;
+                    alignment: start;
+                    padding-top: root.zoom-y;
+                    padding-bottom: root.zoom-y;
+                    padding-left: root.lead;
+                    padding-right: root.trail;
+
+                    for itm[i] in items: MediaCard {
+                        width: root.card-w;
+                        height: root.card-h;
+                        zoom-anchor-x: i == 0 ? 0 : 0.5;
+                        item: itm;
+                        focused: root.section-focused && i == root.focused-card;
+                        clicked => { root.card-focused(i); root.item-play(itm.id, itm.item-type); }
+                        right-clicked => {
+                            root.card-focused(i);
+                            AppState.context-menu-title = itm.title;
+                            root.item-context(itm.id, itm.has-played, itm.is-favorite, itm.resume-pct, itm.item-type, itm.series-id);
+                            root.item-context-full(itm);
+                        }
                     }
                 }
             }
@@ -141,10 +170,9 @@ export component LibraryGrid inherits Rectangle {
 
     property <length> card-w: 145px * AppState.card-scale;
     property <length> card-h: 224px * AppState.card-scale;
-    property <length> gap:    14px;
     // Total height of the poster content; kept outside the Flickable to avoid
     // the self-reference binding gotcha (see Slint gotchas in CLAUDE.md).
-    property <length> grid-content-height: ((AppState.library-display.length + AppState.library-cols - 1) / AppState.library-cols) * (card-h + gap) + gap;
+    property <length> grid-content-height: AppState.grid-h(AppState.library-display.length, card-h);
 
     background: (AppState.video-behind-ui && AppState.has-background-player) ? transparent : Theme.bg;
 
@@ -206,7 +234,7 @@ export component LibraryGrid inherits Rectangle {
             background: Theme.surface;
 
             HorizontalLayout {
-                padding-left: Theme.sp;
+                padding-left: AppState.card-edge;
                 padding-right: Theme.sp;
                 spacing: Theme.sp-sm;
                 alignment: start;
@@ -430,9 +458,9 @@ export component LibraryGrid inherits Rectangle {
             background: Theme.surface;
 
             Rectangle {
-                x: Theme.sp;
+                x: AppState.card-edge;
                 y: 8px;
-                width: parent.width - Theme.sp * 2;
+                width: parent.width - AppState.card-edge * 2;
                 height: 36px;
                 border-radius: Theme.radius;
                 border-width: max(1px, AppState.ring-width(AppState.library-header-focused, false));
@@ -511,7 +539,7 @@ export component LibraryGrid inherits Rectangle {
             // entries), hidden until this grid is built.
             visible: !AppState.library-waiting;
             property <length> kb-y: clamp(
-                -AppState.library-focused-row * (card-h + gap) + self.height / 2 - card-h / 2,
+                self.height / 2 - AppState.grid-row-y(AppState.library-focused-row, card-h) - card-h / 2,
                 min(0px, self.height - root.grid-content-height),
                 0px);
             changed kb-y => { fl.content-y = kb-y; }
@@ -525,19 +553,19 @@ export component LibraryGrid inherits Rectangle {
                 }
                 changed content-y => {
                     if AppState.library-sort == 0 && AppState.library-query == "" {
-                        AppState.library-grid-scrolled(round(-self.content-y / (card-h + gap)) * AppState.library-cols);
+                        AppState.library-grid-scrolled(round(-self.content-y / (card-h + AppState.grid-gap)) * AppState.library-cols);
                     }
                 }
 
                 VerticalLayout {
-                    padding: gap;
-                    spacing: gap;
+                    padding: AppState.card-edge;
+                    spacing: AppState.grid-gap;
 
                     for row-idx in (AppState.library-display.length + AppState.library-cols - 1) / AppState.library-cols: HorizontalLayout {
                         // The focused card's row draws above the next one (its zoom reaches into the gap).
                         z: floor(AppState.library-focused / AppState.library-cols) == row-idx ? 1 : 0;
                         alignment: start;
-                        spacing: gap;
+                        spacing: AppState.grid-gap;
                         height: card-h;
 
                         for col-idx in AppState.library-cols: MediaCard {
@@ -864,7 +892,7 @@ export component DashboardView inherits Rectangle {
             background: Theme.surface;
 
             HorizontalLayout {
-                padding-left: Theme.sp;
+                padding-left: AppState.card-edge;
                 padding-right: Theme.sp;
                 alignment: start;
 

@@ -7,9 +7,9 @@
 //               a server trailer file is ok), ♥ favourite and ✓ watched IconCircleButtons; "Ends
 //               HH:MM" below, centered under Play.
 //               Then CastRow, the collection row, "More Like This", "Recommended" (Seerr), and the
-//               scrollable overview. Keyboard scroll (kb-y): a focused row comes to the middle from
-//               its 0-height anchor (cast-/collection-/similar-/recommended-anchor), as on the series
-//               page; the header area uses detail-scroll.
+//               scrollable overview. Keyboard scroll (kb-y): a focused row is shown whole
+//               (AppState.scroll-to), from its 0-height anchor to the next one (cast-/collection-/
+//               similar-/recommended-anchor), as on the series page; the header area uses detail-scroll.
 //               Button focus: detail-focused-btn (-1 Back, 0 Play, 1 Resume, 2 Series, 6 Trailer,
 //               3 Fav, 4 Watched — mounted by AppState.detail-btn-*, the conditions of the
 //               detail-buttons list detail.rs's keys walk; 5 = Overview, below); cast focus:
@@ -40,17 +40,18 @@ export component DetailPage inherits StackPage {
         AppState.detail-cast-focused = -1;
     }
 
-    // Keyboard scroll: a focused row (cast / collection / similar / recommended) is brought to the
-    // middle from its real position — the 0-height anchors before each section, as on the series
-    // page; the header (buttons, overview) uses detail-scroll (0, or detail.rs's small nudge when
+    // Keyboard scroll: a focused row (cast / collection / similar / recommended) is shown whole, in
+    // the middle (AppState.scroll-to), from its real position — the 0-height anchors before each
+    // section, as on the series page; the header (buttons, overview) uses detail-scroll (0, or detail.rs's small nudge when
     // there's nothing below). Mouse-wheel still works: content-y is only assigned in `changed`.
     property <length> kb-y: {
         let row = AppState.detail-focused-row;
         let lo = min(0px, self.height - detail-content.preferred-height);
-        row == 1 ? clamp(self.height / 2 - cast-anchor.y, lo, 0px)
-            : row == 2 ? clamp(self.height / 2 - collection-anchor.y, lo, 0px)
-            : row == 3 ? clamp(self.height / 2 - similar-anchor.y, lo, 0px)
-            : row == 4 ? clamp(self.height / 2 - recommended-anchor.y, lo, 0px)
+        let end = detail-content.preferred-height;
+        row == 1 ? AppState.scroll-to(self.height, cast-anchor.y, collection-anchor.y, end)
+            : row == 2 ? AppState.scroll-to(self.height, collection-anchor.y, similar-anchor.y, end)
+            : row == 3 ? AppState.scroll-to(self.height, similar-anchor.y, recommended-anchor.y, end)
+            : row == 4 ? AppState.scroll-to(self.height, recommended-anchor.y, end, end)
             : clamp(-AppState.detail-scroll, lo, 0px)
     };
     changed kb-y => { detail-fl.content-y = kb-y; }
@@ -290,6 +291,7 @@ export component DetailPage inherits StackPage {
                 }
 
                 SectionRow {
+                    bleed: Theme.sp-2xl;
                     section-title: AppState.detail-collection-title;
                     items: AppState.detail-collection;
                     section-focused: AppState.detail-focused-row == 2;
@@ -316,6 +318,7 @@ export component DetailPage inherits StackPage {
                 }
 
                 SectionRow {
+                    bleed: Theme.sp-2xl;
                     section-title: "More Like This";
                     items: AppState.detail-similar;
                     section-focused: AppState.detail-focused-row == 3;
@@ -342,6 +345,7 @@ export component DetailPage inherits StackPage {
                 }
 
                 SectionRow {
+                    bleed: Theme.sp-2xl;
                     section-title: "Recommended";
                     items: AppState.detail-recommended;
                     section-focused: AppState.detail-focused-row == 4;

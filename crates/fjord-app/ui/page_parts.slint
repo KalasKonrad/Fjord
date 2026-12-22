@@ -3,8 +3,9 @@
 //   MetaLine           year · runtime · rating + optional ★ community rating; `on-picture` (a
 //                      dimmed backdrop) → soft grey in the light theme
 //   CastRow            scrollable cast row (portrait, name, role); content-x follows focused-idx;
-//                      zoom room above/below the photos (AppState.zoom-pad), focused photo zooms and
-//                      glows (a FocusGlow holder around the clipped photo)
+//                      zoom room around the photos (AppState.zoom-pad; sideways it scrolls through the
+//                      page's side padding) and between photo and name (zoom-grow), focused photo zooms
+//                      and glows (a FocusGlow holder around the clipped photo)
 //   StorylineSection   collapsible overview; clicked-header() lets RequestDetailScreen sync its zone
 // ─────────────────────────────────────────────────────────────────────────────
 import { Theme, CastMember } from "theme.slint";
@@ -129,13 +130,17 @@ export component CastRow inherits VerticalLayout {
     callback item-selected(/* idx */ int);
     spacing: Theme.sp-md;
 
+    // The scroll area reaches through the page's side padding (sp-2xl on every page with a cast
+    // row): the first photo starts under the title and its glow has room, as does the last one.
+    property <length> bleed: Theme.sp-2xl;
+
     // kb-x lives on CastRow (root), not on fl itself.
     // A property on a Flickable that reads self.width / self.content-width creates
     // a dependency cycle → "Recursion detected" panic (Slint gotcha). Reading
     // fl.width from the parent element is safe (no self-reference).
     property <length> kb-x: root.focused-idx <= 0 ? 0px
         : clamp(
-                    -(root.focused-idx * 116px + 50px - fl.width / 2),
+                    fl.width / 2 - root.bleed - root.focused-idx * 116px - 50px,
                     min(0px, fl.width - hbox.preferred-width),
                     0px);
     changed kb-x => { fl.content-x = kb-x; }
@@ -150,87 +155,101 @@ export component CastRow inherits VerticalLayout {
     // Flickable so keyboard navigation (content-x tracks focused-idx) scrolls the row.
     // Card stride = 100px width + 16px spacing = 116px.
     // kb-x drives content-x via changed callback; mouse-wheel scroll works natively.
-    fl := Flickable {
-        height: 162px + 2 * AppState.zoom-pad(120px);
-        content-width: hbox.preferred-width;
-        animate content-x {
-            duration: 150ms * AppState.settings-scroll-speed;
-            easing: ease-out-expo;
-        }
+    Rectangle {
+        height: 162px + AppState.zoom-grow(120px) + 2 * AppState.zoom-pad(120px);
 
-        hbox := HorizontalLayout {
-            spacing: 16px;
-            alignment: start;
-            padding-top: AppState.zoom-pad(120px);
-            padding-bottom: AppState.zoom-pad(120px);
+        fl := Flickable {
+            x: -root.bleed;
+            width: parent.width + 2 * root.bleed;
+            height: parent.height;
+            content-width: hbox.preferred-width;
+            animate content-x {
+                duration: 150ms * AppState.settings-scroll-speed;
+                easing: ease-out-expo;
+            }
 
-            for c[i] in root.cast: VerticalLayout {
-                width: 100px;
-                spacing: Theme.sp-xs;
-                z: root.focused-idx == i ? 1 : 0;
+            hbox := HorizontalLayout {
+                spacing: 16px;
+                alignment: start;
+                padding-top: AppState.zoom-pad(120px);
+                padding-bottom: AppState.zoom-pad(120px);
+                padding-left: root.bleed;
+                padding-right: max(root.bleed, AppState.zoom-pad(100px));
 
-                // The glow + zoom holder (FocusGlow), the photo inside it: a Rectangle with clip +
+                for c[i] in root.cast: VerticalLayout {
+                    width: 100px;
+                    spacing: Theme.sp-xs;
+                    z: root.focused-idx == i ? 1 : 0;
+
+                    // The glow + zoom holder (FocusGlow), the photo inside it: a Rectangle with clip +
                 // border — Slint renders that border on top of the children, so the focus ring
                 // shows even when the photo fills the area.
-                FocusGlow {
-                    height: 120px;
+                // Below it, room for the zoom: a zoomed photo stays off the name.
+                Rectangle {
+                        height: 120px + AppState.zoom-grow(120px);
+
+                        FocusGlow {
+                            y: 0px;
+                            height: 120px;
                     // Focus zoom (AppState.focus-scale), a render transform; the row keeps room for it, the first photo grows from its left edge.
                     transform-scale-x: AppState.zoom(root.focused-idx == i);
-                    transform-scale-y: AppState.zoom(root.focused-idx == i);
-                    transform-origin: { x: self.width * (i == 0 ? 0 : 0.5), y: self.height / 2 };
-                    animate transform-scale-x, transform-scale-y {
-                        duration: 150ms * AppState.settings-animation-speed;
-                        easing: ease-out-expo;
-                    }
-                    radius: Theme.radius;
-                    glowing: root.focused-idx == i;
-                    cast-pulse := PressPulse {
-                        trigger: AppState.kb-activate-pulse;
-                        active: root.focused-idx == i;
-                    }
+                            transform-scale-y: AppState.zoom(root.focused-idx == i);
+                            transform-origin: { x: self.width * (i == 0 ? 0 : 0.5), y: self.height / 2 };
+                            animate transform-scale-x, transform-scale-y {
+                                duration: 150ms * AppState.settings-animation-speed;
+                                easing: ease-out-expo;
+                            }
+                            radius: Theme.radius;
+                            glowing: root.focused-idx == i;
+                            cast-pulse := PressPulse {
+                                trigger: AppState.kb-activate-pulse;
+                                active: root.focused-idx == i;
+                            }
 
-                    Rectangle {
-                        border-radius: Theme.radius;
-                        border-width: AppState.glow-ring-width(root.focused-idx == i, ta.pressed || cast-pulse.pulsing);
-                        border-color: AppState.focus-color;
-                        background: Theme.surface-raised;
-                        clip: true;
-                        animate border-width {
-                            duration: 90ms * AppState.settings-animation-speed;
-                            easing: ease-out-expo;
-                        }
+                            Rectangle {
+                                border-radius: Theme.radius;
+                                border-width: AppState.glow-ring-width(root.focused-idx == i, ta.pressed || cast-pulse.pulsing);
+                                border-color: AppState.focus-color;
+                                background: Theme.surface-raised;
+                                clip: true;
+                                animate border-width {
+                                    duration: 90ms * AppState.settings-animation-speed;
+                                    easing: ease-out-expo;
+                                }
 
-                        if c.has-photo: Image {
-                            source: c.photo;
-                            width: parent.width;
-                            height: parent.height;
-                            image-fit: cover;
-                        }
+                                if c.has-photo: Image {
+                                    source: c.photo;
+                                    width: parent.width;
+                                    height: parent.height;
+                                    image-fit: cover;
+                                }
 
-                        // Hover overlay — read has-hover before ternary to keep binding alive
+                                // Hover overlay — read has-hover before ternary to keep binding alive
                         Rectangle {
-                            background: { let h = ta.has-hover; h ? Theme.image-hover : transparent; }
-                        }
+                                    background: { let h = ta.has-hover; h ? Theme.image-hover : transparent; }
+                                }
 
-                        ta := TouchArea {
-                            clicked => { root.item-selected(i); }
+                                ta := TouchArea {
+                                    clicked => { root.item-selected(i); }
+                                }
+                            }
                         }
                     }
-                }
 
-                Text {
-                    text: c.name;
-                    color: Theme.text;
-                    font-size: Theme.fs-sm * AppState.text-scale;
-                    font-weight: 600;
-                    overflow: elide;
-                }
+                    Text {
+                        text: c.name;
+                        color: Theme.text;
+                        font-size: Theme.fs-sm * AppState.text-scale;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
 
-                Text {
-                    text: c.role;
-                    color: Theme.text-muted;
-                    font-size: Theme.fs-xs * AppState.text-scale;
-                    overflow: elide;
+                    Text {
+                        text: c.role;
+                        color: Theme.text-muted;
+                        font-size: Theme.fs-xs * AppState.text-scale;
+                        overflow: elide;
+                    }
                 }
             }
         }

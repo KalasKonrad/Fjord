@@ -4,7 +4,8 @@
 //                     — not parent.width, binding loop — title/item count/overview at the top,
 //                     ♥/✓/⛔ pinned at y = parent.height - 38px), member grid ("This collection is
 //                     empty" once collection-loaded with no members), then the "Missing
-//                     From This Collection" row. ⛔ (only with seerr-can-manage-blocklist) opens a
+//                     From This Collection" row; the page scrolls to the focused row (kb-y, as on the
+//                     artist page). ⛔ (only with seerr-can-manage-blocklist) opens a
 //                     ConfirmDialog: it blocklists the whole TMDB collection.
 //                     Focus: collection-focused (card), collection-back-focused, the button row,
 //                     collection-missing-focused >= 0 (Down from the grid's last row). Enter on a
@@ -33,29 +34,15 @@ export component CollectionScreen inherits StackPage {
 
     property <length> card-w: 145px * AppState.card-scale;
     property <length> card-h: 224px * AppState.card-scale;
-    property <length> gap:    14px;
-    property <length> grid-content-height:
-        ((AppState.collection-items.length + AppState.library-cols - 1) / AppState.library-cols)
-        * (card-h + gap) + gap;
-
-    property <length> kb-y:
-        AppState.collection-missing-focused >= 0 ?
-        clamp(root.height / 2 - missing-anchor.y, min(0px, root.height - coll-content.preferred-height), 0px) :
-        clamp(
-            -(AppState.collection-focused / AppState.library-cols) * (card-h + gap) + fl-container.height / 2 - card-h / 2,
-            min(0px, fl-container.height - grid-content-height),
-            0px);
-    // Missing-row case scrolls the OUTER page Flickable (fl) — the new row
-    // sits below fl-container entirely, outside coll-fl's own scope; the
-    // pre-existing grid case is untouched, still targeting coll-fl exactly
-    // as before this row was added.
-    changed kb-y => {
-        if AppState.collection-missing-focused >= 0 {
-            fl.content-y = kb-y;
-        } else {
-            coll-fl.content-y = kb-y;
-        }
-    }
+    // Keyboard scroll: the page follows the focused card's row or the Missing row (the header → the
+    // top), from the laid-out positions, as on the artist page. root.height, not fl.height (SLINT.md).
+    property <length> card-y: fl-container.y
+        + AppState.grid-row-y(floor(AppState.collection-focused / AppState.library-cols), card-h);
+    property <length> kb-y: AppState.collection-back-focused || AppState.collection-btn-focused >= 0 ? 0px
+        : AppState.collection-missing-focused >= 0
+        ? AppState.scroll-to(root.height, missing-anchor.y, coll-content.preferred-height, coll-content.preferred-height)
+        : AppState.scroll-to(root.height, card-y, card-y + card-h, coll-content.preferred-height);
+    changed kb-y => { fl.content-y = kb-y; }
 
     fl := Flickable {
         width: parent.width;
@@ -185,56 +172,47 @@ export component CollectionScreen inherits StackPage {
 
             // ── Member grid ───────────────────────────────────────────────────
             fl-container := Rectangle {
-                height: grid-content-height;
+                height: AppState.grid-h(AppState.collection-items.length, card-h);
                 horizontal-stretch: 1;
 
-                coll-fl := Flickable {
-                    content-width: fl-container.width;
-                    content-height: max(fl-container.height, grid-content-height);
-                    animate content-y {
-                        duration: 150ms * AppState.settings-scroll-speed;
-                        easing: ease-out-expo;
-                    }
+                VerticalLayout {
+                    padding: AppState.card-edge;
+                    spacing: AppState.grid-gap;
 
-                    VerticalLayout {
-                        padding: gap;
-                        spacing: gap;
-
-                        for row-idx in (AppState.collection-items.length + AppState.library-cols - 1) / AppState.library-cols: HorizontalLayout {
+                    for row-idx in (AppState.collection-items.length + AppState.library-cols - 1) / AppState.library-cols: HorizontalLayout {
                             // The focused card's row draws above the next one (its zoom reaches into the gap).
                             z: floor(AppState.collection-focused / AppState.library-cols) == row-idx ? 1 : 0;
-                            alignment: start;
-                            spacing: gap;
-                            height: card-h;
+                        alignment: start;
+                        spacing: AppState.grid-gap;
+                        height: card-h;
 
-                            for col-idx in AppState.library-cols: MediaCard {
-                                property <int> idx: row-idx * AppState.library-cols + col-idx;
+                        for col-idx in AppState.library-cols: MediaCard {
+                            property <int> idx: row-idx * AppState.library-cols + col-idx;
                                 // Edge cards zoom inward so the grid's edges don't cut them off.
                                 zoom-anchor-x: col-idx == 0 ? 0 : col-idx == AppState.library-cols - 1 ? 1 : 0.5;
-                                zoom-anchor-y: row-idx == 0 ? 0 : row-idx == floor((AppState.collection-items.length - 1) / AppState.library-cols) ? 1 : 0.5;
-                                visible: idx < AppState.collection-items.length;
-                                item: AppState.collection-items[idx];
-                                width: card-w;
-                                focused: idx == AppState.collection-focused && !AppState.collection-back-focused
-                                    && AppState.collection-btn-focused < 0 && AppState.collection-missing-focused < 0;
-                                clicked => {
-                                    AppState.collection-focused = idx;
-                                    AppState.collection-back-focused = false;
-                                    AppState.collection-btn-focused = -1;
-                                    AppState.collection-missing-focused = -1;
-                                    let c = AppState.collection-items[idx];
-                                    AppState.open-detail(c.id, c.item-type);
-                                }
+                            zoom-anchor-y: row-idx == 0 ? 0 : row-idx == floor((AppState.collection-items.length - 1) / AppState.library-cols) ? 1 : 0.5;
+                            visible: idx < AppState.collection-items.length;
+                            item: AppState.collection-items[idx];
+                            width: card-w;
+                            focused: idx == AppState.collection-focused && !AppState.collection-back-focused
+                                && AppState.collection-btn-focused < 0 && AppState.collection-missing-focused < 0;
+                            clicked => {
+                                AppState.collection-focused = idx;
+                                AppState.collection-back-focused = false;
+                                AppState.collection-btn-focused = -1;
+                                AppState.collection-missing-focused = -1;
+                                let c = AppState.collection-items[idx];
+                                AppState.open-detail(c.id, c.item-type);
+                            }
                                 // Focus the card first, like a click (the menu returns to it when it closes).
                                 right-clicked => {
-                                    AppState.collection-focused = idx;
-                                    AppState.collection-back-focused = false;
-                                    AppState.collection-btn-focused = -1;
-                                    AppState.collection-missing-focused = -1;
-                                    let c = AppState.collection-items[idx];
-                                    AppState.context-menu-title = c.title;
-                                    AppState.open-context-menu(c.id, c.has-played, c.is-favorite, c.resume-pct, c.item-type, c.series-id);
-                                }
+                                AppState.collection-focused = idx;
+                                AppState.collection-back-focused = false;
+                                AppState.collection-btn-focused = -1;
+                                AppState.collection-missing-focused = -1;
+                                let c = AppState.collection-items[idx];
+                                AppState.context-menu-title = c.title;
+                                AppState.open-context-menu(c.id, c.has-played, c.is-favorite, c.resume-pct, c.item-type, c.series-id);
                             }
                         }
                     }
@@ -253,7 +231,7 @@ export component CollectionScreen inherits StackPage {
             }
 
             Rectangle {
-                height: gap;
+                height: AppState.grid-gap;
             }
 
             // ── Missing-anchor (scroll target) ─────────────────────────────────
@@ -277,6 +255,7 @@ export component CollectionScreen inherits StackPage {
                 }
 
                 SectionRow {
+                    bleed: Theme.sp-2xl;
                     section-title: "Missing From This Collection";
                     items: AppState.collection-missing;
                     section-focused: AppState.collection-missing-focused >= 0;

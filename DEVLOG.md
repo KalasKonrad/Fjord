@@ -3637,6 +3637,26 @@ Now `AppState.hint-bar-h` (24px + 16px × text-scale; 0 with the hints off and d
 
 Found in the same pictures: Now Playing's cover had a minimum of 240px, so at 1280x720 the Up Next covers ran out of the window — now 120px.
 
+### Selected posters were cut off (2026-12-22, branch `release-0.5.3`)
+
+User: "some zoomed in cards get cut off in library and some other screens". Rendered offscreen (SLINT.md → "Screenshots without a screen") at the user's look settings, at strong glow/20 % and line/30 %. Five causes:
+
+- **Card rows** (`SectionRow`): the scroll area began exactly at the first card, so its glow ended in a straight line at the card's edge; the scroll limit left out the zoom room that `content-width` had, so the last card was cut on the right from ~15 % zoom on.
+- **Cast photos** (`CastRow`): the same on both sides, with no room at all on the right.
+- **Grids** (library, Discover, collection, artist): 14px round the cards, less than the glow's reach (19px at soft/4px, 41px at strong/20 %). Measured in the library: the glow stopped at 10 % brightness at the sidebar, 24 % with strong.
+- **Collection**: its inner Flickable was as tall as its content, so it never scrolled — a collection taller than the window left the selected card below the edge.
+- **Item pages**: the focused section's *top* went to the middle of the page (episodes: a third), so with large cards or a strong zoom the lower part of the row was off the bottom. Request Detail didn't scroll to its cast at all.
+
+Fix: the scroll area of a row now starts at the row's own edge, with the lead-in inside it (`lead`/`trail`), and on item pages reaches through the page's side padding (`bleed`), so cards scroll out at the window's edge. For the grids there were two ways: shift an edge card further inward as it zooms (invisible at small zooms, but 30px at strong ones and impossible with the zoom off), or give the grid the room. The room won — but then the posters no longer start where the titles do ("One left edge", 2026-10-16), so the edge itself is a value now: `AppState.card-edge` = `Theme.sp`, or the glow's reach (minus the 3px gutter in the Glow style) if that's more, used by the titles, filter bars, search fields, hero text, rows and grids of all sidebar screens. With the line style nothing moves. `grid-cols` subtracts it, and re-runs when it changes. `grid-h`/`grid-row-y` replace four copies of the grid's height; those divided without `floor`, so a grid with a part-filled last row had up to one row of empty space below it.
+
+Pages: `AppState.scroll-to(view, top, bottom, content)` shows a section whole — centred, from its top if it's taller than the view, never past the ends; a section's bottom is the next anchor's y. On a series the season tabs and the episodes count as one section while both fit, so stepping between them doesn't scroll. The collection page scrolls like the artist page now.
+
+Photos with a name below them (cast, both pickers, Manage Profiles) sat 4–8px above it, and a 30 % zoom grows 16–18px: the photo now has a holder with `zoom-grow(size)` of room below it. In a 720p window with two households the pickers' logo lay behind the heading; it now shrinks to the space above it.
+
+Tests: `a_section_is_scrolled_to_whole`, `a_card_grid_keeps_room_for_the_glow` (main.rs), `the_strip_is_there_only_with_the_hints` (key_hints.rs). Checked in screenshots: ~46 scenes at the user's settings, strong/20 %, line/30 % with large cards, very strong/30 % with extra-large cards, 1280x720 with Normal and Huge text, the light theme, hints off. Not live-tested.
+
+Three more bugs showed up in the pictures and were fixed separately: the Up Next banner for a minimized video (`gate29`) was declared before AppShell in main.slint, i.e. painted under every opaque page — visible only through the gaps with Video behind UI; it's after `stack` now; on a film without a story text, Down to More Like This left Play lit (the header buttons checked only `detail-cast-focused < 0`, not the row; with a story the focus passes through Overview first), and the queue panel was placed at `parent.width - 400px` while its width grows with Text size (60px off the screen at Large).
+
 ### Key hints (2026-12-15, branch `key-hints`)
 
 A follow-up to the sidebar groups: the less frequent user also didn't know what the remote's buttons do where. The user chose a small pill in the bottom-right corner, on by default for every profile (a per-profile switch, Settings → Interface → Key hints), and asked for the names to follow the last input: the keyboard's keys after a keyboard, the remote's after the remote, the pad's after the pad.
