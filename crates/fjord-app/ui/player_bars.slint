@@ -540,7 +540,7 @@ export component QueuePanel inherits Rectangle {
 
     // Panel body
     panel := Rectangle {
-        x: parent.width - 400px;
+        x: parent.width - self.width;
         y: 0;
         width: 400px * AppState.text-scale;
         height: parent.height;

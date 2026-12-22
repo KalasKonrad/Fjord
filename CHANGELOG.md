@@ -59,6 +59,8 @@ are bumped together as one step, not separately.
   grows with Text size instead of cutting off its buttons from Large up.
 - **Fixed: two buttons lit at once on a film's page.** On a film without a
   story text, Play stayed lit when you went down to More Like This.
+- **Fixed: the queue panel ran off the screen's right edge** with Text size
+  Large or bigger, cutting off Clear All and the ✕ buttons.
 - **Fixed: Jellyfin saw every Fjord as version 0.1.0.** Fjord now tells the
   server its real version, so the Dashboard's sessions and devices and Home
   Assistant's Jellyfin integration show the version that's actually running.
