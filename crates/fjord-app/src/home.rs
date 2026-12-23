@@ -1012,17 +1012,13 @@ pub(crate) fn wire_item_play(
                 drop(s);
                 rt_handle.spawn(async move {
                     let next = client.get_next_up_for_series(&item_id).await.ok().flatten();
+                    if !crate::session_current(&state2, &client) {
+                        return; // another profile by now
+                    }
                     if let Some(next) = next {
                         let mut config = state2.lock().unwrap().player_config();
                         config.start_position_secs = next.resume_position_secs();
-                        let cli2 = state2.lock().unwrap().client.as_ref().map(Arc::clone);
-                        let Some(cli2) = cli2 else {
-                            let _ = slint::invoke_from_event_loop(move || {
-                                open_series_screen(item_id, state2, ww2, rt_handle2);
-                            });
-                            return;
-                        };
-                        let url = cli2.direct_play_url(&next.id);
+                        let url = client.direct_play_url(&next.id);
                         let title = next.display_name();
                         let ep_id = next.id.clone();
                         let series_id = next.series_id.clone();
@@ -1034,7 +1030,7 @@ pub(crate) fn wire_item_play(
                                 "Episode",
                                 title,
                                 config,
-                                cli2,
+                                client,
                                 series_id,
                                 None,
                                 &video4,
@@ -1063,7 +1059,11 @@ pub(crate) fn wire_item_play(
             let ww3 = window_weak.clone();
             let rth3 = rt_handle.clone();
             rt_handle.spawn(async move {
-                let detail = match client.get_item_detail(&item_id).await {
+                let answer = client.get_item_detail(&item_id).await;
+                if !crate::session_current(&state_play, &client) {
+                    return; // another profile by now
+                }
+                let detail = match answer {
                     Ok(d) => Some(d),
                     Err(e) if crate::is_not_found(&e) => {
                         // Ghost card: the item is gone server-side — clean up

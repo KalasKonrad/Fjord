@@ -38,7 +38,8 @@
 //   handle_key                      Up/Down loop over menu_rows, Enter → activate, Back closes
 //   Queue:
 //   find_title_in_state / find_title_in_models  title fallbacks by id
-//   enqueue_item / queue_from_context_menu  Play Next = the queue's front, Add to Queue = its back
+//   enqueue_item / enqueue_fetched / queue_from_context_menu  Play Next = the queue's front, Add to
+//                                   Queue = its back; fetched items only in the session they're from
 //                                   (during an album/playlist they play before it continues and
 //                                   join it — queue.rs); Series → next-up episode,
 //                                   MusicAlbum/MusicArtist → their tracks, BoxSet toasts
@@ -811,23 +812,8 @@ pub(crate) fn wire_context_menu(
                             return;
                         }
                     };
-                    let first = tracks[0].clone();
-                    let url   = client.direct_play_url(&first.id);
                     let _ = slint::invoke_from_event_loop(move || {
-                        {
-                            let mut vs = video2.lock().unwrap();
-                            // Rebuild the playlist but keep vs.queue (Phase 56).
-                            vs.playlist       = tracks;
-                            vs.playlist_index = 0;
-                            vs.shuffle_order.clear();
-                            crate::playback::rebuild_shuffle_order(&mut vs);
-                            if let Some(w) = ww2.upgrade() {
-                                crate::push_queue_display(&vs, &AppState::get(&w));
-                            }
-                        }
-                        start_playback(url, first.id.clone(), "Audio", first.title.clone(),
-                                       config, client, None, first.audio_meta.clone(),
-                                       &video2, &ww2, &rt2, &state2, None);
+                        crate::music::play_all(tracks, config, client, &video2, &ww2, &rt2, &state2);
                     });
                 });
                 return;
@@ -842,22 +828,18 @@ pub(crate) fn wire_context_menu(
                 drop(s);
                 rt.spawn(async move {
                     let next = client.get_next_up_for_series(&id).await.ok().flatten();
+                    if !crate::session_current(&state2, &client) {
+                        return; // another profile by now
+                    }
                     if let Some(next) = next {
                         let mut config = state2.lock().unwrap().player_config();
                         config.start_position_secs = None; // play from start of this episode
-                        let cli2      = state2.lock().unwrap().client.as_ref().map(Arc::clone);
-                        let Some(cli2) = cli2 else {
-                            let _ = slint::invoke_from_event_loop(move || {
-                                open_series_screen(id, state2, ww2, rt2);
-                            });
-                            return;
-                        };
-                        let url       = cli2.direct_play_url(&next.id);
+                        let url       = client.direct_play_url(&next.id);
                         let title     = next.display_name();
                         let ep_id     = next.id.clone();
                         let video_info = next.video_stream_info();
                         let _ = slint::invoke_from_event_loop(move || {
-                            start_playback(url, ep_id, "Episode", title, config, cli2,
+                            start_playback(url, ep_id, "Episode", title, config, client,
                                            Some(id), None, &video2, &ww2, &rt2,
                                            &state2, video_info);
                         });
@@ -965,6 +947,37 @@ fn enqueue_item(vs: &mut VideoState, item: QueueItem, play_next: bool) {
     }
 }
 
+/// Queues fetched `items` in their order (UI thread) — nothing when another profile has come while
+/// they were fetched.
+fn enqueue_fetched(
+    g: &AppState,
+    state: &Mutex<FjordState>,
+    client: &Arc<JellyfinClient>,
+    video: &Mutex<VideoState>,
+    items: Vec<QueueItem>,
+    play_next: bool,
+) {
+    if !crate::session_current(state, client) {
+        debug!(
+            "not queueing {} item(s): their session has ended",
+            items.len()
+        );
+        return;
+    }
+    let mut vs = video.lock().unwrap();
+    if play_next {
+        // Each goes to the queue's front — last first keeps the album's order.
+        for item in items.into_iter().rev() {
+            enqueue_item(&mut vs, item, true);
+        }
+    } else {
+        for item in items {
+            enqueue_item(&mut vs, item, false);
+        }
+    }
+    crate::push_queue_display(&vs, g);
+}
+
 // Shared body for queue-add-item / queue-play-next-item. Series cards are
 // resolved to their next unwatched episode first (CR10-7) — a raw series id
 // has no stream, so enqueueing it verbatim produced an unplayable item.
@@ -989,7 +1002,7 @@ fn queue_from_context_menu(
         let Some(client) = state.lock().unwrap().client.as_ref().map(Arc::clone) else {
             return;
         };
-        let video2 = Arc::clone(video);
+        let (video2, state2) = (Arc::clone(video), Arc::clone(state));
         let ww2 = ww.clone();
         rt.spawn(async move {
             match client.get_next_up_for_series(&id).await {
@@ -1003,9 +1016,8 @@ fn queue_from_context_menu(
                     };
                     let _ = slint::invoke_from_event_loop(move || {
                         let Some(w) = ww2.upgrade() else { return };
-                        let mut vs = video2.lock().unwrap();
-                        enqueue_item(&mut vs, item, play_next);
-                        crate::push_queue_display(&vs, &AppState::get(&w));
+                        let g = AppState::get(&w);
+                        enqueue_fetched(&g, &state2, &client, &video2, vec![item], play_next);
                     });
                 }
                 Ok(None) => {
@@ -1030,7 +1042,7 @@ fn queue_from_context_menu(
         let Some(client) = state.lock().unwrap().client.as_ref().map(Arc::clone) else {
             return;
         };
-        let video2 = Arc::clone(video);
+        let (video2, state2) = (Arc::clone(video), Arc::clone(state));
         let ww2 = ww.clone();
         let itype2 = item_type.clone();
         rt.spawn(async move {
@@ -1051,19 +1063,8 @@ fn queue_from_context_menu(
             }
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(w) = ww2.upgrade() else { return };
-                let mut vs = video2.lock().unwrap();
-                if play_next {
-                    // enqueue_item(play_next) inserts each track right after the
-                    // current position — reverse iteration keeps album order.
-                    for item in items.into_iter().rev() {
-                        enqueue_item(&mut vs, item, true);
-                    }
-                } else {
-                    for item in items {
-                        enqueue_item(&mut vs, item, false);
-                    }
-                }
-                crate::push_queue_display(&vs, &AppState::get(&w));
+                let g = AppState::get(&w);
+                enqueue_fetched(&g, &state2, &client, &video2, items, play_next);
             });
         });
         return;
@@ -1691,5 +1692,50 @@ pub(crate) fn wire_playlist_picker(
                 }
             });
         });
+    }
+}
+
+#[cfg(test)]
+mod queue_tests {
+    use super::*;
+
+    /// Add to Queue / Play Next on an album: its songs in order, before or after what's queued —
+    /// and none of them when the profile was switched while they were fetched.
+    #[test]
+    fn fetched_songs_join_only_their_own_profiles_queue() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = MainWindow::new().unwrap();
+        let g = AppState::get(&w);
+        let client = |user: &str| {
+            let url = "http://jellyfin.invalid".parse().unwrap();
+            let c = fjord_api::JellyfinClient::new(url, user.into(), "t".into(), "d".into());
+            Arc::new(c.unwrap())
+        };
+        let songs = |ids: &[&str]| -> Vec<QueueItem> {
+            ids.iter()
+                .map(|id| QueueItem {
+                    id: id.to_string(),
+                    item_type: "Audio".into(),
+                    series_id: None,
+                    title: id.to_string(),
+                    audio_meta: None,
+                })
+                .collect()
+        };
+        let (old, new) = (client("a"), client("b"));
+        let state = Mutex::new(FjordState::new());
+        state.lock().unwrap().client = Some(Arc::clone(&new));
+        let video = Mutex::new(VideoState::default());
+        let queue = || -> Vec<String> {
+            let vs = video.lock().unwrap();
+            vs.queue.iter().map(|i| i.id.clone()).collect()
+        };
+        enqueue_fetched(&g, &state, &new, &video, songs(&["1", "2"]), false);
+        enqueue_fetched(&g, &state, &new, &video, songs(&["3", "4"]), true);
+        assert_eq!(queue(), ["3", "4", "1", "2"]);
+        for play_next in [false, true] {
+            enqueue_fetched(&g, &state, &old, &video, songs(&["late"]), play_next);
+        }
+        assert_eq!(queue(), ["3", "4", "1", "2"]);
     }
 }

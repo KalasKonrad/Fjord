@@ -3,6 +3,8 @@
 //   step 3)
 //   wire_music_bar         music bar, Now Playing, queue panel open
 //   wire_queue             queue prev/next/shuffle/repeat, queue panel, lyrics
+//   play_all               an artist's, album's or playlist's fetched tracks from the first one (artist
+//                                   page, context menu); nothing once the session has changed
 //   push_queue_display / spawn_queue_poster_loading  queue panel model + its posters (songs queued
 //                                   during an album/playlist listed right after the current one);
 //                                   queue-jump to a queued song joins it to the playlist
@@ -579,6 +581,57 @@ pub(crate) fn push_queue_display(vs: &crate::playback::VideoState, g: &AppState)
     g.set_queue_count(crate::playback::upcoming_count(vs));
 }
 
+/// Plays fetched `tracks` from the first (UI thread): they become the playlist, songs queued before
+/// stay in the queue and follow after (Phase 56). Nothing when another profile has come while they
+/// were fetched: its queue isn't theirs.
+#[allow(clippy::too_many_arguments)] // start_playback's own list
+pub(crate) fn play_all(
+    tracks: Vec<crate::playback::QueueItem>,
+    config: fjord_player::PlayerConfig,
+    client: std::sync::Arc<fjord_api::JellyfinClient>,
+    video: &std::sync::Arc<std::sync::Mutex<crate::playback::VideoState>>,
+    ww: &slint::Weak<MainWindow>,
+    rt: &tokio::runtime::Handle,
+    state: &std::sync::Arc<std::sync::Mutex<crate::config::FjordState>>,
+) {
+    use slint::Global;
+    if !crate::session_current(state, &client) {
+        tracing::info!(
+            "not playing {} track(s): their session has ended",
+            tracks.len()
+        );
+        return;
+    }
+    let Some(first) = tracks.first().cloned() else {
+        return;
+    };
+    {
+        let mut vs = video.lock().unwrap();
+        vs.playlist = tracks;
+        vs.playlist_index = 0;
+        vs.shuffle_order.clear();
+        crate::playback::rebuild_shuffle_order(&mut vs);
+        if let Some(w) = ww.upgrade() {
+            push_queue_display(&vs, &AppState::get(&w));
+        }
+    }
+    crate::playback::start_playback(
+        client.direct_play_url(&first.id),
+        first.id,
+        "Audio",
+        first.title,
+        config,
+        client,
+        None,
+        first.audio_meta,
+        video,
+        ww,
+        rt,
+        state,
+        None,
+    );
+}
+
 // Fetch album art for each QueueEntry and fill in poster/has_poster via set_row_data.
 // Reads poster-ids from the current queue-items model snapshot.
 pub(crate) fn spawn_queue_poster_loading(
@@ -631,5 +684,74 @@ pub(crate) fn spawn_queue_poster_loading(
                 });
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+    use crate::config::FjordState;
+    use crate::playback::{QueueItem, VideoState, start_playback};
+
+    /// Play All (or Play) pressed, then the profile switched while the server was asked: the
+    /// answer starts nothing in the next profile and leaves its playlist alone.
+    #[test]
+    fn a_late_play_starts_nothing_in_the_next_profile() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = MainWindow::new().unwrap();
+        let ww = slint::ComponentHandle::as_weak(&w);
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let client = |user: &str| {
+            let url = "http://jellyfin.invalid".parse().unwrap();
+            let c = fjord_api::JellyfinClient::new(url, user.into(), "t".into(), "d".into());
+            Arc::new(c.unwrap())
+        };
+        let song = |id: &str| QueueItem {
+            id: id.into(),
+            item_type: "Audio".into(),
+            series_id: None,
+            title: id.into(),
+            audio_meta: None,
+        };
+        let state = Arc::new(Mutex::new(FjordState::new()));
+        state.lock().unwrap().client = Some(client("b"));
+        let config = state.lock().unwrap().player_config();
+        let video = Arc::new(Mutex::new(VideoState::default()));
+        video.lock().unwrap().playlist = vec![song("theirs")];
+        let generation = video.lock().unwrap().playback_generation;
+
+        let late = vec![song("late 1"), song("late 2")];
+        let old = client("a");
+        play_all(
+            late,
+            config.clone(),
+            Arc::clone(&old),
+            &video,
+            &ww,
+            rt.handle(),
+            &state,
+        );
+        start_playback(
+            "http://jellyfin.invalid/film".into(),
+            "film".into(),
+            "Movie",
+            "A film".into(),
+            config,
+            old,
+            None,
+            None,
+            &video,
+            &ww,
+            rt.handle(),
+            &state,
+            None,
+        );
+        let vs = video.lock().unwrap();
+        assert!(vs.player.is_none() && vs.now_playing.is_none());
+        assert_eq!(vs.playback_generation, generation);
+        assert_eq!(vs.playlist.len(), 1);
+        assert_eq!(vs.playlist[0].id, "theirs");
     }
 }

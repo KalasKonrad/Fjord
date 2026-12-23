@@ -3734,6 +3734,17 @@ Found by the local model's second list of late closures. `wire_nw_timer` fetches
 
 No test: the timer needs an event loop and a server.
 
+### Play pressed in one profile, started in the next (2026-12-23, branch `release-0.5.3`)
+
+Found by the local model for the four music and queue sites, and by a search for `start_playback` behind an `.await` for the rest. Play asks the server first — an item's detail, a show's next episode, every album of an artist — and starts from a UI closure when the answer is in. `reset_session_state` clears the queue and stops the player, but an answer that comes after it filled and started both again: the old profile's album played by itself in the new one, with the old one's sign-in, and was reported to the server as the old one's. Three sites took the client from the state after the wait, so there the item played as the *new* profile.
+
+- `start_playback` starts nothing for a client that isn't the session's: one check for its 20 callers. That works because each already passes the client and the state. The three sites that swapped the client pass the one they asked now. The Up Next countdown still reads the state's: it's bound to the playback it counts for.
+- Play All was written out twice (artist page, context menu); `music::play_all` checks before it touches the playlist.
+- Add to Queue / Play Next go through `enqueue_fetched`.
+- `wire_item_play` and the menu's Play on a show also open pages (an album, a show without a next episode) and drop titles the server no longer has: checked right after the answer.
+
+Tests: `a_late_play_starts_nothing_in_the_next_profile` (music.rs), `fetched_songs_join_only_their_own_profiles_queue` (context_menu.rs).
+
 ### Two error texts (2026-12-23, branch `release-0.5.3`)
 
 Settings' "Remember this login" said "Incorrect password" for every failure; only a 401 means that, the rest goes through the pickers' `switch_error_message`. The Bonfire group screen showed `{e:#}`, i.e. the request URL for a request that got no answer; it uses `short_error` like the toasts.

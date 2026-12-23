@@ -148,7 +148,8 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
   lock — it hangs with no error. Clone what you need, drop the guard, then call. Same for disk I/O
   (`save_config`): clone under the lock, save after dropping it.
 - Async results can land after a profile switch or sign-out: guard writes with `session_current(&state, &client)`
-  (`Arc::ptr_eq`) or `seerr_session_current`. Per-screen `*-open-gen` counters only guard against the same
+  (`Arc::ptr_eq`) or `seerr_session_current`. `start_playback` checks it for every Play: pass it the client you asked,
+  not the state's after an await. Per-screen `*-open-gen` counters only guard against the same
   screen reopening for another item. Discover's late commits go through `discover::on_ui_while_connected`.
 - A sign-in (picker, Add Account) is one `profile::SignIn` attempt (`FjordState.sign_in`): `begin` before asking the
   server, `commit` before the session changes, `cancel` on Back — an attempt that isn't current touches nothing.

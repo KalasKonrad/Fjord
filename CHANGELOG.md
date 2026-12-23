@@ -94,6 +94,10 @@ are bumped together as one step, not separately.
   bring the hidden titles back. With a narrow filter Fjord looks through up to
   ten more pages of results by itself. Clearing the search with filters on
   shows the filtered titles again instead of an empty page.
+- **Fixed: Play from the previous profile.** Pressing Play, Play All, Add to
+  Queue or Play Next and then switching profile while the server was still
+  answering could start the film or music in the new profile, or put it in its
+  queue.
 - **Fixed: Not Watched from the previous profile.** Switching profile while the
   Movies or TV Shows dashboard was refreshing its Not Watched row could put the
   old profile's row in the new one, or bring up the login screen with "Session

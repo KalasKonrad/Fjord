@@ -737,60 +737,22 @@ pub(crate) fn wire_artist(
             let state3 = Arc::clone(&state_paa);
 
             rt_paa.spawn(async move {
-                // Fetch tracks for every album in order; track (id, title, album_id)
-                let mut all_tracks: Vec<(String, String, String)> = Vec::new();
+                // Every album's tracks, in order.
+                let mut tracks: Vec<crate::playback::QueueItem> = Vec::new();
                 for album_id in &album_ids {
-                    if let Ok(tracks) = client.get_album_tracks(album_id).await {
-                        for t in tracks {
-                            all_tracks.push((t.id, t.name, album_id.clone()));
-                        }
+                    if let Ok(album) = client.get_album_tracks(album_id).await {
+                        tracks.extend(album.into_iter().map(|t| crate::playback::QueueItem {
+                            id: t.id,
+                            item_type: "Audio".into(),
+                            series_id: None,
+                            title: t.name,
+                            audio_meta: Some((artist.clone(), album_id.clone())),
+                        }));
                     }
                 }
-                if all_tracks.is_empty() {
-                    return;
-                }
-
-                let (first_id, first_title, first_alb_id) = all_tracks[0].clone();
-                let first_url = client.direct_play_url(&first_id);
                 let rt3 = tokio::runtime::Handle::current();
-
                 let _ = slint::invoke_from_event_loop(move || {
-                    {
-                        let mut vs = video2.lock().unwrap();
-                        // Rebuild the playlist but keep vs.queue — Play All plays
-                        // now; previously queued items follow after (Phase 56).
-                        vs.playlist.clear();
-                        vs.playlist_index = 0;
-                        vs.shuffle_order.clear();
-                        for (id, title, alb_id) in &all_tracks {
-                            vs.playlist.push(crate::playback::QueueItem {
-                                id: id.clone(),
-                                item_type: "Audio".into(),
-                                series_id: None,
-                                title: title.clone(),
-                                audio_meta: Some((artist.clone(), alb_id.clone())),
-                            });
-                        }
-                        crate::playback::rebuild_shuffle_order(&mut vs);
-                        if let Some(w) = ww3.upgrade() {
-                            push_queue_display(&vs, &AppState::get(&w));
-                        }
-                    }
-                    start_playback(
-                        first_url,
-                        first_id,
-                        "Audio",
-                        first_title,
-                        config,
-                        client,
-                        None,
-                        Some((artist, first_alb_id)),
-                        &video2,
-                        &ww3,
-                        &rt3,
-                        &state3,
-                        None,
-                    );
+                    crate::music::play_all(tracks, config, client, &video2, &ww3, &rt3, &state3);
                 });
             });
         });

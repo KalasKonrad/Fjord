@@ -2383,11 +2383,7 @@ fn on_natural_end(t: &Tick) {
                         return;
                     }
                     let config = state2.lock().unwrap().player_config();
-                    let cli2 = state2.lock().unwrap().client.as_ref().map(Arc::clone);
-                    let Some(cli2) = cli2 else {
-                        return;
-                    };
-                    let url = cli2.direct_play_url(&next.id);
+                    let url = cli.direct_play_url(&next.id);
                     let title = next.display_name();
                     let ep_id = next.id.clone();
                     let sid2 = next.series_id.clone();
@@ -2396,7 +2392,7 @@ fn on_natural_end(t: &Tick) {
                     let _ = slint::invoke_from_event_loop(move || {
                         if ww2.upgrade().is_some() {
                             start_playback(
-                                url, ep_id, "Episode", title, config, cli2, sid2, None, &video2,
+                                url, ep_id, "Episode", title, config, cli, sid2, None, &video2,
                                 &ww2, &rt2, &state2, video_info,
                             );
                         }

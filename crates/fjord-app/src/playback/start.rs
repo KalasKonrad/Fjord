@@ -7,7 +7,9 @@
 //                           skipped when replacing a live player for the same item; a stop mid-switch
 //                           reverts the display); a video starts trickplay::spawn_fetch
 //                           (VideoState.trickplay, cleared by every reset/teardown). Debug line
-//                           "play start on the UI thread: …" with each step's time (StepTimes). One
+//                           "play start on the UI thread: …" with each step's time (StepTimes).
+//                           Does nothing for a client that isn't the session's any more (Play
+//                           pressed, then the profile switched while the server was asked). One
 //                           function per step, in order:
 //     route_audio_output    music → the normal device without S/PDIF; video → the passthrough device
 //     bump_generation       playback_generation + 1 (the stale-result guard of every task below)
@@ -68,6 +70,12 @@ pub(crate) fn start_playback(
     // isn't Audio.
     video_info: Option<fjord_api::models::VideoStreamInfo>,
 ) {
+    // Most callers ask the server for the item's details first: Play belongs to the profile it was
+    // pressed in. They pass the client they asked, not the state's current one.
+    if !crate::session_current(state, &client) {
+        info!("not starting {item_id}: its session has ended");
+        return;
+    }
     info!(
         "starting playback: {} — {}",
         item_id,
