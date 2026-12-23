@@ -149,7 +149,7 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
   (`save_config`): clone under the lock, save after dropping it.
 - Async results can land after a profile switch or sign-out: guard writes with `session_current(&state, &client)`
   (`Arc::ptr_eq`) or `seerr_session_current`. Per-screen `*-open-gen` counters only guard against the same
-  screen reopening for another item.
+  screen reopening for another item. Discover's late commits go through `discover::on_ui_while_connected`.
 - A sign-in (picker, Add Account) is one `profile::SignIn` attempt (`FjordState.sign_in`): `begin` before asking the
   server, `commit` before the session changes, `cancel` on Back — an attempt that isn't current touches nothing.
 - Surface errors with `show_toast(ww, msg)` (safe from any thread): "Couldn't <do X> — {short_error(&e)}", the full
@@ -172,7 +172,7 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
   Posters/backdrops are shared across profiles.
 - `reset_session_state` is the one teardown for sign-out and profile switch. **Every new transient flag,
   cache, overlay, or input-dispatch state must be reset there** — Seerr-scoped caches also in
-  `seerr_auth::clear_connection` / `commit_connection`.
+  `seerr_auth::clear_connection` / `commit_connection`, Discover's screen in `discover::reset_screen` / `clear_lists`.
 - `token` and the Seerr key/cookie are AES-GCM encrypted by `load_config`/`save_config` only.
 - A fixed-choice Settings dropdown is one `settings::CHOICES` entry ((stored value, label) options + window get/set)
   and a `SettingsRow { key: …; choice: true; value: AppState.settings-…; }` in settings.slint — labels, the keyboard

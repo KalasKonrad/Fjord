@@ -46,6 +46,7 @@ pub(crate) fn reset_session_state(
     }
     s.client = None;
     s.seerr_client = None;
+    crate::discover::clear_lists(&mut s);
     s.discover_landing_fetched = false;
     s.discover_filter_options_fetched = false;
     s.discover_known_requests.clear();
@@ -165,8 +166,9 @@ pub(crate) fn reset_session_state(
         g.set_album_loaded(false);
         g.set_artist_id(ss(""));
         g.set_show_context_menu(false);
-        g.set_discover_landing_failed(false);
-        g.set_discover_retry_focused(false);
+        // Discover: the outgoing profile's search, rows (its requests) and filter pills. The new ones
+        // come when Discover is opened — never, for a profile without Seerr.
+        crate::discover::reset_screen(&g);
         g.set_show_now_playing(false);
         // The sidebar profile menu and the outgoing profile's tile must not survive a switch
         // (finish_session_setup repushes the tile right after).

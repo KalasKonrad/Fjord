@@ -122,7 +122,7 @@ pub(crate) async fn build_calendar_entries(state: Arc<Mutex<FjordState>>, ww: We
     };
     if candidates.is_empty() {
         state.lock().unwrap().discover_calendar_entries.clear();
-        push_coming_up_row(&ww, &[]);
+        push_coming_up_row(&ww, &state, &client, &[]);
         return;
     }
     let today = chrono::Local::now().date_naive();
@@ -231,8 +231,14 @@ pub(crate) async fn build_calendar_entries(state: Arc<Mutex<FjordState>>, ww: We
         if all.len() == 1 { "y" } else { "ies" }
     );
 
-    state.lock().unwrap().discover_calendar_entries = all.clone();
-    push_coming_up_row(&ww, &all);
+    {
+        let mut s = state.lock().unwrap();
+        if !crate::seerr_auth::is_connection(&s, &client) {
+            return; // another profile by now
+        }
+        s.discover_calendar_entries = all.clone();
+    }
+    push_coming_up_row(&ww, &state, &client, &all);
     fetch_coming_up_posters(ww, &all).await;
 }
 
@@ -264,16 +270,18 @@ fn calendar_entry_to_card(e: &CalendarEntry) -> CardItem {
     }
 }
 
-fn push_coming_up_row(ww: &Weak<MainWindow>, entries: &[CalendarEntry]) {
+fn push_coming_up_row(
+    ww: &Weak<MainWindow>,
+    state: &Arc<Mutex<FjordState>>,
+    client: &Arc<fjord_seerr::SeerrClient>,
+    entries: &[CalendarEntry],
+) {
     let entries: Vec<CalendarEntry> = entries
         .iter()
         .take(COMING_UP_PREVIEW_CAP)
         .cloned()
         .collect();
-    let ww = ww.clone();
-    let _ = slint::invoke_from_event_loop(move || {
-        let Some(w) = ww.upgrade() else { return };
-        let g = AppState::get(&w);
+    on_ui_while_connected(ww, state, client, move |g| {
         // Home/TV/Movies dashboard rows: the same mixed/movies/tv split as the Watchlist
         // rows, without the sentinel ("Full Calendar" only makes sense on Discover).
         let mixed: Vec<CardItem> = entries.iter().map(calendar_entry_to_card).collect();

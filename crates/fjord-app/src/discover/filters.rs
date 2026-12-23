@@ -12,7 +12,7 @@
 //   apply_search_filters       a changed filter while a search shows (UI thread): search.rs's
 //                              refilter_search + the posters it asks for
 //   filtered_search_results    client-side genre/rating/year/sort over all fetched search results
-//                              (/search takes no filters); request + watchlist state from the caches
+//                              (/search takes no filters)
 //   build_filtered_metas / merge_filtered_metas / sort_filtered_metas  SearchResult → (meta, poster)
 //                              pairs (also used by Detail/Series Recommended, Collection Missing Items);
 //                              Type=All interleaves movie + TV by the active sort key's value
@@ -377,6 +377,9 @@ pub(crate) fn ensure_discover_filter_options(
         });
         {
             let mut s = state.lock().unwrap();
+            if !crate::seerr_auth::is_connection(&s, &client) {
+                return; // the next profile's Seerr has its own lists
+            }
             s.seerr_genres_movie = movie_genres;
             s.seerr_genres_tv = tv_genres;
             s.seerr_providers_movie = movie_providers;
@@ -387,6 +390,9 @@ pub(crate) fn ensure_discover_filter_options(
             let g = AppState::get(&w);
             let active = {
                 let s = state.lock().unwrap();
+                if !crate::seerr_auth::is_connection(&s, &client) {
+                    return;
+                }
                 g.set_discover_filter_type_desc(
                     discover_type_desc(&s.config.active().discover_filter_type).into(),
                 );
@@ -447,10 +453,10 @@ pub(crate) fn apply_search_filters(
 }
 
 /// The current search's results so far (`FjordState.discover_search_metas`, every page) that fit
-/// the filters, in the chosen order, with their request and watchlist state of now. `/search`
-/// takes no filter params (see `DiscoverFilters` in fjord-seerr), so this is the only way they can
-/// apply. Type and Provider don't: a search always shows films and shows together, and its answer
-/// has no provider data (that pill is greyed while there's a query).
+/// the filters, in the chosen order. `/search` takes no filter params (see `DiscoverFilters` in
+/// fjord-seerr), so this is the only way they can apply. Type and Provider don't: a search always
+/// shows films and shows together, and its answer has no provider data (that pill is greyed while
+/// there's a query).
 pub(crate) fn filtered_search_results(s: &FjordState) -> Vec<FilteredRowItem> {
     let cfg = s.config.active();
     // A result's genre_ids are its own media type's — a selected NAME stands for every id it has
@@ -599,8 +605,10 @@ pub(crate) fn spawn_discover_filtered_browse(
                 }
             },
         );
-        if generation.load(Ordering::SeqCst) != my_gen {
-            return; // a newer filter change / search already superseded this
+        if generation.load(Ordering::SeqCst) != my_gen
+            || !crate::seerr_session_current(&state, &client)
+        {
+            return; // a newer filter change or search, or another profile by now
         }
         let movie_resp = match movie_res {
             Some(Ok(r)) => Some(r),
@@ -648,7 +656,9 @@ pub(crate) fn spawn_discover_filtered_browse(
 
         let rt = tokio::runtime::Handle::current();
         let _ = slint::invoke_from_event_loop(move || {
-            if generation.load(Ordering::SeqCst) != my_gen {
+            if generation.load(Ordering::SeqCst) != my_gen
+                || !crate::seerr_session_current(&state, &client)
+            {
                 return;
             }
             let Some(w) = ww.upgrade() else { return };
@@ -717,7 +727,7 @@ pub(crate) fn spawn_discover_filtered_browse_more(
             async { if want_movie { Some(client.discover_movies_filtered(next_page, &movie_filters).await) } else { None } },
             async { if want_tv { Some(client.discover_tv_filtered(next_page, &tv_filters).await) } else { None } },
         );
-        if generation.load(Ordering::SeqCst) != my_gen {
+        if generation.load(Ordering::SeqCst) != my_gen || !crate::seerr_session_current(&state2, &client) {
             state2.lock().unwrap().discover_filtered_loading_more = false;
             return;
         }
@@ -767,7 +777,9 @@ pub(crate) fn spawn_discover_filtered_browse_more(
 
         let rt = tokio::runtime::Handle::current();
         let _ = slint::invoke_from_event_loop(move || {
-            if generation.load(Ordering::SeqCst) != my_gen {
+            if generation.load(Ordering::SeqCst) != my_gen
+                || !crate::seerr_session_current(&state2, &client)
+            {
                 return;
             }
             let Some(w) = ww.upgrade() else { return };

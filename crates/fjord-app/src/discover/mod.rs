@@ -27,6 +27,10 @@
 //                       (nothing for a connection that isn't in use any more)
 //   resolve_streaming_region / resolve_discover_region  the user's streamingRegion /
 //                       discoverRegion (cached per connection, "US" fallback)
+//   on_ui_while_connected  UI-thread commit of a late answer, dropped when its Seerr connection
+//                       isn't the one in use any more
+//   clear_lists / reset_screen  Discover for the next session (session.rs): the lists in FjordState /
+//                       search, filter pills, grid, landing rows and focus as after a start
 //   refresh_seerr_admin_status  re-reads the permission bits on Discover arrival (60 s cooldown)
 //   patch_discover_card_availability / patch_discover_card_request_state  patch a live grid card
 //   all_card_model_slots / patch_watchlist_on_all_models / remove_card_from_all_models  every
@@ -690,6 +694,70 @@ fn refresh_seerr_admin_status(
     });
 }
 
+/// Runs `f` on the UI thread — unless `client` isn't the connection in use by then (profile switch,
+/// sign-out, reconnect): a late answer isn't the next profile's.
+fn on_ui_while_connected(
+    ww: &Weak<MainWindow>,
+    state: &Arc<Mutex<FjordState>>,
+    client: &Arc<fjord_seerr::SeerrClient>,
+    f: impl FnOnce(&AppState) + Send + 'static,
+) {
+    let (ww, state, client) = (ww.clone(), Arc::clone(state), Arc::clone(client));
+    let _ = slint::invoke_from_event_loop(move || {
+        let Some(w) = ww.upgrade() else { return };
+        if crate::seerr_session_current(&state, &client) {
+            f(&AppState::get(&w));
+        }
+    });
+}
+
+/// The lists behind Discover's grid, for the next session (session.rs clears the caches).
+pub(crate) fn clear_lists(s: &mut FjordState) {
+    s.discover_search_page = 0;
+    s.discover_search_total_pages = 0;
+    s.discover_search_loading_more = false;
+    s.discover_search_metas.clear();
+    s.discover_filtered_page = 0;
+    s.discover_filtered_total_pages_movie = 0;
+    s.discover_filtered_total_pages_tv = 0;
+    s.discover_filtered_loading_more = false;
+    s.discover_filtered_metas.clear();
+}
+
+/// Discover's screen as after a start, for the next session: no search, no rows, the filter pills
+/// unset (`ensure_discover_filter_options` sets the next profile's own).
+pub(crate) fn reset_screen(g: &AppState) {
+    fn empty<T: Clone + 'static>() -> ModelRc<T> {
+        ModelRc::new(VecModel::from(Vec::new()))
+    }
+    g.set_discover_query("".into());
+    g.set_discover_query_cursor(-1);
+    g.set_discover_searching(false);
+    g.set_discover_results(empty());
+    g.set_discover_focused(0);
+    g.set_discover_focused_row(0);
+    for row in 0..landing_row_lens(g).len() {
+        landing_row_set(g, row, empty());
+    }
+    g.set_discover_landing_card(0);
+    g.set_discover_landing_failed(false);
+    g.set_discover_retry_focused(false);
+    g.set_discover_header_focused(false);
+    g.set_discover_filter_bar_active(false);
+    g.set_discover_filter_bar_focused(0);
+    g.set_discover_popup_open("".into());
+    g.set_discover_popup_cursor(0);
+    g.set_discover_filters_active(false);
+    g.set_discover_filter_type_desc(discover_type_desc("").into());
+    g.set_discover_filter_sort_desc(discover_sort_desc("").into());
+    g.set_discover_filter_rating_desc(discover_rating_desc(0.0).into());
+    g.set_discover_filter_year_desc(discover_year_desc(0).into());
+    g.set_discover_filter_genres(empty());
+    g.set_discover_filter_providers(empty());
+    g.set_discover_filter_genre_count(0);
+    g.set_discover_filter_provider_count(0);
+}
+
 fn patch_discover_card_availability(
     g: &AppState,
     media_type: &str,
@@ -906,5 +974,82 @@ mod tests {
             media_availability(Some(&info(6, Some(5)))),
             ("blocklisted", false)
         );
+    }
+
+    /// Nothing of Discover is left for the next profile: not the search, the rows (somebody's
+    /// requests) nor the filters.
+    #[test]
+    fn the_next_session_finds_an_empty_discover() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = MainWindow::new().unwrap();
+        let g = AppState::get(&w);
+        let screen = || {
+            let rows = landing_row_lens(&g);
+            let texts = [
+                g.get_discover_query(),
+                g.get_discover_popup_open(),
+                g.get_discover_filter_type_desc(),
+                g.get_discover_filter_sort_desc(),
+                g.get_discover_filter_rating_desc(),
+                g.get_discover_filter_year_desc(),
+            ];
+            let numbers = [
+                g.get_discover_query_cursor(),
+                g.get_discover_results().row_count() as i32,
+                g.get_discover_focused(),
+                g.get_discover_focused_row(),
+                g.get_discover_landing_card(),
+                g.get_discover_filter_bar_focused(),
+                g.get_discover_popup_cursor(),
+                g.get_discover_filter_genres().row_count() as i32,
+                g.get_discover_filter_providers().row_count() as i32,
+                g.get_discover_filter_genre_count(),
+                g.get_discover_filter_provider_count(),
+            ];
+            let flags = [
+                g.get_discover_searching(),
+                g.get_discover_landing_failed(),
+                g.get_discover_retry_focused(),
+                g.get_discover_header_focused(),
+                g.get_discover_filter_bar_active(),
+                g.get_discover_filters_active(),
+            ];
+            (rows, texts, numbers, flags)
+        };
+        let at_start = screen();
+
+        let cards = || ModelRc::new(VecModel::from(vec![CardItem::default(); 3]));
+        for row in 0..landing_row_lens(&g).len() {
+            landing_row_set(&g, row, cards());
+        }
+        g.set_discover_results(cards());
+        g.set_discover_query("x".into());
+        g.set_discover_query_cursor(0);
+        g.set_discover_searching(true);
+        g.set_discover_focused(2);
+        g.set_discover_focused_row(1);
+        g.set_discover_landing_card(2);
+        g.set_discover_landing_failed(true);
+        g.set_discover_retry_focused(true);
+        g.set_discover_header_focused(true);
+        g.set_discover_filter_bar_active(true);
+        g.set_discover_filter_bar_focused(3);
+        g.set_discover_popup_open("genre".into());
+        g.set_discover_popup_cursor(4);
+        g.set_discover_filters_active(true);
+        g.set_discover_filter_type_desc("Movies".into());
+        g.set_discover_filter_sort_desc("Newest".into());
+        g.set_discover_filter_rating_desc("8+".into());
+        g.set_discover_filter_year_desc("2020+".into());
+        g.set_discover_filter_genres(ModelRc::new(VecModel::from(vec![GenreItem::default()])));
+        g.set_discover_filter_providers(ModelRc::new(VecModel::from(
+            vec![ProviderItem::default()],
+        )));
+        g.set_discover_filter_genre_count(1);
+        g.set_discover_filter_provider_count(1);
+        assert!(screen().3.iter().all(|f| *f));
+
+        reset_screen(&g);
+        assert_eq!(screen(), at_start);
     }
 }

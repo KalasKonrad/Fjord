@@ -122,7 +122,7 @@ pub(crate) fn ensure_discover_watchlist(
 /// every page, stores the resulting id set, and triggers a calendar rebuild
 /// (the watchlist is one of the two sets `build_calendar_entries` unions).
 async fn fetch_and_store_watchlist(
-    client: &fjord_seerr::SeerrClient,
+    client: &Arc<fjord_seerr::SeerrClient>,
     state: &Arc<Mutex<FjordState>>,
     ww: &Weak<MainWindow>,
 ) {
@@ -151,13 +151,19 @@ async fn fetch_and_store_watchlist(
         page += 1;
     }
     debug!("seerr: watchlist -> {} id(s)", ids.len());
-    state.lock().unwrap().discover_watchlist_ids = ids.clone();
+    {
+        let mut s = state.lock().unwrap();
+        if !crate::seerr_auth::is_connection(&s, client) {
+            return; // another profile by now
+        }
+        s.discover_watchlist_ids = ids.clone();
+    }
     build_calendar_entries(Arc::clone(state), ww.clone()).await;
 
     // Detail-fetch a preview (title + poster) for the Discover Watchlist row and the
     // Home/Movies/TV rows — one fetch for all 4 consumers, spawned so its ~20 detail
     // fetches don't delay build_calendar_entries's commit above.
-    let client2 = client.clone();
+    let client2 = Arc::clone(client);
     let state2 = Arc::clone(state);
     let ww2 = ww.clone();
     let ids2 = ids.clone();
@@ -250,14 +256,14 @@ pub(crate) async fn resync_jellyfin_watchlist_stars(
 const WATCHLIST_ROW_CAP: usize = 20;
 
 async fn populate_watchlist_rows(
-    client: fjord_seerr::SeerrClient,
+    client: Arc<fjord_seerr::SeerrClient>,
     state: Arc<Mutex<FjordState>>,
     ww: Weak<MainWindow>,
     ids: std::collections::HashSet<(&'static str, String)>,
 ) {
     let candidates: Vec<(&'static str, String)> = ids.into_iter().take(WATCHLIST_ROW_CAP).collect();
     if candidates.is_empty() {
-        push_watchlist_rows(&ww, &state, Vec::new());
+        push_watchlist_rows(&ww, &state, &client, Vec::new());
         return;
     }
     let n = candidates.len();
@@ -303,7 +309,7 @@ async fn populate_watchlist_rows(
         patch_known_request_state(meta, &known);
     }
     debug!("seerr: watchlist row items -> {} card(s)", items.len());
-    push_watchlist_rows(&ww, &state, items.clone());
+    push_watchlist_rows(&ww, &state, &client, items.clone());
     fetch_watchlist_posters(ww, &items).await;
 }
 
@@ -316,20 +322,10 @@ async fn populate_watchlist_rows(
 fn push_watchlist_rows(
     ww: &Weak<MainWindow>,
     state: &Arc<Mutex<FjordState>>,
+    client: &Arc<fjord_seerr::SeerrClient>,
     items: Vec<RequestedRowItem>,
 ) {
-    let ww = ww.clone();
-    // Session guard: `client` arrives as a value-cloned `SeerrClient`, so there's no Arc
-    // identity to compare (seerr_session_current). Coarser check: if Seerr is no longer
-    // connected at all (sign-out, or a switch to a profile without Seerr), drop the
-    // result. A switch to another account that also has Seerr isn't caught — a known gap.
-    let state = Arc::clone(state);
-    let _ = slint::invoke_from_event_loop(move || {
-        let Some(w) = ww.upgrade() else { return };
-        if state.lock().unwrap().seerr_client.is_none() {
-            return;
-        }
-        let g = AppState::get(&w);
+    on_ui_while_connected(ww, state, client, move |g| {
         let mixed: Vec<CardItem> = items
             .iter()
             .map(|(m, _)| m.clone().into_card_item())

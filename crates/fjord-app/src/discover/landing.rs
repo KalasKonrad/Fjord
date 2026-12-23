@@ -327,7 +327,13 @@ pub(crate) fn refresh_requested_row(
         let requested = fetch_requested_row(&client, my_user_id).await;
         // Refresh discover_known_requests here too, so a request made this session is known
         // everywhere at once.
-        state.lock().unwrap().discover_known_requests = known_requests_from_row(&requested);
+        {
+            let mut s = state.lock().unwrap();
+            if !crate::seerr_auth::is_connection(&s, &client) {
+                return;
+            }
+            s.discover_known_requests = known_requests_from_row(&requested);
+        }
         let poster_jobs: Vec<(usize, String, String, String)> = requested
             .iter()
             .enumerate()
@@ -346,15 +352,12 @@ pub(crate) fn refresh_requested_row(
         // populated (same reason ensure_discover_landing's own commit closure
         // builds CardItem only inside invoke_from_event_loop, never before).
         let metas: Vec<DiscoverCardMeta> = requested.into_iter().map(|(m, _)| m).collect();
-        let ww2 = ww.clone();
-        let _ = slint::invoke_from_event_loop(move || {
-            if let Some(w) = ww2.upgrade() {
-                let cards: Vec<CardItem> = metas
-                    .into_iter()
-                    .map(DiscoverCardMeta::into_card_item)
-                    .collect();
-                AppState::get(&w).set_discover_requested(ModelRc::new(VecModel::from(cards)));
-            }
+        on_ui_while_connected(&ww, &state, &client, |g| {
+            let cards: Vec<CardItem> = metas
+                .into_iter()
+                .map(DiscoverCardMeta::into_card_item)
+                .collect();
+            g.set_discover_requested(ModelRc::new(VecModel::from(cards)));
         });
         if poster_jobs.is_empty() {
             return;
@@ -469,6 +472,9 @@ pub(crate) fn ensure_discover_landing(
             fetch_requested_row(&client, my_user_id),
             fetch_new_in_theaters(&client),
         );
+        if !crate::seerr_session_current(&state2, &client) {
+            return; // another profile by now: its caches and rows aren't these
+        }
         let responses = [r_trending, r_movies, r_tv, r_movies_up, r_tv_up];
         const ROW_NAMES: [&str; 7] = [
             "trending", "popular movies", "popular tv", "upcoming movies", "upcoming tv", "requested",

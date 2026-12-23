@@ -3706,6 +3706,18 @@ Both rows' lists (collection, More Like This) are only cached for the session th
 
 Test: `a_film_waits_for_the_collections` (detail.rs).
 
+### Discover kept the previous profile's content (2026-12-23, branch `release-0.5.3`)
+
+Seen while fixing the search filters: `reset_session_state` cleared Discover's caches but, of the screen, only the watchlist and Coming Up rows of the dashboards. The query, its results, the filter pills and Discover's nine rows stayed. The rows were replaced when the next profile's landed; without Seerr nothing lands, so somebody else's Requested row stayed for the whole session.
+
+`discover::reset_screen` puts every Discover property back to its value after a start, `clear_lists` the lists behind the grid. The test compares with a new window, property by property.
+
+An empty screen is only worth something if late answers don't fill it again. The landing rows' commit checked the connection, but not the request cache written just before it ("mine" on another profile's request); the Requested refresh, the calendar, the genre and provider lists, the search and the filtered browse didn't check at all, and the watchlist only whether *any* Seerr was connected (a known gap: its client was copied, so there was nothing to compare). All of them now ask whether it's still the same connection, before the cache and again on the UI thread (`on_ui_while_connected`).
+
+Not included: Disconnect in Settings leaves Discover's rows until the next connection. Same profile, only stale.
+
+Test: `the_next_session_finds_an_empty_discover` (discover/mod.rs). The late answers are from reading the code; they need a server.
+
 ### Two error texts (2026-12-23, branch `release-0.5.3`)
 
 Settings' "Remember this login" said "Incorrect password" for every failure; only a 401 means that, the rest goes through the pickers' `switch_error_message`. The Bonfire group screen showed `{e:#}`, i.e. the request URL for a request that got no answer; it uses `short_error` like the toasts.

@@ -444,7 +444,14 @@ async fn fetch_search_page(
             return; // a newer search superseded this one
         }
         let Some(w) = ww.upgrade() else { return };
-        let jobs = commit_search_page(&state, &AppState::get(&w), page);
+        let g = AppState::get(&w);
+        if !crate::seerr_session_current(&state, &client) {
+            // Another profile by now, or Seerr was switched off.
+            state.lock().unwrap().discover_search_loading_more = false;
+            g.set_discover_searching(false);
+            return;
+        }
+        let jobs = commit_search_page(&state, &g, page);
         rt.spawn(fetch_and_patch_posters(ww, generation, my_gen, jobs));
     });
 }
