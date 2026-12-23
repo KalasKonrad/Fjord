@@ -19,10 +19,11 @@
 //             posters (session-guarded)
 //   wire_login             callbacks moved from main() (0.5.0 step 3): the login screen, + wire_quick_connect
 //   wire_quick_connect     Login's Quick Connect: start (resolve the address, /QuickConnect/Enabled, a
-//             code → login-qc-code), poll (login.slint's 2 s Timer; one check at a time; approval →
-//             finish_quick_connect → complete_login; expiry, Quick Connect turned off or
-//             QC_MAX_FAILURES checks without an answer end the wait), cancel; QuickConnectState's
-//             attempt counter drops answers of an older attempt; quick_connect_next (unit-tested)
+//             code → login-qc-code; makes the device id on a fresh install), poll (login.slint's 2 s
+//             Timer; one check at a time; approval → finish_quick_connect → complete_login; expiry,
+//             Quick Connect turned off or QC_MAX_FAILURES checks without an answer end the wait),
+//             cancel; an answer is dropped when it's an older attempt's (QuickConnectState's counter)
+//             or Login was closed meanwhile; quick_connect_next (unit-tested)
 //   wire_sign_out          callbacks moved from main() (0.5.0 step 3): Sign Out — removes the account and
 //             its Bonfire sub-profiles/group accounts, logs their server sessions out, keeps
 //             device_id and settings, then the account picker (if any account is left) or Login
@@ -824,7 +825,13 @@ fn wire_quick_connect(
             };
             g.set_login_qc_busy(true);
             g.set_status(ss(""));
-            let device_id = state.lock().unwrap().config.device.device_id.clone();
+            // Before the first sign-in there's no device id yet (the server refuses an empty one);
+            // it's saved with the profile once this sign-in works (complete_login).
+            let device_id = {
+                let mut s = state.lock().unwrap();
+                ensure_device_id(&mut s.config);
+                s.config.device.device_id.clone()
+            };
             let (qc, ww, http) = (Arc::clone(&qc), ww.clone(), http.clone());
             rt.spawn(async move {
                 let found = first_answering_candidate(&server, "quick connect", |url| {
@@ -917,11 +924,20 @@ fn wire_quick_connect(
                 let status =
                     fjord_api::quick_connect_status(&http, &server_url, &device_id, &secret).await;
                 let _ = slint::invoke_from_event_loop(move || {
+                    let Some(w) = ww.upgrade() else { return };
+                    let g = AppState::get(&w);
                     // Decided under the lock, acted on after it (the UI calls below).
                     let next = {
                         let mut q = qc.lock().unwrap();
                         q.poll_in_flight = false;
                         if q.attempt != attempt || q.wait.is_none() {
+                            return;
+                        }
+                        // Login closed meanwhile (close_login_screen clears the code): an approval
+                        // must not sign in over the profile in use.
+                        if g.get_login_qc_code().is_empty() {
+                            debug!("quick connect: Login is closed — dropped the wait");
+                            q.wait = None;
                             return;
                         }
                         q.failures = if status.is_err() { q.failures + 1 } else { 0 };
@@ -939,8 +955,6 @@ fn wire_quick_connect(
                         debug!("quick connect: status check failed: {e:#}");
                     }
                     let Some(next) = next else { return };
-                    let Some(w) = ww.upgrade() else { return };
-                    let g = AppState::get(&w);
                     g.set_login_qc_code(ss(""));
                     match next {
                         Ok(Some(wait)) => {
