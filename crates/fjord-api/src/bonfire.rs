@@ -2,7 +2,7 @@
 //   impl JellyfinClient (Bonfire/JellyProfiles plugin, /plugins/profiles/*) —
 //     profiles     list_profiles (404 → Ok(vec![]), the plugin-absent signal), switch_profile,
 //                  verify_pin, create_profile, update_profile, delete_profile
-//     libraries/devices  list_libraries (form-options; /libraries before Bonfire 2.0),
+//     form/devices form_options (libraries + ratings; before Bonfire 2.0 /libraries alone),
 //                  list_devices, delete_device
 //     bonfire group  bonfire_status, bonfire_settings, bonfire_generate, bonfire_join,
 //                  bonfire_kick, bonfire_leave, bonfire_delete_group
@@ -158,10 +158,10 @@ impl JellyfinClient {
         Ok(())
     }
 
-    /// The libraries this account can give a profile: `GET /plugins/profiles/form-options`. Bonfire
-    /// before 2.0 has `/libraries` instead (gone in 2.0; an address the plugin doesn't have answers
-    /// 404 or 405).
-    pub async fn bonfire_list_libraries(&self) -> Result<Vec<BonfireLibrary>> {
+    /// The libraries and age limits this account can give a profile: `GET
+    /// /plugins/profiles/form-options`. Bonfire before 2.0 has `/libraries` instead (gone in 2.0; an
+    /// address the plugin doesn't have answers 404 or 405), then without the ratings.
+    pub async fn bonfire_form_options(&self) -> Result<BonfireFormOptions> {
         let get = async |path: &str| -> Result<Response> {
             let url = self.api_url(path)?;
             let req = self.http.get(url);
@@ -175,14 +175,14 @@ impl JellyfinClient {
             resp.status(),
             StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED
         ) {
-            let options: BonfireFormOptions = ok_or_body_err(resp).await?.json().await?;
-            return Ok(options.libraries);
+            return Ok(ok_or_body_err(resp).await?.json().await?);
         }
         let resp = get("/plugins/profiles/libraries").await?;
-        Ok(ok_or_body_err(resp)
-            .await?
-            .json::<Vec<BonfireLibrary>>()
-            .await?)
+        let libraries: Vec<BonfireLibrary> = ok_or_body_err(resp).await?.json().await?;
+        Ok(BonfireFormOptions {
+            libraries,
+            ratings: None,
+        })
     }
 
     pub async fn bonfire_list_devices(&self) -> Result<Vec<BonfireDevice>> {
@@ -463,21 +463,26 @@ mod tests {
         libraries.into_iter().map(pair).collect()
     }
 
-    /// Bonfire 2: inside form-options, a mixed library without its type.
+    /// Bonfire 2, with a mixed library without its type.
     #[tokio::test]
-    async fn the_libraries_come_from_the_form_options() {
+    async fn the_form_options_have_libraries_and_ratings() {
         let client = server(|line| match line {
             "GET /plugins/profiles/form-options HTTP/1.1" => (
                 200,
                 json!({ "Libraries": [
                     { "Id": "1", "Name": "Films", "CollectionType": "movies" },
                     { "Id": "2", "Name": "Mixed" }
-                ], "Ratings": { "Ratings": [] } }),
+                ], "Ratings": { "Country": "GB", "Ratings": [
+                    { "Score": 12, "Labels": ["12A", "12PG"] }
+                ] }, "Avatars": { "Avatars": [] } }),
             ),
             _ => (405, json!(null)),
         })
         .await;
-        let libraries = names(client.bonfire_list_libraries().await.unwrap());
+        let options = client.bonfire_form_options().await.unwrap();
+        let ratings = options.ratings.unwrap().ratings;
+        assert_eq!((ratings[0].score, ratings[0].labels.len()), (12, 2));
+        let libraries = names(options.libraries);
         let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
         assert_eq!(libraries, [pair("Films", "movies"), pair("Mixed", "")]);
     }
@@ -492,19 +497,18 @@ mod tests {
             _ => (404, json!(null)),
         })
         .await;
-        assert_eq!(
-            names(client.bonfire_list_libraries().await.unwrap()).len(),
-            1
-        );
+        let options = client.bonfire_form_options().await.unwrap();
+        assert_eq!(names(options.libraries).len(), 1);
+        assert!(options.ratings.is_none());
     }
 
     /// Never "no libraries" when the answer is an error or has none in it.
     #[tokio::test]
     async fn a_failed_library_list_is_an_error() {
         let client = server(|_| (500, json!("oops"))).await;
-        assert!(client.bonfire_list_libraries().await.is_err());
+        assert!(client.bonfire_form_options().await.is_err());
         let client = server(|_| (200, json!({ "TimeZones": {} }))).await;
-        assert!(client.bonfire_list_libraries().await.is_err());
+        assert!(client.bonfire_form_options().await.is_err());
     }
 
     #[test]

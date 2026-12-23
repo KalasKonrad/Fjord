@@ -77,6 +77,12 @@ are bumped together as one step, not separately.
   name; a new profile got none. The list is back, and if it (or the device list)
   doesn't load, a message says so and Save keeps what the profile has. A profile
   with access to every library keeps that, also for libraries added later.
+- **Fixed: a profile's age limit.** "Max parental rating" in the profile form
+  never set a limit: Bonfire 2.0 and later refused to save, older versions
+  ignored it without a word. The list now has the age ratings of your server's
+  country, "Any" removes the profile's limit, and "Unchanged" (where an existing
+  profile starts) leaves it as it is. If you've set a limit from Fjord before,
+  check it. Needs Bonfire 2.0 or later.
 - **Fixed: an episode that stood still because the sound was taken.** With
   audio passthrough, another program that wants the sound output (a video in a
   browser tab is enough) could take it between two episodes; the next one then

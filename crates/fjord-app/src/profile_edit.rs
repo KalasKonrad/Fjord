@@ -10,9 +10,11 @@
 //   open_my_profile_edit_screen  the master editing itself (from the sidebar; no Delete)
 //   open_profile_edit_screen  fills ProfileEditScreen's AppState fields (edit) or blanks (create),
 //                       resets zones/cursors, fetches libraries + devices in parallel for the two
-//                       checklists (no libraries for the master itself: Bonfire doesn't apply them).
-//                       The parental rating is write-only in Bonfire: edit mode starts
-//                       at UNKNOWN_RATING and sends nothing unless the user picks a value
+//                       checklists (no libraries or rating for the master itself: Bonfire doesn't
+//                       apply them)
+//   rating_options      the rating dropdown's rows with what each sends: the server's own ratings as
+//                       scores (US_RATINGS without a table for its country), "Any" = "", and in edit
+//                       mode "Unchanged" = nothing (Fjord doesn't know the current limit)
 //   ProfileEditLists    what the open profile has now + which checklists loaded (FjordState): a save
 //                       sends a checklist only if it loaded, otherwise what the profile has
 //                       (libraries_to_send, devices_to_send; unit-tested). `generation`: a list
@@ -39,7 +41,9 @@
 use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
-use fjord_api::models::{BonfireProfile, CreateProfileRequest, UpdateProfileRequest};
+use fjord_api::models::{
+    BonfireFormOptions, BonfireProfile, BonfireRatings, CreateProfileRequest, UpdateProfileRequest,
+};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use tracing::{debug, warn};
 
@@ -59,6 +63,30 @@ pub(crate) struct ProfileEditLists {
     allowed_device_ids: Vec<String>,
     libraries_loaded: bool,
     devices_loaded: bool,
+    ratings: Vec<RatingOption>,
+}
+
+/// A row of the rating dropdown and the `maxParentalRating` it sends (None = left out).
+type RatingOption = (String, Option<String>);
+
+/// The rating dropdown's rows. None (before Bonfire 2.0, which takes no names and offers no list) =
+/// no dropdown.
+fn rating_options(is_create: bool, ratings: Option<&BonfireRatings>) -> Vec<RatingOption> {
+    let Some(server) = ratings else {
+        return vec![];
+    };
+    let mut rows = Vec::new();
+    if !is_create {
+        rows.push((KEEP_RATING.to_string(), None));
+    }
+    rows.push((ANY_RATING.to_string(), Some(String::new())));
+    let named = server.ratings.iter().filter(|r| !r.labels.is_empty());
+    rows.extend(named.map(|r| (r.labels.join(" / "), Some(r.score.to_string()))));
+    if server.ratings.is_empty() {
+        let us = US_RATINGS.iter();
+        rows.extend(us.map(|(label, score)| (label.to_string(), Some(score.to_string()))));
+    }
+    rows
 }
 
 impl ProfileEditLists {
@@ -91,6 +119,12 @@ impl ProfileEditLists {
         } else {
             (Some(self.enabled_folders.clone()), None)
         }
+    }
+
+    /// `label`: the dropdown's row.
+    fn rating_to_send(&self, label: &str) -> Option<String> {
+        let row = self.ratings.iter().find(|(l, _)| l == label)?;
+        row.1.clone()
     }
 
     fn devices_to_send(&self, ticked: Vec<String>) -> Vec<String> {
@@ -130,31 +164,25 @@ const AVATAR_PALETTE_HEX: [&str; 8] = [
     "#4a90d9", "#d94a6b", "#4ad98e", "#d9a04a", "#9a4ad9", "#4ac9d9", "#d9d94a", "#d96b4a",
 ];
 
-// Same values as profile_edit.slint's two SettingsDropdown `model:` arrays — kept in sync by
-// hand. "Any"/"Never" display the stored ""/"0", like each dropdown's `selected(v)`.
-const PARENTAL_RATING_MODEL: [&str; 13] = [
-    "Any",
-    "G",
-    "PG",
-    "PG-13",
-    "R",
-    "NC-17",
-    "TV-Y",
-    "TV-Y7",
-    "TV-G",
-    "TV-PG",
-    "TV-14",
-    "TV-MA",
-    "Not Rated",
+// The rating dropdown's two rows that aren't an age. Bonfire's answers don't have a profile's limit
+// (its own web form reads it from the Jellyfin user's policy; Fjord doesn't), so an existing profile
+// starts at "Unchanged".
+const KEEP_RATING: &str = "Unchanged";
+const ANY_RATING: &str = "Any";
+/// Bonfire's own form offers these when Jellyfin has no table for the server's country. A limit is an
+/// age, so they work in any country.
+const US_RATINGS: [(&str, &str); 6] = [
+    ("G / TV-G / TV-Y", "0"),
+    ("TV-Y7", "7"),
+    ("PG / TV-PG", "10"),
+    ("PG-13", "13"),
+    ("TV-14", "14"),
+    ("R / TV-MA", "17"),
 ];
-// Bonfire never returns a profile's current maxParentalRating (write-only: accepted by
-// create/update, absent from every GET — checked in its developer-api.md). Edit mode shows
-// this "Unknown" sentinel instead of a misleading "Any"; it is a display state only, never
-// a dropdown option, and is treated like "" (omitted from the save request) wherever
-// parental_rating.is_empty() is checked.
-const UNKNOWN_RATING: &str = "__unknown__";
 const LIBRARIES_MISSING: &str =
     "The libraries haven't loaded — wait a moment, or go back and try again";
+// Same values as profile_edit.slint's auto-lock SettingsDropdown, kept in sync by hand; "Never"
+// shows the stored "0".
 const LOCKOUT_MODEL: [&str; 6] = ["Never", "5", "15", "30", "60", "120"];
 
 // Same 12-key row-major layout as profile.rs's own PIN entry (the profile
@@ -407,9 +435,8 @@ pub(crate) fn open_profile_edit_screen(
     g.set_profile_edit_pin_len(0);
     g.set_profile_edit_has_pin(existing.as_ref().map(|p| p.has_pin).unwrap_or(false));
     g.set_profile_edit_master_pin_len(0);
-    // Create mode: no restriction yet, "Any" ("") is accurate. Edit mode: the current value
-    // is unknown (see UNKNOWN_RATING).
-    g.set_profile_edit_parental_rating(ss(if is_create { "" } else { UNKNOWN_RATING }));
+    g.set_profile_edit_rating_options(ModelRc::default());
+    g.set_profile_edit_parental_rating(ss(if is_create { ANY_RATING } else { KEEP_RATING }));
     g.set_profile_edit_blocked_tags_initial(ss(&existing
         .as_ref()
         .map(|p| p.blocked_tags.join(", "))
@@ -474,13 +501,16 @@ pub(crate) fn open_profile_edit_screen(
     let ww = window.as_weak();
     let state2 = Arc::clone(state);
     rt.spawn(async move {
-        let libraries = async {
+        let options = async {
             if is_self {
-                return Ok(vec![]);
+                return Ok(BonfireFormOptions {
+                    libraries: vec![],
+                    ratings: None,
+                });
             }
-            client.bonfire_list_libraries().await
+            client.bonfire_form_options().await
         };
-        let (libs_res, devices_res) = tokio::join!(libraries, client.bonfire_list_devices());
+        let (options_res, devices_res) = tokio::join!(options, client.bonfire_list_devices());
         if !crate::session_current(&state2, &client) {
             return;
         }
@@ -493,10 +523,10 @@ pub(crate) fn open_profile_edit_screen(
                 return; // another profile is open by now, or none
             }
             let mut failed = None;
-            match libs_res {
-                Ok(libs) => {
+            match options_res {
+                Ok(options) => {
                     lists.libraries_loaded = true;
-                    let rows = libs.into_iter().map(|l| ToggleListItem {
+                    let rows = options.libraries.into_iter().map(|l| ToggleListItem {
                         id: ss(&l.id),
                         name: ss(&l.name),
                         subtitle: ss(&l.collection_type),
@@ -504,9 +534,12 @@ pub(crate) fn open_profile_edit_screen(
                         selected: is_create || lists.library_ticked(&l.id),
                     });
                     g.set_profile_edit_libraries(ModelRc::new(VecModel::from_iter(rows)));
+                    lists.ratings = rating_options(is_create, options.ratings.as_ref());
+                    let rows = lists.ratings.iter().map(|(label, _)| ss(label));
+                    g.set_profile_edit_rating_options(ModelRc::new(VecModel::from_iter(rows)));
                 }
                 Err(e) => {
-                    warn!("bonfire_list_libraries: {e:#}");
+                    warn!("bonfire_form_options: {e:#}");
                     failed = Some(("libraries", e));
                 }
             }
@@ -663,7 +696,6 @@ pub(crate) fn on_profile_edit_save(
     let is_self = g.get_profile_edit_is_self();
     let target_id = g.get_profile_edit_target_id().to_string();
     let avatar_color = g.get_profile_edit_avatar_color().to_string();
-    let parental_rating = g.get_profile_edit_parental_rating().to_string();
     let lockout_minutes: i64 = g.get_profile_edit_lockout_minutes().parse().unwrap_or(0);
     let lan_bypass = g.get_profile_edit_lan_bypass();
     let shown_libraries = g.get_profile_edit_libraries();
@@ -672,7 +704,7 @@ pub(crate) fn on_profile_edit_save(
     let blocked_tags = split_tags(&blocked_tags_csv);
     let allowed_tags = split_tags(&allowed_tags_csv);
 
-    let (libraries, allowed_device_ids) = {
+    let (libraries, max_parental_rating, allowed_device_ids) = {
         let s = state.lock().unwrap();
         let lists = &s.profile_edit_lists;
         if is_create && !lists.libraries_loaded {
@@ -685,7 +717,11 @@ pub(crate) fn on_profile_edit_save(
         } else {
             lists.libraries_to_send(enabled_folders, shown_libraries.row_count())
         };
-        (libraries, lists.devices_to_send(allowed_device_ids))
+        (
+            libraries,
+            lists.rating_to_send(&g.get_profile_edit_parental_rating()),
+            lists.devices_to_send(allowed_device_ids),
+        )
     };
     let (enabled_folders, all_libraries) = libraries;
 
@@ -721,15 +757,7 @@ pub(crate) fn on_profile_edit_save(
                 profile_name: name,
                 pin,
                 avatar_color: (!avatar_color.is_empty()).then_some(avatar_color),
-                // UNKNOWN_RATING (the untouched-Edit-mode sentinel — see its
-                // own doc comment) must be treated identically to "" here:
-                // if the user never actually opened this dropdown, nothing
-                // should be sent, exactly as if the field were blank —
-                // sending the literal sentinel string would corrupt the
-                // profile's real rating server-side.
-                max_parental_rating: (!parental_rating.is_empty()
-                    && parental_rating != UNKNOWN_RATING)
-                    .then_some(parental_rating),
+                max_parental_rating,
                 enabled_folders,
                 blocked_tags: Some(blocked_tags),
                 allowed_tags: Some(allowed_tags),
@@ -746,15 +774,7 @@ pub(crate) fn on_profile_edit_save(
                 profile_name: name,
                 pin,
                 avatar_color: (!avatar_color.is_empty()).then_some(avatar_color),
-                // UNKNOWN_RATING (the untouched-Edit-mode sentinel — see its
-                // own doc comment) must be treated identically to "" here:
-                // if the user never actually opened this dropdown, nothing
-                // should be sent, exactly as if the field were blank —
-                // sending the literal sentinel string would corrupt the
-                // profile's real rating server-side.
-                max_parental_rating: (!parental_rating.is_empty()
-                    && parental_rating != UNKNOWN_RATING)
-                    .then_some(parental_rating),
+                max_parental_rating,
                 enabled_folders,
                 all_libraries,
                 blocked_tags: Some(blocked_tags),
@@ -882,41 +902,30 @@ fn profile_edit_zone_focus_reset(g: &AppState, zone: i32) {
 /// reading its real current definition before assuming otherwise), a
 /// smaller purpose-built instance rather than reusing Settings' own
 /// row-keyed dispatch tables, which aren't a general-purpose primitive.
-/// `dd_key` is `"rating"` or `"lockout"`.
+/// `dd_key` is `"rating"` or `"lockout"`. A rating is stored as the row's own text
+/// (`ProfileEditLists.ratings` knows what it sends).
 fn open_profile_edit_dropdown(dd_key: &str, g: &AppState) {
-    let (model, current): (&[&str], String) = match dd_key {
-        "rating" => (&PARENTAL_RATING_MODEL, {
-            let v = g.get_profile_edit_parental_rating().to_string();
-            if v.is_empty() {
-                "Any".to_string()
-            } else if v == UNKNOWN_RATING {
-                // Not a real option in PARENTAL_RATING_MODEL — position()
-                // below correctly falls back to cursor 0 ("Any"), just a
-                // reasonable starting point for the browse, not a claim
-                // that's actually the current value.
-                "Unknown".to_string()
-            } else {
-                v
-            }
-        }),
-        "lockout" => (&LOCKOUT_MODEL, {
-            let v = g.get_profile_edit_lockout_minutes().to_string();
-            if v == "0" { "Never".to_string() } else { v }
+    let (model, current): (Vec<SharedString>, SharedString) = match dd_key {
+        "rating" => (
+            g.get_profile_edit_rating_options().iter().collect(),
+            g.get_profile_edit_parental_rating(),
+        ),
+        "lockout" => (LOCKOUT_MODEL.map(ss).to_vec(), {
+            let v = g.get_profile_edit_lockout_minutes();
+            if v == "0" { ss("Never") } else { v }
         }),
         _ => return,
     };
     let cursor = model.iter().position(|v| *v == current).unwrap_or(0) as i32;
     g.set_profile_edit_dropdown_key(ss(dd_key));
-    g.set_profile_edit_dropdown_model(ModelRc::new(VecModel::from(
-        model.iter().map(|v| ss(v)).collect::<Vec<_>>(),
-    )));
+    g.set_profile_edit_dropdown_model(ModelRc::new(VecModel::from(model)));
     g.set_profile_edit_dropdown_cursor(cursor);
-    g.set_profile_edit_dropdown_display(ss(&current));
+    g.set_profile_edit_dropdown_display(current);
     g.set_profile_edit_dropdown_open(true);
 }
 
-/// Confirms the popup's row, translating "Any"/"Never" back to the stored ""/"0" (as the
-/// SettingsDropdowns' `selected(v)` does for the mouse).
+/// Confirms the popup's row, translating "Never" back to the stored "0" (as the SettingsDropdown's
+/// `selected(v)` does for the mouse).
 pub(crate) fn apply_profile_edit_dropdown_selection(g: &AppState, cursor: i32) {
     let dd_key = g.get_profile_edit_dropdown_key().to_string();
     let Some(v) = g
@@ -926,9 +935,7 @@ pub(crate) fn apply_profile_edit_dropdown_selection(g: &AppState, cursor: i32) {
         return;
     };
     match dd_key.as_str() {
-        "rating" => {
-            g.set_profile_edit_parental_rating(if v.as_str() == "Any" { ss("") } else { v })
-        }
+        "rating" => g.set_profile_edit_parental_rating(v),
         "lockout" => {
             g.set_profile_edit_lockout_minutes(if v.as_str() == "Never" { ss("0") } else { v })
         }
@@ -1407,6 +1414,7 @@ pub(crate) fn wire_profile_edit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fjord_api::models::BonfireRating;
 
     fn lists(folders: &[&str], all: bool, loaded: bool) -> ProfileEditLists {
         ProfileEditLists {
@@ -1462,6 +1470,42 @@ mod tests {
         );
     }
 
+    fn server_ratings(rows: &[(i64, &[&str])]) -> BonfireRatings {
+        let rating = |(score, labels): &(i64, &[&str])| BonfireRating {
+            score: *score,
+            labels: ids(labels),
+        };
+        BonfireRatings {
+            ratings: rows.iter().map(rating).collect(),
+        }
+    }
+
+    /// Bonfire takes a score: a name is refused (2.0) or was silently no limit (1.x).
+    #[test]
+    fn a_rating_is_sent_as_its_score() {
+        let server = server_ratings(&[(0, &["All", "U"]), (12, &["12A"]), (13, &[])]);
+        let mut p = lists(&[], false, true);
+        p.ratings = rating_options(false, Some(&server));
+        let labels: Vec<_> = p.ratings.iter().map(|(l, _)| l.as_str()).collect();
+        assert_eq!(labels, ["Unchanged", "Any", "All / U", "12A"]);
+        assert_eq!(p.rating_to_send("12A").as_deref(), Some("12"));
+        assert_eq!(p.rating_to_send("All / U").as_deref(), Some("0"));
+        assert_eq!(p.rating_to_send("Any").as_deref(), Some(""));
+        assert_eq!(p.rating_to_send("Unchanged"), None);
+        // The options didn't load: nothing is sent, whatever the field says.
+        assert_eq!(lists(&[], false, false).rating_to_send("Any"), None);
+    }
+
+    #[test]
+    fn a_country_without_ratings_gets_the_us_ones() {
+        let rows = rating_options(true, Some(&server_ratings(&[])));
+        assert_eq!(rows[0].0, "Any");
+        assert_eq!(rows.len(), 1 + US_RATINGS.len());
+        let scores = rows[1..].iter().map(|(_, s)| s.as_ref().unwrap());
+        assert!(scores.clone().all(|s| s.parse::<i32>().is_ok()));
+        assert!(rating_options(true, None).is_empty());
+    }
+
     #[test]
     fn a_reopened_form_forgets_the_profile_before() {
         let mut p = lists(&["a"], true, true);
@@ -1478,15 +1522,16 @@ mod tests {
         let g = AppState::get(&w);
         assert_eq!(
             existing_profile_edit_zones(&g),
-            vec![0, 1, 2, 3, 5, 6, 7, 8, 10, 11]
+            vec![0, 1, 2, 5, 6, 7, 8, 10, 11]
         );
         let one = || ModelRc::new(VecModel::from(vec![ToggleListItem::default()]));
         g.set_profile_edit_libraries(one());
         assert_eq!(
             existing_profile_edit_zones(&g),
-            vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11]
+            vec![0, 1, 2, 4, 5, 6, 7, 8, 10, 11]
         );
         g.set_profile_edit_devices(one());
+        g.set_profile_edit_rating_options(ModelRc::new(VecModel::from(vec![ss("Any")])));
         assert_eq!(
             existing_profile_edit_zones(&g),
             (0..=11).collect::<Vec<_>>()

@@ -411,7 +411,7 @@ export global AppState {
     in-out property <bool> show-profile-edit: false;
     // Stable zone id (not a traversal position — gaps are fine, like discover's
     // existing_option_zones), in visual order: 0=Name 1=Avatar color 2=PIN pad
-    // 3=Max parental rating 4=Enabled libraries (absent when the list is empty)
+    // 3=Max parental rating 4=Enabled libraries (each absent when its list is empty)
     // 5=Blocked tags 6=Allowed tags 7=Auto-lock dropdown 8=Skip PIN on this network
     // 9=Allowed devices (conditional) 10=Your own account PIN pad 11=Button row.
     // The header ✕ isn't a zone — Escape closes the screen.
@@ -453,8 +453,7 @@ export global AppState {
     in-out property <string> profile-edit-target-id: "";      // "" in create mode
     in-out property <string> profile-edit-name-initial: "";   // LineEdit's starting text (edit mode pre-fill)
     // The two tag fields' starting text — /list carries blocked/allowed tags (unlike
-    // max_parental_rating, which /list never returns, so that dropdown starts at
-    // "Any"; see profile_edit.rs for why that's correct).
+    // max_parental_rating, which /list never returns).
     in-out property <string> profile-edit-blocked-tags-initial: "";
     in-out property <string> profile-edit-allowed-tags-initial: "";
     // Selected swatch, a raw #rrggbb hex — sent to Bonfire as-is; Rust
@@ -478,19 +477,23 @@ export global AppState {
     // silently wrong local guess.
     in-out property <int> profile-edit-master-pin-len: 0;
     callback profile-edit-master-pin-key(string);
+    // The rating dropdown's rows and the picked one (profile_edit.rs's rating_options knows what each
+    // sends). Empty until loaded, and with a Bonfire older than 2.0: no dropdown.
+    in-out property <[string]> profile-edit-rating-options: [];
     in-out property <string> profile-edit-parental-rating: "";
     in-out property <[ToggleListItem]> profile-edit-libraries: [];
     in-out property <[ToggleListItem]> profile-edit-devices: [];
-    // The zones, each condition once (like detail-buttons): the two checklists exist only when not
-    // empty; profile_edit.slint mounts them (and moves between fields) by these, profile_edit.rs's
+    // The zones, each condition once (like detail-buttons): the rating and the two checklists exist
+    // only when not empty; profile_edit.slint mounts them (and moves between fields) by these, profile_edit.rs's
     // keys walk profile-edit-zones (visual order — see profile-edit-zone).
+    out property <bool> profile-edit-zone-rating: profile-edit-rating-options.length > 0;
     out property <bool> profile-edit-zone-libraries: profile-edit-libraries.length > 0;
     out property <bool> profile-edit-zone-devices: profile-edit-devices.length > 0;
     out property <[ZoneSlot]> profile-edit-zones: [
         { id: 0, stop: true },
         { id: 1, stop: true },
         { id: 2, stop: true },
-        { id: 3, stop: true },
+        { id: 3, stop: profile-edit-zone-rating },
         { id: 4, stop: profile-edit-zone-libraries },
         { id: 5, stop: true },
         { id: 6, stop: true },

@@ -3745,6 +3745,16 @@ Found by the local model for the four music and queue sites, and by a search for
 
 Tests: `a_late_play_starts_nothing_in_the_next_profile` (music.rs), `fetched_songs_join_only_their_own_profiles_queue` (context_menu.rs).
 
+### The profile form's age limit (2026-12-23, branch `release-0.5.3`)
+
+The rating dropdown had a fixed list of US names and sent the name. Bonfire's `maxParentalRating` is a score as text ("13"). In 1.x a name failed `int.TryParse` and counted as no limit, without an error; from 1.9.0.4 it's a 400. "Any" was left out of the request, which is "keep" in 2.0, so a limit couldn't be removed either.
+
+`form-options` has the ratings of the server's metadata country, one entry per age with its names, so the libraries' request brings them along (`bonfire_form_options`). `rating_options` makes the rows and keeps what each one sends next to its text: "Unchanged" nothing, "Any" `""`, an age its score. A country without a table in Jellyfin gets the US ages, as in Bonfire's own form. Bonfire's answers don't have a profile's limit (its own web form reads it from the Jellyfin user's policy, `GET /Users/{id}`), so an existing profile starts at "Unchanged". Before, it said "Unknown", and there was no way back to it once something was picked.
+
+No dropdown before Bonfire 2.0 (no list to offer), when the options don't load, and for the main account (Bonfire doesn't apply a limit to it). In 1.x every save without a rating removes the profile's limit, as before.
+
+Asked a 2.1.4 server with a read-only request: seven ages. Drawn offscreen at both text sizes. Saving isn't tried live.
+
 ### Dropdown values cut off (2026-12-23, branch `release-0.5.3`)
 
 `cb3d911` took `SettingsDropdown`'s padding and spacing from 10/8/6 to 12/8/8 px, but its width still added 24. Every value wider than the minimum was 4 px short and ended in "…", in Settings too. The width now adds the same tokens. The other elements sized from their text center it without padding.

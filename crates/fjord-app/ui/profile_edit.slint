@@ -154,16 +154,16 @@ export component ProfileEditScreen inherits Rectangle {
             : k == "backspace" ? 9 : k == "0" ? 10 : 11
     }
 
-    // Each zone's real y for the auto-scroll (read from the element, not computed). Zones 4/9
-    // (the conditional checklists) can't be referenced outside their `if`, so they use a fixed
+    // Each zone's real y for the auto-scroll (read from the element, not computed). Zones 3/4/9
+    // (the rating and the checklists) can't be referenced outside their `if`, so they use a fixed
     // offset from a neighbour — only the scroll can be slightly off there, never the focus
     // ring.
     pure function zone-el-y(zone: int) -> length {
         zone == 0 ? name-field-wrap.y :
             zone == 1 ? avatar-row.y :
             zone == 2 ? pin-pad-wrap.y :
-            zone == 3 ? rating-dd-wrap.y :
-            zone == 4 ? rating-dd-wrap.y + 80px :
+            zone == 3 ? pin-pad-wrap.y + pin-pad-wrap.height + 60px :
+            zone == 4 ? pin-pad-wrap.y + pin-pad-wrap.height + (AppState.profile-edit-zone-rating ? 140px : 20px) :
             zone == 5 ? blocked-tags-wrap.y :
             zone == 6 ? allowed-tags-wrap.y :
             zone == 7 ? lockout-dd-wrap.y :
@@ -207,7 +207,7 @@ export component ProfileEditScreen inherits Rectangle {
             // Never a direct content-y binding — that blocks native
             // mouse-wheel scroll (documented Flickable gotcha). `kb-y`'s
             // own clamp keeps it within real bounds regardless of
-            // zone-el-y's accuracy for zones 4/9.
+            // zone-el-y's accuracy for zones 3/4/9.
             property <length> kb-y: clamp(
                 -(zone-el-y(AppState.profile-edit-zone) - 80px),
                 min(0px, self.height - inner.preferred-height),
@@ -390,60 +390,49 @@ export component ProfileEditScreen inherits Rectangle {
                     }
                 }
 
-                FieldLabel {
-                    text: "Max parental rating";
-                }
-                // Edit mode starts at "Unknown" (profile_edit.rs's UNKNOWN_RATING): Bonfire never reports
-                // the current rating. "Any" only after the user picks it.
-                Text {
-                    text: "Bonfire doesn't report a profile's current rating — this starts unset until you pick one.";
-                    color: Theme.text-subtle;
-                    font-size: Theme.fs-xs * AppState.text-scale;
-                    wrap: word-wrap;
-                }
-                // A focus ring around the dropdown while D-pad navigation passes it (SettingsDropdown has
-                // no kbd-focused of its own; Settings relies on SettingsRow's ring), like
-                // name-field-wrap/lan-bypass-row. zone-el-y reads this wrapper's y — rating-dd's own y is
-                // relative to it.
-                rating-dd-wrap := Rectangle {
-                    width: rating-dd.width + 4px;
-                    height: rating-dd.height + 4px;
-                    border-radius: Theme.radius;
-                    border-width: AppState.ring-width(AppState.profile-edit-zone == 3, false);
-                    border-color: AppState.focus-color;
-                    animate border-width {
-                        duration: 90ms * AppState.settings-animation-speed;
-                        easing: ease-out-expo;
-                    }
-                    FocusHalo {
-                        glowing: AppState.profile-edit-zone == 3;
-                        radius: Theme.radius;
+                if AppState.profile-edit-zone-rating: VerticalLayout {
+                    spacing: Theme.sp;
+                    FieldLabel {
+                        text: "Max parental rating";
                     }
 
-                    rating-dd := SettingsDropdown {
-                        x: 2px;
-                        y: 2px;
-                        model: [
-                            "Any",
-                            "G",
-                            "PG",
-                            "PG-13",
-                            "R",
-                            "NC-17",
-                            "TV-Y",
-                            "TV-Y7",
-                            "TV-G",
-                            "TV-PG",
-                            "TV-14",
-                            "TV-MA",
-                            "Not Rated"
-                        ];
-                        current-value: AppState.profile-edit-parental-rating == "" ? "Any"
-                            : AppState.profile-edit-parental-rating == "__unknown__" ? "Unknown"
-                            : AppState.profile-edit-parental-rating;
-                        selected(v) => {
-                            AppState.profile-edit-zone = 3;
-                            AppState.profile-edit-parental-rating = v == "Any" ? "" : v;
+                    if !AppState.profile-edit-is-create: Text {
+                        text: "\"Unchanged\" leaves the limit as it is now. \"Any\" removes it.";
+                        color: Theme.text-subtle;
+                        font-size: Theme.fs-xs * AppState.text-scale;
+                        wrap: word-wrap;
+                    }
+
+                    // A focus ring around the dropdown while D-pad navigation passes it (SettingsDropdown has
+                    // no kbd-focused of its own; Settings relies on SettingsRow's ring), like
+                    // name-field-wrap/lan-bypass-row.
+                    HorizontalLayout {
+                        alignment: start;
+                        Rectangle {
+                            width: rating-dd.width + 4px;
+                            height: rating-dd.height + 4px;
+                            border-radius: Theme.radius;
+                            border-width: AppState.ring-width(AppState.profile-edit-zone == 3, false);
+                            border-color: AppState.focus-color;
+                            animate border-width {
+                                duration: 90ms * AppState.settings-animation-speed;
+                                easing: ease-out-expo;
+                            }
+                            FocusHalo {
+                                glowing: AppState.profile-edit-zone == 3;
+                                radius: Theme.radius;
+                            }
+
+                            rating-dd := SettingsDropdown {
+                                x: 2px;
+                                y: 2px;
+                                model: AppState.profile-edit-rating-options;
+                                current-value: AppState.profile-edit-parental-rating;
+                                selected(v) => {
+                                    AppState.profile-edit-zone = 3;
+                                    AppState.profile-edit-parental-rating = v;
+                                }
+                            }
                         }
                     }
                 }
@@ -505,15 +494,18 @@ export component ProfileEditScreen inherits Rectangle {
                                 AppState.refocus();
                                 return accept;
                             }
-                            // Up/Down leave the field (see name-field). Up's target depends on whether zone 4
-                            // (libraries) exists (AppState.profile-edit-zone-libraries, as in profile-edit-zones).
+                            // Up/Down leave the field (see name-field). Up's target depends on whether zones 4
+                            // (libraries) and 3 (rating) exist, as in profile-edit-zones.
                             // Down (zone 6) is unconditional.
                             if event.text == "\u{F700}" {
                                 if AppState.profile-edit-zone-libraries {
                                     AppState.profile-edit-zone = 4;
                                     AppState.profile-edit-libraries-cursor = 0;
-                                } else {
+                                } else if AppState.profile-edit-zone-rating {
                                     AppState.profile-edit-zone = 3;
+                                } else {
+                                    AppState.profile-edit-zone = 2;
+                                    AppState.profile-edit-pin-cursor = 0;
                                 }
                                 AppState.profile-edit-text-editing = false;
                                 AppState.refocus();
@@ -971,6 +963,7 @@ export component ProfileEditScreen inherits Rectangle {
 
                     dd-txt := Text {
                         x: 12px;
+                        width: parent.width - 24px;
                         text: opt;
                         color: opt == AppState.profile-edit-dropdown-display ? Theme.accent : Theme.text;
                         font-size: Theme.fs-md * AppState.text-scale;

@@ -4,8 +4,9 @@
 //   CreateProfileRequest    POST /plugins/profiles/create body
 //   CreateProfileResult     POST /plugins/profiles/create response
 //   UpdateProfileRequest    POST /plugins/profiles/update body
-//   BonfireLibrary / BonfireFormOptions  GET /plugins/profiles/form-options (its libraries), before
-//                           Bonfire 2.0 the bare list from GET /plugins/profiles/libraries
+//   BonfireFormOptions / BonfireLibrary / BonfireRatings  GET /plugins/profiles/form-options: its
+//                           libraries and ratings; before Bonfire 2.0 only the libraries, a bare list
+//                           from GET /plugins/profiles/libraries
 //   BonfireDevice           GET /plugins/profiles/devices entry
 //   BonfireGroupMember      shared shape for ownedMembers (status) / members (generate)
 //   BonfireGroupStatus      GET /plugins/profiles/bonfire/status response
@@ -117,7 +118,8 @@ pub struct CreateProfileResult {
 /// `CreateProfileRequest`'s fields plus the target `profile_id` and `all_libraries`.
 ///
 /// Libraries: a list is that list (`[]` = none), `all_libraries: true` without a list is every
-/// library, both together are refused. Neither keeps what the profile has — but in Bonfire 1.x it means
+/// library, both together are refused. `max_parental_rating`: a score such as "13", or "" for no limit
+/// of its own; left out it stays (Bonfire 1.x: it's removed). Neither keeps what the profile has — but in Bonfire 1.x it means
 /// every library, so always send one for a sub-profile.
 #[derive(Serialize, Debug, Clone, Default)]
 #[serde(rename_all = "PascalCase")]
@@ -166,6 +168,26 @@ pub struct BonfireLibrary {
 #[serde(rename_all = "PascalCase")]
 pub struct BonfireFormOptions {
     pub libraries: Vec<BonfireLibrary>,
+    // None before Bonfire 2.0.
+    #[serde(default)]
+    pub ratings: Option<BonfireRatings>,
+}
+
+/// The ratings of the server's metadata country; empty when Jellyfin has no table for it.
+#[derive(Deserialize, Debug, Clone, Default)]
+#[serde(rename_all = "PascalCase")]
+pub struct BonfireRatings {
+    #[serde(default)]
+    pub ratings: Vec<BonfireRating>,
+}
+
+/// One age: `score` is what `max_parental_rating` takes, `labels` the country's names for it.
+#[derive(Deserialize, Debug, Clone)]
+#[serde(rename_all = "PascalCase")]
+pub struct BonfireRating {
+    pub score: i64,
+    #[serde(default)]
+    pub labels: Vec<String>,
 }
 
 #[derive(Deserialize, Debug, Clone)]
