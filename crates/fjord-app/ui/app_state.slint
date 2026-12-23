@@ -1035,7 +1035,8 @@ export global AppState {
     callback open-now-playing(); // Rust resets focus state then sets show-now-playing=true
     callback play-album-all();
 
-    in-out property <int> app-logo-idx:         1;    // 1-10, randomised at startup
+    // Fjord's icon: the sidebar and the pickers; the packages install the same file.
+    out property <image> app-logo: @image-url("../../../assets/fjord_02.svg");
     in-out property <bool> is-paused:            false;
     in-out property <string> playing-title:         "";
     in-out property <bool> stats-visible:         false;

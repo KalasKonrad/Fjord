@@ -35,10 +35,7 @@ package() {
     strip "target/release/fjord-app"
     install -Dm755 "target/release/fjord-app" "$pkgdir/usr/bin/fjord"
     install -Dm644 "LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
-    local icons=(01 02 04 05 09 10)
-    local n=${icons[$((RANDOM % ${#icons[@]}))]}
-    printf 'fjord: installing icon fjord_%s.svg\n' "$n"
-    install -Dm644 "assets/fjord_${n}.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/fjord.svg"
+    install -Dm644 "assets/fjord_02.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/fjord.svg"
 
     install -dm755 "$pkgdir/usr/share/applications"
     cat > "$pkgdir/usr/share/applications/fjord.desktop" << 'EOF'

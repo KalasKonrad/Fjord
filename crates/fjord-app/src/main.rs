@@ -1045,17 +1045,6 @@ fn main() -> Result<()> {
     );
     std::mem::forget(picker_server_timer);
 
-    // ── random logo index — pick from available icons at startup ─────────────
-    {
-        use std::time::{SystemTime, UNIX_EPOCH};
-        const LOGOS: [i32; 6] = [1, 2, 4, 5, 9, 10];
-        let n = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .subsec_nanos() as usize;
-        AppState::get(&window).set_app_logo_idx(LOGOS[n % LOGOS.len()]);
-    }
-
     // ── apply saved config ────────────────────────────────────────────────────
     if let Some(mut cfg) = load_config() {
         ensure_device_id(&mut cfg);

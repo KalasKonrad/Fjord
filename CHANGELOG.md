@@ -59,8 +59,10 @@ are bumped together as one step, not separately.
   panels, the sidebar, menus, card rows) are now 8 and 12 px like the rest, so
   some things sit a pixel or two further apart. The player's Sync ▾ panel now
   grows with Text size instead of cutting off its buttons from Large up.
-- **Improved: the jellyfish icon.** Its play symbol is darker and bigger, so it
-  shows at small sizes too; the letters are cleaner and the jellyfish glows.
+- **Improved: one icon.** Fjord always has the same icon now — the jellyfish on
+  a night fjord — in the app and in the app menu, instead of one of six at
+  random. Its play symbol is darker and bigger, so it shows at small sizes too;
+  the letters are cleaner and the jellyfish glows.
 - **Fixed: the selected poster was cut off in places.** Its glow and zoom now
   have room everywhere: the first and last poster of a row, the edges of the
   library, Discover, collection and artist grids, the first and last cast photo.
