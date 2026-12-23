@@ -606,7 +606,11 @@ pub(crate) fn spawn_auto_login(
         let series2 = series.clone();
         let ww2 = window_weak.clone();
         let ww3 = window_weak.clone();
+        let (state_ui, client_ui) = (Arc::clone(&state), Arc::clone(&client));
         let _ = slint::invoke_from_event_loop(move || {
+            if !session_current(&state_ui, &client_ui) {
+                return;
+            }
             if let Some(w) = ww2.upgrade() {
                 let g = AppState::get(&w);
                 g.set_server_name(ss(&srv_name));
@@ -628,23 +632,23 @@ pub(crate) fn spawn_auto_login(
         let client4 = Arc::clone(&client);
         let client5 = Arc::clone(&client);
         let state3 = Arc::clone(&state);
-        let state4 = Arc::clone(&state);
         let state5 = Arc::clone(&state);
         let state6 = Arc::clone(&state);
         let state7 = Arc::clone(&state);
         let state8 = Arc::clone(&state);
-        let ws_abort = ws::start_websocket(
+        ws::start_websocket(
             client4,
-            Arc::clone(&state4),
+            Arc::clone(&state),
             window_weak.clone(),
             rt_handle2.clone(),
         );
-        state4.lock().unwrap().ws_abort = Some(ws_abort);
         spawn_poster_loading(client, sections, window_weak, rt_handle2.clone(), state7);
         spawn_series_poster_loading(client2, series, ww3, rt_handle2.clone(), state8);
         rt_handle2.spawn(async move {
             let map = fetch_movie_collections(&client3).await;
-            state3.lock().unwrap().movie_collections = map;
+            if session_current(&state3, &client3) {
+                state3.lock().unwrap().movie_collections = map;
+            }
         });
         rt_handle2.spawn(async move {
             let (

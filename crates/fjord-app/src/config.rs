@@ -50,7 +50,7 @@
 //                   series/episode caches + series_season_generation, keybindings,
 //                   audio_devices / system_fonts (startup fetches), movie_collections,
 //                   remembered_tracks, ws_abort, ws_connected / ws_last_keepalive_at (stall-recovery
-//                   budget), PIN buffers, live_requires_pin, picker_server_status, available_plugins, the screen-open
+//                   budget), PIN buffers, live_requires_pin, picker_server_status, sign_in, available_plugins, the screen-open
 //                   BoundedCaches (persisted together) + person caches, hero_discover_cache, Seerr state
 //                   (client, regions, languages, permissions, watchlist/calendar/known requests,
 //                   jellyfin_watchlist_ids + its resync generation), screen_revalidate_last_run,
@@ -2159,6 +2159,9 @@ pub(crate) struct FjordState {
     // that didn't answer stays on the account picker; one not checked yet is checked first.
     // Cleared whenever the picker or its account changes.
     pub picker_server_status: std::collections::HashMap<String, bool>,
+    // The sign-in under way from a picker or the login screen, so Back can end it (see
+    // profile::SignIn). Never reset: a new attempt just gets the next number.
+    pub sign_in: crate::profile::SignIn,
     // Plugin names installed on the server, fetched once per login (GET /Plugins) —
     // Bonfire's quick presence check before /plugins/profiles/list. By NAME, not GUID
     // (GUIDs weren't verifiable here). Session-scoped, cleared by reset_session_state.
@@ -2444,6 +2447,7 @@ impl FjordState {
             manage_profiles_cache: vec![],
             live_requires_pin: std::collections::HashMap::new(),
             picker_server_status: std::collections::HashMap::new(),
+            sign_in: Default::default(),
             keybindings: load_keybindings(),
             all_movies: vec![],
             all_series: vec![],

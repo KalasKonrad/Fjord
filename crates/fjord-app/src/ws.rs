@@ -1,5 +1,6 @@
 // ── fjord-app · ws.rs ─────────────────────────────────────────────────────────
-//   start_websocket  spawn the reconnect loop; returns the AbortHandle for sign-out cleanup
+//   start_websocket  spawn the reconnect loop for the current session (FjordState.ws_abort ends it on
+//                    sign-out/switch); nothing when that session has ended meanwhile
 //   ws_loop          reconnect loop with exponential backoff (1 s → 60 s); owns pending_upsert_ids
 //                    (LibraryChanged added/updated ids + UserDataChanged favorite/resume
 //                    candidates); the token goes in the upgrade request's Authorization header
@@ -103,9 +104,17 @@ pub(crate) fn start_websocket(
     state: Arc<Mutex<FjordState>>,
     ww: slint::Weak<MainWindow>,
     rt: tokio::runtime::Handle,
-) -> tokio::task::AbortHandle {
-    rt.spawn(ws_loop(client, state, ww, rt.clone()))
-        .abort_handle()
+) {
+    // Under one lock with the check: reset_session_state takes `ws_abort` and `client` under the
+    // same one, so a session that has just ended can't leave its socket running, nor replace the
+    // next session's handle.
+    let mut s = state.lock().unwrap();
+    if !s.client.as_ref().is_some_and(|c| Arc::ptr_eq(c, &client)) {
+        debug!("websocket: the session ended before it started");
+        return;
+    }
+    let task = rt.spawn(ws_loop(client, Arc::clone(&state), ww, rt.clone()));
+    s.ws_abort = Some(task.abort_handle());
 }
 
 // ── reconnect loop ────────────────────────────────────────────────────────────

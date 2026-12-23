@@ -257,6 +257,8 @@ export global AppState {
     // same profile, exactly what "cancelable" already meant everywhere
     // else in this app before this button existed to expose it visually.
     callback profile-picker-cancel();
+    // Back while either picker says "Signing in…"/"Connecting…": that ends, the picker stays.
+    callback picker-cancel-sign-in();
     // Keyboard cursor on "← Back to Accounts": Up from the tile row (when the button
     // exists) sets it, Down returns; Enter/Escape/Backspace activate it.
     in-out property <bool> profile-picker-back-focused: false;

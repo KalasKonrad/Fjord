@@ -75,6 +75,11 @@ are bumped together as one step, not separately.
   "Up Next in 10s" with its Cancel button now shows above the page you're on.
 - **Fixed: Menu did nothing on a show's More Like This row.** It opens the
   options there too, as on a film's page.
+- **Fixed: Back while signing in to a profile.** During "Signing in…" Back
+  closed the profile picker, but the switch happened anyway a moment later. It
+  now stops the sign-in and the picker stays; the same goes for the account
+  picker and for Add Account. Picking the wrong profile and switching again
+  right away no longer shows the first one's Home rows in the second.
 - **Fixed: Back while a page loads.** Pressing Back during the loading circle
   could still open the actor, album, artist, collection, season or Discover
   title a few seconds later, and Play on the film or show you were on did

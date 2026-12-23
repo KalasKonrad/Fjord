@@ -150,6 +150,8 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
 - Async results can land after a profile switch or sign-out: guard writes with `session_current(&state, &client)`
   (`Arc::ptr_eq`) or `seerr_session_current`. Per-screen `*-open-gen` counters only guard against the same
   screen reopening for another item.
+- A sign-in (picker, Add Account) is one `profile::SignIn` attempt (`FjordState.sign_in`): `begin` before asking the
+  server, `commit` before the session changes, `cancel` on Back — an attempt that isn't current touches nothing.
 - Surface errors with `show_toast(ww, msg)` (safe from any thread): "Couldn't <do X> — {short_error(&e)}", the full
   error in the log (a toast never shows request URLs). UI text: sentence case for setting names, options and form
   labels; Title Case for buttons, dialog titles and row/section titles; American spelling (Favorite, color). Counts

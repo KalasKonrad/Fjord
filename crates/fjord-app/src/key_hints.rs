@@ -155,6 +155,12 @@ pub(crate) fn place_now(g: &AppState) -> Place {
         ctrl: false,
     };
     if let Some((tier, _, _)) = open_raw_tier(g, &any) {
+        // "Signing in…" covers the picker: OK does nothing there.
+        if (tier == &"profile picker" && g.get_profile_picker_loading())
+            || (tier == &"account picker" && g.get_account_picker_loading())
+        {
+            return Place::Nothing;
+        }
         return tier_place(tier).unwrap_or(Place::Content { options: false });
     }
     // A bottom bar (music bar, mini player) has the keys: OK presses its button.

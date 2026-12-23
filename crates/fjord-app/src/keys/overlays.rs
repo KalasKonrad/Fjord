@@ -5,7 +5,8 @@
 //   handle_login_keys          LoginScreen zones 3-7 (Remember/Connect/Back/Quit/Quick Connect); 0-2 are
 //                              LineEdits; Escape stops a Quick Connect wait first
 //   handle_profile_picker_keys 2D tile nav (section × cursor), PIN entry sub-state, Back/Quit buttons;
-//                              Escape/Backspace per profile-picker-back-mode ("accounts" / "cancel")
+//                              Escape/Backspace per profile-picker-back-mode ("accounts" / "cancel");
+//                              during "Signing in…" they only end the sign-in (both pickers)
 //   handle_account_picker_keys tile row + "+ Add Account"; Escape/Backspace close only when cancelable
 //   handle_sidebar_profile_menu_keys  the sidebar quick-menu rows
 //   handle_connect_seerr_keys  ConnectSeerrScreen zones (✕, URL, tabs, method fields/button)
@@ -160,6 +161,13 @@ pub(crate) fn handle_login_keys(g: &crate::AppState, key: &str, ctrl: bool) -> b
 pub(crate) fn handle_profile_picker_keys(g: &crate::AppState, key: &str, ctrl: bool) -> bool {
     if ctrl && (key == "q" || key == "Q") {
         g.invoke_quit();
+        return true;
+    }
+    // "Signing in…" covers the picker: Back ends it (the picker stays), nothing else does anything.
+    if g.get_profile_picker_loading() {
+        if key == key::ESCAPE || key == key::BACKSPACE {
+            g.invoke_picker_cancel_sign_in();
+        }
         return true;
     }
     if g.get_show_profile_pin_entry() {
@@ -371,6 +379,13 @@ pub(crate) fn handle_account_picker_keys(
 ) -> bool {
     if ctrl && (key == "q" || key == "Q") {
         g.invoke_quit();
+        return true;
+    }
+    // "Signing in…" / "Connecting…": as on the profile picker.
+    if g.get_account_picker_loading() {
+        if key == key::ESCAPE || key == key::BACKSPACE {
+            g.invoke_picker_cancel_sign_in();
+        }
         return true;
     }
     // 2026-08-16, same Quit-keyboard-reachability fix as the profile

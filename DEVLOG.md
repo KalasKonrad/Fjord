@@ -3647,6 +3647,21 @@ A read-through of the whole diff `v0.5.2..HEAD` before the release (the HTPC's a
 
 Tests: `an_empty_grid_shows_no_old_cards`, `tab_waits_for_the_grid` (keys/library.rs), `a_mixed_library_narrows_films_and_shows`, `the_shown_grid_keeps_its_entry` with Playlists (libraries.rs), `options_only_where_menu_opens_one` (key_hints.rs). Sidebar (4 and 14 entries, with and without the music bar, five cursor places) and season page checked in offscreen screenshots at 1280x720. The two Quick Connect fixes and the late /UserViews answer are from reading the code only.
 
+### A sign-in that Back didn't stop, and two profiles' data in one session (2026-12-23, branch `release-0.5.3`)
+
+From the same read-through as the entry below, this time profile.rs and seerr_auth.rs. Not reported by anyone; each was confirmed in the code.
+
+- **Back during "Signing in…".** Neither picker's key handler looked at its loading flag. Back closed the picker (or opened the account picker, which cleared the flag), while `switch_to_profile` went on: seconds later it tore the session down — and whatever had been started meanwhile — and switched. A second profile picked in between ran a second switch next to the first; whichever finished last won. Enter on Quit under the overlay quit.
+- **Two switches in a row.** `finish_session_setup` closes the picker as soon as it has painted the profile's cached Home, then waits for the network (home, series, system info, plugins; ~2.4 s, up to the 30 s timeout). Nothing after that wait checked that the session was still the same, so switching again meanwhile put the first profile's home rows, series list and movie collections into the second one's session, and overwrote its WebSocket handle (the next sign-out then stopped the wrong socket). `spawn_auto_login` had the check for the same wait since it was written.
+
+**`profile::SignIn`** (FjordState.sign_in) is an attempt counter plus "committed". Every sign-in begins one: the account picker's server check, `switch_to_profile`, `do_login`. Back cancels it; opening a picker does too. After the server's answer `commit` claims the change under the state lock, and only then is the old session torn down — so cancel and commit can't both win. An attempt that isn't current touches neither the session nor the screen (`clear_loading` used to end a newer attempt's overlay and show the old error). After the commit Back does nothing: there's no old session to go back to, and the picker closes by itself. While the overlay shows, every other key is swallowed; the mouse's ← Back does what the key does.
+
+`do_login` is included because Add Account had the same hole: Back while the server was asked, and the account was still added and switched to. Quick Connect got its own check earlier (627a80b).
+
+`finish_session_setup` now asks `session_current` after each wait and in both UI closures. `ws::start_websocket` stores its own handle, under one lock with the check.
+
+Tests: `back_ends_a_sign_in_until_the_session_changes`, `a_picker_that_signs_in_only_takes_back` (profile.rs). `finish_session_setup` itself has no test: it needs a server and writes the config file.
+
 ### Back while a page loads (2026-12-23, branch `release-0.5.3`)
 
 Found by a second read-through of the page code (a local model listed every closure that can land late; each finding was then checked by hand). Back during the loading overlay is the `loading` raw tier; it cleared `detail-id` and `series-id`, "so any still-running fetch sees a stale check and exits". That was right when Detail and Series were the only pages, and wrong in two ways since:

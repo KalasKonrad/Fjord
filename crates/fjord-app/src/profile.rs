@@ -26,6 +26,8 @@
 //                       (need state/rt, which keys.rs's raw-key tiers don't hold)
 //   on_account_picker_add_account / on_settings_add_account / on_cancel_add_account  Add Account
 //                       → LoginScreen in append mode; login-append-source decides where Back returns
+//   SignIn / cancel_sign_in  the one sign-in under way (FjordState.sign_in): Back during "Signing in…"
+//                       ends it and the picker stays; from commit on it can't be stopped (unit-tested)
 //   switch_to_profile    resolve a token first (Bonfire /switch with the master's stored token for a
 //                       sub-profile; the target's own token, re-validated by check_auth, for a plain
 //                       account), only then reset_session_state + finish_session_setup — a failed
@@ -81,6 +83,66 @@ use slint::Global;
 
 fn ss(s: &str) -> SharedString {
     SharedString::from(s)
+}
+
+// ── SignIn ────────────────────────────────────────────────────────────────────
+/// The one sign-in that may still happen: from a picker (its server check, then switch_to_profile)
+/// or the login screen. Back while it waits for the server ends it (`cancel`); once the server has
+/// answered, `commit` claims the change of session and it's too late to stop. An attempt that
+/// isn't the current one any more changes nothing — neither the session nor what's on the screen.
+#[derive(Debug, Default)]
+pub struct SignIn {
+    attempt: u64,
+    committed: bool,
+}
+
+impl SignIn {
+    /// A new attempt; an older one still running won't happen any more.
+    pub(crate) fn begin(&mut self) -> u64 {
+        self.attempt += 1;
+        self.committed = false;
+        self.attempt
+    }
+
+    /// Ends the attempt under way. False when it has already changed the session.
+    pub(crate) fn cancel(&mut self) -> bool {
+        if self.committed {
+            return false;
+        }
+        self.attempt += 1;
+        true
+    }
+
+    pub(crate) fn is_current(&self, attempt: u64) -> bool {
+        self.attempt == attempt
+    }
+
+    /// The server said yes: from here on the session changes. False when it was cancelled.
+    pub(crate) fn commit(&mut self, attempt: u64) -> bool {
+        if !self.is_current(attempt) {
+            return false;
+        }
+        self.committed = true;
+        true
+    }
+}
+
+/// Back during a picker's "Signing in…" / "Connecting…": the picker stays, nothing is switched.
+fn cancel_sign_in(state: &Arc<Mutex<FjordState>>, window: &MainWindow) {
+    {
+        let mut s = state.lock().unwrap();
+        if !s.sign_in.cancel() {
+            debug!("cancel_sign_in: the session has already changed — the picker closes by itself");
+            return;
+        }
+        s.profile_pin_buffer.clear();
+    }
+    debug!("cancel_sign_in: cancelled");
+    let g = AppState::get(window);
+    g.set_profile_picker_loading(false);
+    g.set_account_picker_loading(false);
+    g.set_account_picker_loading_text(ss("Signing in…"));
+    g.set_profile_pin_len(0);
 }
 
 /// Grabs keyboard focus on the event loop's next tick. The pickers can open from
@@ -699,6 +761,7 @@ pub(crate) fn open_profile_picker(
             .collect::<Vec<_>>()
             .join(", "),
     );
+    state.lock().unwrap().sign_in.cancel();
     let g = AppState::get(window);
     g.set_profile_picker_sections(ModelRc::new(VecModel::from(sections)));
     g.set_profile_picker_section(0);
@@ -1319,6 +1382,7 @@ pub(crate) fn open_account_picker(
             .collect::<Vec<_>>()
             .join(", "),
     );
+    state.lock().unwrap().sign_in.cancel();
     let g = AppState::get(window);
     g.set_account_picker_accounts(ModelRc::new(VecModel::from(accounts)));
     g.set_account_picker_cursor(0);
@@ -1390,7 +1454,10 @@ pub(crate) fn on_account_picker_select(
             g.set_account_picker_error(ss(""));
             g.set_account_picker_loading_text(ss("Connecting…"));
             g.set_account_picker_loading(true);
-            let device_id = state.lock().unwrap().config.device.device_id.clone();
+            let (device_id, attempt) = {
+                let mut s = state.lock().unwrap();
+                (s.config.device.device_id.clone(), s.sign_in.begin())
+            };
             let (state, video, ww) = (Arc::clone(state), Arc::clone(video), window.as_weak());
             let (rt2, root_id) = (rt.clone(), root_id.to_string());
             rt.spawn(async move {
@@ -1398,6 +1465,10 @@ pub(crate) fn on_account_picker_select(
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(w) = ww.upgrade() else { return };
                     let g = AppState::get(&w);
+                    if !state.lock().unwrap().sign_in.is_current(attempt) {
+                        debug!("on_account_picker_select({root_id}): cancelled while connecting");
+                        return;
+                    }
                     g.set_account_picker_loading(false);
                     g.set_account_picker_loading_text(ss("Signing in…"));
                     if !g.get_show_account_picker() {
@@ -1470,6 +1541,9 @@ pub(crate) fn on_account_picker_select(
 
 pub(crate) fn on_account_picker_add_account(window: &MainWindow) {
     let g = AppState::get(window);
+    if g.get_account_picker_loading() {
+        return;
+    }
     g.set_login_append_mode(true);
     g.set_login_append_source(ss("account_picker"));
     // Clear any RequireLogin prefill — Add Account is for a new account.
@@ -1505,6 +1579,8 @@ pub(crate) fn on_settings_add_account(window: &MainWindow) {
 }
 
 pub(crate) fn on_cancel_add_account(state: &Arc<Mutex<FjordState>>, window: &MainWindow) {
+    // A sign-in still waiting for the server ends with the screen (auth::do_login).
+    state.lock().unwrap().sign_in.cancel();
     let g = AppState::get(window);
     g.set_login_append_mode(false);
     crate::close_login_screen(&g);
@@ -1608,17 +1684,26 @@ pub(crate) fn switch_to_profile(
     pin: Option<String>,
 ) {
     let started = std::time::Instant::now();
-    debug!("switch_to_profile({target_user_id}): starting");
+    let attempt = state.lock().unwrap().sign_in.begin();
+    debug!("switch_to_profile({target_user_id}): starting (attempt {attempt})");
     let rt2 = rt.clone();
     rt.spawn(async move {
         // Every early return below must clear profile-picker-loading, or the picker stays
-        // looking busy; `clear_loading` is the one helper they all use.
-        fn clear_loading(state: &Arc<Mutex<FjordState>>, ww: &slint::Weak<MainWindow>, msg: Option<String>) {
-            // A failed switch clears the typed PIN too (profile_pin_buffer / profile-pin-len),
-            // so the next attempt starts clean instead of appending to the wrong digits.
-            state.lock().unwrap().profile_pin_buffer.clear();
-            let ww = ww.clone();
+        // looking busy; `clear_loading` is the one helper they all use. A cancelled attempt leaves
+        // the screen alone: it's cancel_sign_in's, or a newer attempt's, by now.
+        fn clear_loading(state: &Arc<Mutex<FjordState>>, ww: &slint::Weak<MainWindow>, attempt: u64, msg: Option<String>) {
+            let (state, ww) = (Arc::clone(state), ww.clone());
             let _ = slint::invoke_from_event_loop(move || {
+                {
+                    let mut s = state.lock().unwrap();
+                    if !s.sign_in.is_current(attempt) {
+                        return;
+                    }
+                    // A failed switch clears the typed PIN too (profile_pin_buffer /
+                    // profile-pin-len), so the next attempt starts clean instead of appending to
+                    // the wrong digits.
+                    s.profile_pin_buffer.clear();
+                }
                 if let Some(w) = ww.upgrade() {
                     let g = AppState::get(&w);
                     g.set_profile_picker_loading(false);
@@ -1642,7 +1727,7 @@ pub(crate) fn switch_to_profile(
              s.config.profiles.iter().find(|p| p.user_id == target_user_id).cloned())
         };
         let Some(mut target) = target else {
-            clear_loading(&state, &ww, Some("That profile is no longer available".to_string()));
+            clear_loading(&state, &ww, attempt, Some("That profile is no longer available".to_string()));
             return;
         };
 
@@ -1700,7 +1785,7 @@ pub(crate) fn switch_to_profile(
             Ok(v) => v,
             Err(e) => {
                 warn!("switch_to_profile({target_user_id}) failed after {:.2}s: {e:#}", started.elapsed().as_secs_f64());
-                clear_loading(&state, &ww, Some(switch_error_message(&e)));
+                clear_loading(&state, &ww, attempt, Some(switch_error_message(&e)));
                 return;
             }
         };
@@ -1710,7 +1795,7 @@ pub(crate) fn switch_to_profile(
             Ok(u) => u,
             Err(e) => {
                 warn!("switch_to_profile: bad server_url {server_url_str:?}: {e}");
-                clear_loading(&state, &ww, Some("Something went wrong signing in — try again".to_string()));
+                clear_loading(&state, &ww, attempt, Some("Something went wrong signing in — try again".to_string()));
                 return;
             }
         };
@@ -1720,10 +1805,16 @@ pub(crate) fn switch_to_profile(
             Ok(c) => Arc::new(c),
             Err(e) => {
                 warn!("switch_to_profile: client build failed: {e}");
-                clear_loading(&state, &ww, Some("Something went wrong signing in — try again".to_string()));
+                clear_loading(&state, &ww, attempt, Some("Something went wrong signing in — try again".to_string()));
                 return;
             }
         };
+
+        // Back was pressed (or another profile picked) while the server was asked: stay.
+        if !state.lock().unwrap().sign_in.commit(attempt) {
+            debug!("switch_to_profile({target_user_id}): cancelled after {:.2}s — the session stays", started.elapsed().as_secs_f64());
+            return;
+        }
 
         // Session is genuinely changing now that a token is confirmed valid — tear the old one down.
         // profile-picker-loading is deliberately NOT cleared here — the picker
@@ -2635,11 +2726,21 @@ pub(crate) fn wire_pickers(
         let window_weak = window.as_weak();
         AppState::get(&window).on_profile_picker_back_to_accounts(move || {
             if let Some(w) = window_weak.upgrade() {
-                profile::open_account_picker(
-                    &state,
-                    &w,
-                    AppState::get(&w).get_profile_picker_cancelable(),
-                );
+                let g = AppState::get(&w);
+                if g.get_profile_picker_loading() {
+                    cancel_sign_in(&state, &w);
+                    return;
+                }
+                profile::open_account_picker(&state, &w, g.get_profile_picker_cancelable());
+            }
+        });
+    }
+    {
+        let state = Arc::clone(&state);
+        let window_weak = window.as_weak();
+        AppState::get(&window).on_picker_cancel_sign_in(move || {
+            if let Some(w) = window_weak.upgrade() {
+                cancel_sign_in(&state, &w);
             }
         });
     }
@@ -2647,10 +2748,16 @@ pub(crate) fn wire_pickers(
     // "Switch Profile" never went through the account tier (see app_state.slint's
     // profile-picker-back-mode).
     {
+        let state = Arc::clone(&state);
         let window_weak = window.as_weak();
         AppState::get(&window).on_profile_picker_cancel(move || {
             if let Some(w) = window_weak.upgrade() {
-                AppState::get(&w).set_show_profile_picker(false);
+                let g = AppState::get(&w);
+                if g.get_profile_picker_loading() {
+                    cancel_sign_in(&state, &w);
+                    return;
+                }
+                g.set_show_profile_picker(false);
                 w.invoke_grab_keyboard_focus();
             }
         });
@@ -2804,6 +2911,89 @@ pub(crate) fn wire_bonfire_group(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Back ends a sign-in that's still asking the server; a newer attempt replaces it; once the
+    /// session has changed it can't be stopped, and a late answer of an old one changes nothing.
+    #[test]
+    fn back_ends_a_sign_in_until_the_session_changes() {
+        let mut s = SignIn::default();
+        let a = s.begin();
+        assert!(s.is_current(a));
+        assert!(s.cancel());
+        assert!(!s.is_current(a) && !s.commit(a), "cancelled");
+
+        let (b, c) = (s.begin(), s.begin());
+        assert!(!s.commit(b), "another profile was picked meanwhile");
+        assert!(s.commit(c));
+        assert!(!s.commit(b) && !s.cancel(), "too late to stop c");
+        assert!(s.is_current(c));
+
+        let d = s.begin();
+        assert!(
+            s.cancel() && !s.commit(d),
+            "the next one can be stopped again"
+        );
+    }
+
+    /// While a picker says "Signing in…", Back ends that and the picker stays; every other key does
+    /// nothing (Enter on what's under it signed in twice or quit).
+    #[test]
+    fn a_picker_that_signs_in_only_takes_back() {
+        use crate::keys::{RawKey, key, open_raw_tier};
+        i_slint_backend_testing::init_no_event_loop();
+        let w = MainWindow::new().unwrap();
+        let g = AppState::get(&w);
+        g.set_show_login(false);
+        g.set_settings_key_hints(true);
+        let state = Arc::new(Mutex::new(crate::config::FjordState::new()));
+        let (cancels, others) = (
+            std::rc::Rc::new(std::cell::Cell::new(0)),
+            std::rc::Rc::new(std::cell::Cell::new(0)),
+        );
+        let (c, o) = (cancels.clone(), others.clone());
+        g.on_picker_cancel_sign_in(move || c.set(c.get() + 1));
+        let o2 = o.clone();
+        g.on_quit(move || o.set(o.get() + 1));
+        g.on_profile_picker_select(move |_| o2.set(o2.get() + 1));
+
+        for (tier, account) in [("profile picker", false), ("account picker", true)] {
+            g.set_show_profile_picker(!account);
+            g.set_show_account_picker(account);
+            g.set_profile_picker_loading(!account);
+            g.set_account_picker_loading(account);
+            g.set_profile_picker_quit_focused(true);
+            g.set_account_picker_quit_focused(true);
+            let before = cancels.get();
+            for k in [key::RETURN, key::DOWN, key::UP, key::ESCAPE] {
+                let raw = RawKey {
+                    key: k,
+                    shift: false,
+                    ctrl: false,
+                };
+                let t = open_raw_tier(&g, &raw).unwrap();
+                assert_eq!(t.0, tier);
+                assert!((t.2)(&g, &raw, &w, &state));
+            }
+            assert_eq!(cancels.get(), before + 1, "{tier}");
+            assert!(
+                g.get_show_profile_picker() != account && g.get_show_account_picker() == account
+            );
+            assert!(crate::key_hints::place_now(&g) == crate::key_hints::Place::Nothing);
+        }
+        assert_eq!(others.get(), 0);
+
+        // What the key does: the attempt is over, the picker is usable again.
+        let attempt = state.lock().unwrap().sign_in.begin();
+        cancel_sign_in(&state, &w);
+        assert!(!state.lock().unwrap().sign_in.is_current(attempt));
+        assert!(!g.get_account_picker_loading() && g.get_show_account_picker());
+        // Too late: nothing changes on the screen.
+        let attempt = state.lock().unwrap().sign_in.begin();
+        assert!(state.lock().unwrap().sign_in.commit(attempt));
+        g.set_account_picker_loading(true);
+        cancel_sign_in(&state, &w);
+        assert!(g.get_account_picker_loading());
+    }
 
     /// The pickers' server check: each server on its own — one that refuses the connection doesn't
     /// answer, one that serves /System/Info/Public does.

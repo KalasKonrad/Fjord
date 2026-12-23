@@ -5,7 +5,8 @@
 //   fell_back_to_http / note_if_http_fallback  a schemeless address that only answered over http →
 //             one log line + toast (Jellyfin login, Seerr connects; unit-tested)
 //   LoginOptions  { append, remember }
-//   do_login  authenticate (30 s timeout), then complete_login
+//   do_login  authenticate (30 s timeout), then complete_login; Back out of Add Account meanwhile ends
+//             it (profile::SignIn)
 //   complete_login  shared by password and Quick Connect sign-ins: update or add the profile
 //             (append = Add Account; a direct login resets Bonfire-discovery fields; display_name
 //             backfilled), persist, then finish_session_setup
@@ -13,7 +14,8 @@
 //             the new profile, sidebar tile + Library entries (libraries.rs), warm start from this
 //             user's cached home/series/screen caches, then home data/series/system info/plugins
 //             in parallel; persists caches, starts the WebSocket, posters, movie collections,
-//             Bonfire sync; closes the pickers
+//             Bonfire sync; closes the pickers. Every result is dropped when another session has
+//             started meanwhile (session_current)
 //   spawn_not_watched_rows / push_not_watched_row  the "Not watched" rows off the login path: TV
 //             at once (home::not_watched_tv), Movies after its server query; each row then its
 //             posters (session-guarded)
@@ -176,11 +178,13 @@ pub(crate) fn do_login(
     rt_handle: tokio::runtime::Handle,
 ) {
     let LoginOptions { append, remember } = opts;
+    let attempt = state.lock().unwrap().sign_in.begin();
     if let Some(w) = window_weak.upgrade() {
         AppState::get(&w).set_status(ss("Connecting…"));
     }
 
     let rt_handle_sp = rt_handle.clone();
+    let state_err = Arc::clone(&state);
     rt_handle.spawn(async move {
         let rt_handle = rt_handle_sp;
         let result: Result<()> = async {
@@ -203,6 +207,11 @@ pub(crate) fn do_login(
                 &cfg.device.device_id,
             )
             .await?;
+            // Add Account was left with Back while the server was asked: nothing is added.
+            if !state.lock().unwrap().sign_in.commit(attempt) {
+                debug!("do_login: cancelled — the answer is dropped");
+                return Ok(());
+            }
             info!("authenticated as {}", auth.user.name);
             note_if_http_fallback(&window_weak, "Jellyfin", &server, &server_url);
             complete_login(
@@ -222,6 +231,9 @@ pub(crate) fn do_login(
             error!("login failed: {:#}", e);
             let msg = format!("{:#}", e);
             let _ = slint::invoke_from_event_loop(move || {
+                if !state_err.lock().unwrap().sign_in.is_current(attempt) {
+                    return; // cancelled, or a newer attempt's screen by now
+                }
                 if let Some(w) = window_weak.upgrade() {
                     AppState::get(&w).set_status(ss(&msg));
                 }
@@ -410,6 +422,7 @@ pub(crate) async fn finish_session_setup(
         .await
         .ok()
         .flatten()
+        && crate::session_current(&state, &client)
     {
         let mut s = state.lock().unwrap();
         s.item_detail_cache = file.item_detail;
@@ -444,7 +457,9 @@ pub(crate) async fn finish_session_setup(
                 rt_handle.clone(),
                 Arc::clone(&state),
             );
-            state.lock().unwrap().all_series = series.clone();
+            if crate::session_current(&state, &client) {
+                state.lock().unwrap().all_series = series.clone();
+            }
         }
         // HomeData has no Clone derive — move the originals into the closure
         // directly instead (warm_started, captured above, is all the outer
@@ -452,8 +467,12 @@ pub(crate) async fn finish_session_setup(
         let server_str_warm = server_url.to_string();
         let ww_warm = window_weak.clone();
         let state_warm = Arc::clone(&state);
+        let client_warm = Arc::clone(&client);
         let _ = slint::invoke_from_event_loop(move || {
             let Some(w) = ww_warm.upgrade() else { return };
+            if !crate::session_current(&state_warm, &client_warm) {
+                return;
+            }
             let g = AppState::get(&w);
             crate::set_server_url_ui(&g, &server_str_warm);
             if let Some(hd) = &cached_home {
@@ -482,6 +501,14 @@ pub(crate) async fn finish_session_setup(
         crate::timed("get_system_info", client.get_system_info()),
         crate::timed("get_plugins", client.get_plugins()),
     );
+
+    // The warm start already closed the picker, so the next switch (or a sign-out) can be done
+    // before this session's data is here. Then none of what follows may land: these home rows,
+    // the series list and the WebSocket belong to the profile that was left.
+    if !crate::session_current(&state, &client) {
+        debug!("finish_session_setup({user_id}): another session started meanwhile — dropped");
+        return;
+    }
 
     let series = series_res.unwrap_or_else(|e| {
         warn!("get_all_series: {:#}", e);
@@ -539,7 +566,11 @@ pub(crate) async fn finish_session_setup(
         (s.jellyfin_watchlist_ids.clone(), s.config.clone())
     };
     let state_late = Arc::clone(&state);
+    let client_late = Arc::clone(&client);
     let _ = slint::invoke_from_event_loop(move || {
+        if !crate::session_current(&state_late, &client_late) {
+            return;
+        }
         if let Some(w) = ww.upgrade() {
             let g = AppState::get(&w);
             crate::set_server_url_ui(&g, &server_str);
@@ -582,14 +613,12 @@ pub(crate) async fn finish_session_setup(
     let client4 = Arc::clone(&client);
     let client5 = Arc::clone(&client);
     let state_coll = state.clone();
-    let state_ws = state.clone();
-    let ws_abort = ws::start_websocket(
+    ws::start_websocket(
         client4,
-        Arc::clone(&state_ws),
+        Arc::clone(&state),
         window_weak.clone(),
         rt_handle_inner.clone(),
     );
-    state_ws.lock().unwrap().ws_abort = Some(ws_abort);
     spawn_poster_loading(
         client,
         sections,
@@ -606,7 +635,9 @@ pub(crate) async fn finish_session_setup(
     );
     rt_handle_inner.spawn(async move {
         let map = fetch_movie_collections(&client3).await;
-        state_coll.lock().unwrap().movie_collections = map;
+        if crate::session_current(&state_coll, &client3) {
+            state_coll.lock().unwrap().movie_collections = map;
+        }
     });
     spawn_not_watched_rows(
         client5,

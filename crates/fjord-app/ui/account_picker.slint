@@ -278,6 +278,10 @@ export component AccountPickerScreen inherits Rectangle {
         y: 16px;
         kbd-focused: AppState.account-picker-back-focused;
         clicked => {
+            if AppState.account-picker-loading {
+                AppState.picker-cancel-sign-in();
+                return;
+            }
             AppState.account-picker-back-focused = false;
             AppState.show-account-picker = false;
             AppState.refocus();
