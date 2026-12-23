@@ -94,6 +94,10 @@ are bumped together as one step, not separately.
   bring the hidden titles back. With a narrow filter Fjord looks through up to
   ten more pages of results by itself. Clearing the search with filters on
   shows the filtered titles again instead of an empty page.
+- **Fixed: Not Watched from the previous profile.** Switching profile while the
+  Movies or TV Shows dashboard was refreshing its Not Watched row could put the
+  old profile's row in the new one, or bring up the login screen with "Session
+  expired".
 - **Fixed: missing marks in Discover with a filter on.** Titles you've already
   requested now offer Edit and Cancel instead of Request there too, and titles
   on your watchlist have their star.

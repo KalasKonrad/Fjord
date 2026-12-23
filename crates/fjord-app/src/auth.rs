@@ -695,8 +695,9 @@ fn spawn_not_watched_rows(
     });
 }
 
-/// One "Not watched" row from spawn_not_watched_rows: the cards now, posters after.
-fn push_not_watched_row(
+/// One "Not watched" row (spawn_not_watched_rows, home.rs's 10-minute refresh): the cards now,
+/// posters after. Nothing for a session that isn't the current one any more.
+pub(crate) fn push_not_watched_row(
     sec: crate::home::HomeSection,
     items: Vec<fjord_api::models::MediaItem>,
     client: &Arc<JellyfinClient>,
@@ -710,8 +711,11 @@ fn push_not_watched_row(
     let watchlist = state.lock().unwrap().jellyfin_watchlist_ids.clone();
     let model_items = items.clone();
     let ww = window_weak.clone();
+    let (state2, client2) = (Arc::clone(state), Arc::clone(client));
     let _ = slint::invoke_from_event_loop(move || {
-        if let Some(w) = ww.upgrade() {
+        if crate::session_current(&state2, &client2)
+            && let Some(w) = ww.upgrade()
+        {
             crate::push_section_model(&w, sec, items_to_model(&model_items, &watchlist));
         }
     });

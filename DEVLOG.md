@@ -3726,6 +3726,14 @@ Adding the two calls would have been right most of the time only: with filters s
 
 Test: `filtered_titles_show_requests_and_the_watchlist` (search.rs).
 
+### The 10-minute Not Watched refresh had no session check (2026-12-23, branch `release-0.5.3`)
+
+Found by the local model's second list of late closures. `wire_nw_timer` fetches the Not Watched row of the dashboard on the screen and wrote the row, its posters and the cooldown stamp without asking whether the session was still the same. After a profile switch in between, the next profile got the old one's row, and, with the fresh stamp, kept it for ten minutes or until its own login fetch replaced it. Its 401 branch was worse: an expired sign-in of the *old* profile opened the login screen over the new one.
+
+`auth::push_not_watched_row` does the same job for the login path and had the check, so the timer uses it now (it also asks again on the UI thread, right before the row is set). The two copies of the code, one per row, are one: only the dashboard on the screen can be due, never both.
+
+No test: the timer needs an event loop and a server.
+
 ### Two error texts (2026-12-23, branch `release-0.5.3`)
 
 Settings' "Remember this login" said "Incorrect password" for every failure; only a 401 means that, the rest goes through the pickers' `switch_error_message`. The Bonfire group screen showed `{e:#}`, i.e. the request URL for a request that got no answer; it uses `short_error` like the toasts.

@@ -26,8 +26,9 @@
 //                   refresh and spawn_library_fetch
 //   home_data_sections  HomeData → [(HomeSection, Vec<MediaItem>); 17]
 //   refresh_favorites   re-fetch the favorites rows after a toggle (posters preserved)
-//   wire_nw_timer   30 s timer: refresh the Not Watched rows when idle + tab visible (TV via
-//                   not_watched_tv); failures are logged, and a movies failure doesn't skip TV
+//   wire_nw_timer   30 s timer: refresh the Not Watched row of the dashboard on the screen when idle
+//                   (every 10 min; TV via not_watched_tv, committed by auth::push_not_watched_row);
+//                   an answer for an earlier session is dropped, its 401 too
 //   fetch_movie_collections  background: movie_id → (boxset_id, boxset_name) map
 //   run_poster_cache_cleanup  delete orphaned posters/ + backdrops/ files (24 h guard; known ids =
 //                   the six library lists + detail cache keys + credited person ids)
@@ -53,7 +54,7 @@ use slint::{Global, Model, ModelRc};
 // Named enum for the 17 dashboard poster-loading sections.
 // The discriminant equals the array index used in spawn_poster_loading.
 #[repr(usize)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub(crate) enum HomeSection {
     ContinueWatching = 0,
     NextUp = 1,
@@ -761,84 +762,44 @@ pub(crate) fn wire_nw_timer(
             let rt2 = rt_handle.clone();
             let state2 = Arc::clone(&state);
             rt_handle.spawn(async move {
-                // Stamp the cooldown only after a successful fetch (CR-9):
-                // stamping before means a network error silently resets the 10-min cooldown.
-                if due_movies {
-                    match client.get_unwatched(Some("Movie")).await {
-                        Err(e) if crate::is_unauthorized(&e) => {
-                            warn!("get_unwatched (movies) 401 — session expired");
-                            let ww2 = ww.clone();
-                            let _ = slint::invoke_from_event_loop(move || {
-                                if let Some(w) = ww2.upgrade() {
-                                    AppState::get(&w).set_show_login(true);
-                                    AppState::get(&w)
-                                        .set_status("Session expired — please log in again".into());
-                                }
-                            });
-                            return;
-                        }
-                        Err(e) => {
-                            // Log and fall through — no early return, which would also skip the
-                            // independent TV fetch below (this runs every 30 s).
-                            warn!("get_unwatched (movies) failed: {e:#}");
-                        }
-                        Ok(items) => {
-                            state2.lock().unwrap().last_nw_mov_refresh = Some(Instant::now());
-                            let ww2 = ww.clone();
-                            let items2 = items.clone();
-                            let watchlist = state2.lock().unwrap().jellyfin_watchlist_ids.clone();
-                            let _ = slint::invoke_from_event_loop(move || {
-                                if let Some(w) = ww2.upgrade() {
-                                    AppState::get(&w).set_not_watched_movies(
-                                        crate::items_to_model(&items2, &watchlist),
-                                    );
-                                }
-                            });
-                            let mut sections = HomeSection::empty_array();
-                            sections[HomeSection::NotWatchedMovies as usize].1 = items;
-                            crate::spawn_poster_loading(
-                                Arc::clone(&client),
-                                sections,
-                                ww.clone(),
-                                rt2.clone(),
-                                Arc::clone(&state2),
-                            );
-                        }
-                    }
+                // Only one is ever due: each needs its own dashboard on the screen.
+                let (sec, result) = if due_tv {
+                    let tv = not_watched_tv(&client, &state2, &started).await;
+                    (HomeSection::NotWatchedTv, tv)
+                } else {
+                    let movies = client.get_unwatched(Some("Movie")).await;
+                    (HomeSection::NotWatchedMovies, movies)
+                };
+                if !crate::session_current(&state2, &client) {
+                    return; // another profile by now: neither its row nor its sign-in
                 }
-                if due_tv {
-                    match not_watched_tv(&client, &state2, &started).await {
-                        Err(e) if crate::is_unauthorized(&e) => {
-                            warn!("not_watched_tv 401 — session expired");
-                            let ww2 = ww.clone();
-                            let _ = slint::invoke_from_event_loop(move || {
-                                if let Some(w) = ww2.upgrade() {
-                                    AppState::get(&w).set_show_login(true);
-                                    AppState::get(&w)
-                                        .set_status("Session expired — please log in again".into());
-                                }
-                            });
+                match result {
+                    Err(e) if crate::is_unauthorized(&e) => {
+                        warn!("not watched refresh ({sec:?}): 401 — session expired");
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if crate::session_current(&state2, &client)
+                                && let Some(w) = ww.upgrade()
+                            {
+                                let g = AppState::get(&w);
+                                g.set_show_login(true);
+                                g.set_status("Session expired — please log in again".into());
+                            }
+                        });
+                    }
+                    Err(e) => warn!("not watched refresh ({sec:?}) failed: {e:#}"),
+                    Ok(items) => {
+                        {
+                            // Only after a successful fetch: a network error mustn't start the 10
+                            // minutes anew (CR-9).
+                            let mut s = state2.lock().unwrap();
+                            let now = Some(Instant::now());
+                            if due_tv {
+                                s.last_nw_tv_refresh = now;
+                            } else {
+                                s.last_nw_mov_refresh = now;
+                            }
                         }
-                        Err(e) => {
-                            // See the identical fix on the movies branch above.
-                            warn!("not_watched_tv failed: {e:#}");
-                        }
-                        Ok(items) => {
-                            state2.lock().unwrap().last_nw_tv_refresh = Some(Instant::now());
-                            let ww2 = ww.clone();
-                            let items2 = items.clone();
-                            let watchlist = state2.lock().unwrap().jellyfin_watchlist_ids.clone();
-                            let _ = slint::invoke_from_event_loop(move || {
-                                if let Some(w) = ww2.upgrade() {
-                                    AppState::get(&w).set_not_watched_tv(crate::items_to_model(
-                                        &items2, &watchlist,
-                                    ));
-                                }
-                            });
-                            let mut sections = HomeSection::empty_array();
-                            sections[HomeSection::NotWatchedTv as usize].1 = items;
-                            crate::spawn_poster_loading(client, sections, ww, rt2, state2);
-                        }
+                        crate::auth::push_not_watched_row(sec, items, &client, &state2, &ww, &rt2);
                     }
                 }
             });
