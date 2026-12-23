@@ -354,8 +354,8 @@ export component DiscoverScreen inherits Rectangle {
                     text: "Provider: " + (AppState.discover-filter-provider-count == 0 ? "Any"
                         : AppState.discover-filter-provider-count == 1 ? "1 selected"
                         : "\{AppState.discover-filter-provider-count} selected");
-                    // Inert while a search query is active (see discover.rs's
-                    // search_filters_active's own doc comment) — still
+                    // Inert while a search query is active (see
+                    // discover::filtered_search_results) — still
                     // focusable/visible, just visually de-emphasized rather
                     // than removed, so its state isn't a surprise once the
                     // query is cleared again.

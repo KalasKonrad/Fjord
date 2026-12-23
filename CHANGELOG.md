@@ -88,6 +88,12 @@ are bumped together as one step, not separately.
 - **Fixed: "Incorrect password" with the server down.** Turning on "Remember
   this login" now says when the server doesn't answer. Bonfire group errors give
   a short reason instead of the whole request with the server's address.
+- **Fixed: Discover's filters and the search.** Genre, rating, year and sort now
+  apply to search results as they come in; before, they did nothing until you
+  changed one while the results were showing, and setting it back to Any didn't
+  bring the hidden titles back. With a narrow filter Fjord looks through up to
+  ten more pages of results by itself. Clearing the search with filters on
+  shows the filtered titles again instead of an empty page.
 - **Fixed: Back while a page loads.** Pressing Back during the loading circle
   could still open the actor, album, artist, collection, season or Discover
   title a few seconds later, and Play on the film or show you were on did

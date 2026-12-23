@@ -154,7 +154,7 @@ pub(crate) struct DiscoverCardMeta {
     request_id: String,
     request_pending: bool,
     request_mine: bool,
-    // Never displayed (not on CardItem): only for apply_search_filters' client-side
+    // Never displayed (not on CardItem): only for filtered_search_results' client-side
     // genre/rating filtering of fetched search results (kept in
     // FjordState.discover_search_metas). Empty/0.0 on landing-row cards.
     genre_ids: Vec<i64>,

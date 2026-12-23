@@ -49,7 +49,7 @@ fn on_discover_filter_changed(
             g.set_discover_results(ModelRc::new(VecModel::from(Vec::<CardItem>::new())));
         }
     } else {
-        apply_search_filters(state, ww);
+        apply_search_filters(state, ww, generation, rt);
     }
 }
 

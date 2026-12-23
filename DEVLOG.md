@@ -3678,6 +3678,24 @@ Same read-through. Seerr's connection is per profile, and several late answers w
 
 Tests: `a_late_401_leaves_the_next_profiles_seerr_alone`, `closing_connect_seerr_ends_its_sign_in` (seerr_auth.rs). The window part of `clear_connection` isn't covered: the test window has no event loop.
 
+### Discover's filters never reached the search (2026-12-23, branch `release-0.5.3`)
+
+`apply_search_filters` was called after every page of search results — on the Tokio worker that had fetched the posters, where `ww.upgrade()` is None. It returned on its first line, every time, without a trace. Only a filter changed while the results were showing worked, because that call comes from a callback on the UI thread. A page loaded after that came in unfiltered.
+
+Moving the call wasn't enough; what was built around it had never run and had its own holes:
+
+- **"Any" didn't widen.** With no filter left the function returned early, so the narrowed list stayed.
+- **Posters by row number.** They were fetched for "row 23" and dropped when another title was there by then. That's why the filters had to wait for the posters. They now find their card by id and type, and the filters apply before the first card shows.
+- **Autofill without an end.** The grid asks for pages until it has six rows. With "8+" on a common word that would have gone through its hundreds of pages. Ten in a row at most; Down at the last row or another filter allows ten more. While the grid is empty and a page is on its way the spinner stays ("No results" would have flashed after every page).
+- **Rebuilding lost what had changed on a card** — a request made, the watchlist star; a title just put on the blocklist came back. The filtered browse had this already at every further page. `show_in_grid` keeps the old card for the same answers and only its poster for a new answer from the server; blocklisting also removes the title from the lists behind the grid. A further page still grows the model in place.
+- **The next page of the wrong query.** The page counter was only reset when the new search's first page landed. Down at the last row while typing fetched, say, page 4 of the new word and added it to the old results.
+- **An empty page after clearing the search** with filters on ("No results match the current filters"): nothing started the filtered browse again.
+- A saved genre filter and a search typed before the genre lists had loaded: the genre had no ids yet, so nothing was narrowed. The search is filtered again when they land.
+
+The state (page, results, "loading") is now written in the same UI-thread closure that sets the grid, right after the generation check. New searches start on the UI thread, so nothing can come in between.
+
+Tests: `filters_apply_to_search_results`, `autofill_stops_with_a_narrow_filter` (search.rs), on `commit_search_page` and `refilter_search`; the requests around them aren't covered.
+
 ### Two error texts (2026-12-23, branch `release-0.5.3`)
 
 Settings' "Remember this login" said "Incorrect password" for every failure; only a 401 means that, the rest goes through the pickers' `switch_error_message`. The Bonfire group screen showed `{e:#}`, i.e. the request URL for a request that got no answer; it uses `short_error` like the toasts.

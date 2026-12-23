@@ -389,6 +389,7 @@ pub(crate) fn handle_key(action: &Action, g: &AppState) -> bool {
                 // a search grid at all). Still returns false either way —
                 // this doesn't move focus, so focus_bar_on_down should
                 // still get a chance to run for an active player bar.
+                allow_autofill();
                 g.invoke_discover_load_more();
                 false
             }

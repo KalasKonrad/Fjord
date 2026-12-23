@@ -62,6 +62,14 @@ pub(crate) fn discover_toggle_blocklist(
                 // remove_blocklist deletes the whole Media row server-side (Seerr's route source), so
                 // the item reverts to untouched: availability and both tier labels reset to empty.
                 let new_status_label: &'static str = if adding { "Blocklisted" } else { "" };
+                if adding {
+                    // The lists the grid is rebuilt from (a filter change, a further page).
+                    let id = tmdb_id.to_string();
+                    let keep = |(m, _): &FilteredRowItem| m.item_type != item_type || m.id != id;
+                    let mut s = state.lock().unwrap();
+                    s.discover_search_metas.retain(keep);
+                    s.discover_filtered_metas.retain(keep);
+                }
                 let ww2 = ww.clone();
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(w) = ww2.upgrade() {

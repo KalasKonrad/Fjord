@@ -1,7 +1,6 @@
 // ── fjord-app · discover/filters.rs ─────────────────────────────────────────
 //   SORT_KEYS / RATING_BUCKETS / YEAR_BUCKETS + discover_*_desc / _key / _value  pill values ↔ display
-//   discover_filters_active / search_filters_active  any of the 6 dimensions set (landing vs filtered
-//                              browse) / the subset that applies to search (no Type, no Provider)
+//   discover_filters_active    any of the 6 dimensions set (landing vs filtered browse)
 //   tmdb_sort_value / tmdb_date_gte_key  internal sort key → per-media-type TMDB sortBy / date field
 //   build_discover_filters     selections → fjord_seerr::DiscoverFilters for one media type (genre
 //                              names re-resolved to that type's ids)
@@ -10,8 +9,10 @@
 //                              providers dedupe by id
 //   ensure_discover_filter_options  genre + provider lists once per session; restores the persisted
 //                              pills and starts the filtered browse if filters were active
-//   apply_search_filters       client-side genre/rating/year/sort over all fetched search results
-//                              (/search takes no filters); posters kept by id; runs after the poster fetch
+//   apply_search_filters       a changed filter while a search shows (UI thread): search.rs's
+//                              refilter_search + the posters it asks for
+//   filtered_search_results    client-side genre/rating/year/sort over all fetched search results
+//                              (/search takes no filters); request + watchlist state from the caches
 //   build_filtered_metas / merge_filtered_metas / sort_filtered_metas  SearchResult → (meta, poster)
 //                              pairs (also used by Detail/Series Recommended, Collection Missing Items);
 //                              Type=All interleaves movie + TV by the active sort key's value
@@ -124,20 +125,6 @@ pub(crate) fn discover_filters_active(cfg: &ProfileSettings) -> bool {
         || cfg.discover_filter_min_rating > 0.0
         || cfg.discover_filter_min_year > 0
         || !cfg.discover_filter_provider_ids.is_empty()
-}
-
-/// Narrower check for `apply_search_filters` below — Type and Provider
-/// deliberately don't apply to search results (Type: `/search` always
-/// returns both movies and TV mixed, matching the approved plan's own
-/// scope, which lists genre/sort/rating/year for search but not Type;
-/// Provider: TMDB's multi-search response carries no per-item provider
-/// data at all, so there's nothing to filter by — the Provider pill is
-/// shown disabled while a query is active).
-fn search_filters_active(cfg: &ProfileSettings) -> bool {
-    !cfg.discover_filter_genre_names.is_empty()
-        || !cfg.discover_filter_sort.is_empty()
-        || cfg.discover_filter_min_rating > 0.0
-        || cfg.discover_filter_min_year > 0
 }
 
 /// The TMDB sortBy VALUE for an internal sort key, resolved per media type
@@ -421,122 +408,87 @@ pub(crate) fn ensure_discover_filter_options(
             // user touches a pill. query must still be empty (a saved
             // in-progress search query isn't persisted, but this fires
             // before the user could have typed anything new yet either way).
-            if active && g.get_discover_query().as_str().is_empty() {
+            if !active {
+                return;
+            }
+            if g.get_discover_query().as_str().is_empty() {
                 spawn_discover_filtered_browse(
                     ww.clone(),
                     Arc::clone(&state),
                     Arc::clone(&generation),
                     &rt2,
                 );
+            } else {
+                // A search typed before the genre lists were here: only now a saved genre has ids.
+                apply_search_filters(&state, &ww, &generation, &rt2);
             }
         });
     });
 }
 
-/// Client-side genre/rating/year/sort pass over the full raw fetch history
-/// for the CURRENT search (`FjordState.discover_search_metas`, accumulated
-/// across every page `spawn_discover_search`/`_more` have committed) —
-/// rebuilds `discover-results` from it. `/search` accepts no filter params
-/// at all (see `DiscoverFilters`' own doc comment in fjord-seerr), so this
-/// is the only way genre/rating/year/sort can apply to search results at
-/// all; `search_filters_active` deliberately excludes Type and Provider —
-/// see that function's own doc comment. No-op (leaves `discover-results`
-/// alone) when no relevant filter is set, so callers can call this
-/// unconditionally after every search commit without a wasted rebuild.
-///
-/// Preserves already-decoded poster Images for kept rows by looking them
-/// up BY ID from the model's CURRENT content, not by index — filtering can
-/// reorder/remove rows, so an index-based carry-forward would silently
-/// mismatch. This is why this is only ever called strictly AFTER
-/// `fetch_and_patch_posters` has finished patching the full unfiltered
-/// list (posters are correctly placed by then); calling it any earlier
-/// would race that patch's own index-based lookups.
-pub(crate) fn apply_search_filters(state: &Arc<Mutex<FjordState>>, ww: &Weak<MainWindow>) {
+/// A filter pill changed while a search shows: narrows, widens or re-sorts what's in the grid. UI
+/// thread only (`Weak::upgrade()` is None elsewhere); the results of a search go through the same
+/// filters as each page lands (`commit_search_page`).
+pub(crate) fn apply_search_filters(
+    state: &Arc<Mutex<FjordState>>,
+    ww: &Weak<MainWindow>,
+    generation: &Arc<AtomicU64>,
+    rt: &tokio::runtime::Handle,
+) {
     let Some(w) = ww.upgrade() else { return };
-    let g = AppState::get(&w);
-    let s = state.lock().unwrap();
-    if !search_filters_active(s.config.active()) {
-        return;
-    }
+    let jobs = refilter_search(state, &AppState::get(&w));
+    let my_gen = generation.load(Ordering::SeqCst);
+    rt.spawn(fetch_and_patch_posters(
+        ww.clone(),
+        Arc::clone(generation),
+        my_gen,
+        jobs,
+    ));
+}
+
+/// The current search's results so far (`FjordState.discover_search_metas`, every page) that fit
+/// the filters, in the chosen order, with their request and watchlist state of now. `/search`
+/// takes no filter params (see `DiscoverFilters` in fjord-seerr), so this is the only way they can
+/// apply. Type and Provider don't: a search always shows films and shows together, and its answer
+/// has no provider data (that pill is greyed while there's a query).
+pub(crate) fn filtered_search_results(s: &FjordState) -> Vec<FilteredRowItem> {
     let cfg = s.config.active();
-    let genre_names: std::collections::HashSet<&str> = cfg
-        .discover_filter_genre_names
+    // A result's genre_ids are its own media type's — a selected NAME stands for every id it has
+    // on the movie or the TV side. (Empty while the genre lists aren't loaded: no narrowing yet.)
+    let genre_ids: std::collections::HashSet<i64> = s
+        .seerr_genres_movie
         .iter()
-        .map(String::as_str)
+        .chain(&s.seerr_genres_tv)
+        .filter(|g| cfg.discover_filter_genre_names.contains(&g.name))
+        .map(|g| g.id)
         .collect();
-    // A search result's genre_ids come back in whichever id-space matches
-    // its OWN media_type — resolve every selected NAME to every id it
-    // could appear as (movie side or TV side) so matching works regardless
-    // of which type the name was originally selected under.
-    let genre_ids: std::collections::HashSet<i64> = if genre_names.is_empty() {
-        std::collections::HashSet::new()
-    } else {
-        s.seerr_genres_movie
-            .iter()
-            .chain(s.seerr_genres_tv.iter())
-            .filter(|g| genre_names.contains(g.name.as_str()))
-            .map(|g| g.id)
-            .collect()
-    };
     let min_rating = cfg.discover_filter_min_rating;
     let min_year = cfg.discover_filter_min_year;
-    let sort_key = cfg.discover_filter_sort.clone();
-
-    let mut kept: Vec<DiscoverCardMeta> = s
+    let mut kept: Vec<FilteredRowItem> = s
         .discover_search_metas
         .iter()
-        .filter(|m| genre_ids.is_empty() || m.genre_ids.iter().any(|id| genre_ids.contains(id)))
-        .filter(|m| min_rating <= 0.0 || m.vote_average >= min_rating as f64)
-        .filter(|m| min_year == 0 || m.year >= min_year as i32)
+        .filter(|(m, _)| {
+            genre_ids.is_empty() || m.genre_ids.iter().any(|id| genre_ids.contains(id))
+        })
+        .filter(|(m, _)| min_rating <= 0.0 || m.vote_average >= min_rating as f64)
+        .filter(|(m, _)| min_year == 0 || m.year >= min_year as i32)
         .cloned()
         .collect();
-    match sort_key.as_str() {
-        "rating" => kept.sort_by(|a, b| {
-            b.vote_average
-                .partial_cmp(&a.vote_average)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        }),
-        "newest" => kept.sort_by_key(|m| std::cmp::Reverse(m.year)),
-        "oldest" => kept.sort_by_key(|m| m.year),
-        _ => {} // Popularity — keep TMDB's own original relevance order
+    // Popularity (no key): TMDB's own order, by how well a title fits the query.
+    if !cfg.discover_filter_sort.is_empty() {
+        sort_filtered_metas(&mut kept, &cfg.discover_filter_sort);
     }
-    drop(s);
-
-    let old = g.get_discover_results();
-    let old_posters: std::collections::HashMap<(String, String), (slint::Image, bool)> = (0..old
-        .row_count())
-        .filter_map(|i| old.row_data(i))
-        .map(|c| {
-            (
-                (c.id.to_string(), c.item_type.to_string()),
-                (c.poster.clone(), c.has_poster),
-            )
-        })
-        .collect();
-    let cards: Vec<CardItem> = kept
-        .into_iter()
-        .map(|m| {
-            let key = (m.id.clone(), m.item_type.to_string());
-            let mut card = m.into_card_item();
-            if let Some((poster, has_poster)) = old_posters.get(&key) {
-                card.poster = poster.clone();
-                card.has_poster = *has_poster;
-            }
-            card
-        })
-        .collect();
-    let len = cards.len() as i32;
-    g.set_discover_results(ModelRc::new(VecModel::from(cards)));
-    g.set_discover_focused(g.get_discover_focused().clamp(0, (len - 1).max(0)));
-    maybe_autofill_grid(&g);
+    for (m, _) in &mut kept {
+        patch_known_request_state(m, &s.discover_known_requests);
+        patch_watchlist_state(m, &s.discover_watchlist_ids);
+    }
+    kept
 }
 
 /// One filtered-browse page's raw results, tagged with poster path — mirrors
 /// `RequestedRowItem`'s own (meta, poster_path) shape for the identical
-/// reason: the poster path has to travel alongside its meta through
-/// `merge_filtered_metas`' re-sort, since an index-based zip (the pattern
-/// `spawn_discover_search` itself uses) would break the moment merging
-/// reorders rows.
+/// reason: the poster path has to travel alongside its meta through every
+/// filter and re-sort.
 pub(crate) type FilteredRowItem = (DiscoverCardMeta, Option<String>);
 
 pub(crate) fn build_filtered_metas(results: &[SearchResult]) -> Vec<FilteredRowItem> {
@@ -694,45 +646,30 @@ pub(crate) fn spawn_discover_filtered_browse(
         );
         state.lock().unwrap().discover_filtered_metas = merged.clone();
 
-        let poster_jobs: Vec<(usize, String, String, String)> = merged
-            .iter()
-            .enumerate()
-            .filter_map(|(i, (m, p))| {
-                p.clone()
-                    .map(|p| (i, m.item_type.to_string(), m.id.clone(), p))
-            })
-            .collect();
-
-        let ww_commit = ww.clone();
+        let rt = tokio::runtime::Handle::current();
         let _ = slint::invoke_from_event_loop(move || {
-            if let Some(w) = ww_commit.upgrade() {
-                let g = AppState::get(&w);
-                let cards: Vec<CardItem> = merged
-                    .into_iter()
-                    .map(|(m, _)| m.into_card_item())
-                    .collect();
-                g.set_discover_results(ModelRc::new(VecModel::from(cards)));
-                g.set_discover_focused(0);
-                g.set_discover_focused_row(0);
-                maybe_autofill_grid(&g);
+            if generation.load(Ordering::SeqCst) != my_gen {
+                return;
             }
+            let Some(w) = ww.upgrade() else { return };
+            let g = AppState::get(&w);
+            show_in_grid(&g, &merged, Carry::Poster);
+            g.set_discover_focused(0);
+            g.set_discover_focused_row(0);
+            let jobs = poster_jobs(&g, &merged);
+            allow_autofill();
+            maybe_autofill_grid(&g);
+            rt.spawn(fetch_and_patch_posters(ww, generation, my_gen, jobs));
         });
-
-        fetch_and_patch_posters(ww, generation, my_gen, poster_jobs).await;
     });
 }
 
-/// Filtered-browse's own load-more — mirrors `spawn_discover_search_more`
-/// exactly, including the same synchronous-offset-read-before-network-call
-/// safety (see that function's own comment for why it's race-safe against
-/// a fresh fetch landing first). Both underlying TMDB pages (movie + TV)
-/// advance together in lockstep rather than tracking two independent
-/// cursors (confirmed via `AskUserQuestion` — simpler, and requesting one
-/// page past a side that's already exhausted just returns an empty result
-/// for that side, which merges in as a no-op); stops once BOTH sides are
-/// exhausted (`max` of the two `total_pages`, not `min` — so a Type=All
-/// browse doesn't stop early just because the shorter-tailed type ran out
-/// first).
+/// Filtered-browse's own load-more, like `spawn_discover_search_more`. Both underlying TMDB pages
+/// (movie + TV) advance together in lockstep rather than tracking two independent cursors
+/// (confirmed via `AskUserQuestion` — simpler, and requesting one page past a side that's already
+/// exhausted just returns an empty result for that side, which merges in as a no-op); stops once
+/// BOTH sides are exhausted (`max` of the two `total_pages`, not `min` — so a Type=All browse
+/// doesn't stop early just because the shorter-tailed type ran out first).
 pub(crate) fn spawn_discover_filtered_browse_more(
     ww: Weak<MainWindow>,
     state: Arc<Mutex<FjordState>>,
@@ -762,24 +699,6 @@ pub(crate) fn spawn_discover_filtered_browse_more(
             s.config.active().discover_filter_sort.clone(),
         )
     };
-    // Ids that already have a decoded poster in the live model — used below
-    // to skip a redundant re-fetch/re-decode for them once the accumulated
-    // set is re-sorted (their position in the list can change across a page
-    // boundary, but their poster data doesn't need to). Snapshotting a plain
-    // HashSet<String> here (not the Image itself, which is !Send) is safe to
-    // read from inside the async block below; the model can't be mutated
-    // from off the UI thread regardless.
-    let known_poster_ids: std::collections::HashSet<String> = ww
-        .upgrade()
-        .map(|w| {
-            let results = AppState::get(&w).get_discover_results();
-            (0..results.row_count())
-                .filter_map(|i| results.row_data(i))
-                .filter(|c| c.has_poster)
-                .map(|c| c.id.to_string())
-                .collect()
-        })
-        .unwrap_or_default();
 
     let state2 = Arc::clone(&state);
     rt.spawn(async move {
@@ -826,7 +745,7 @@ pub(crate) fn spawn_discover_filtered_browse_more(
         }
         let movie_metas = movie_resp.as_ref().map(|r| build_filtered_metas(&r.results)).unwrap_or_default();
         let tv_metas = tv_resp.as_ref().map(|r| build_filtered_metas(&r.results)).unwrap_or_default();
-        let new_page_count = movie_metas.len() + tv_metas.len();
+        let new_page: Vec<FilteredRowItem> = movie_metas.into_iter().chain(tv_metas).collect();
         // Accumulate this page onto the whole fetch history and re-sort ALL of it — sorting
         // only each page left the list out of order across page boundaries.
         let all_metas = {
@@ -839,46 +758,25 @@ pub(crate) fn spawn_discover_filtered_browse_more(
                 s.discover_filtered_total_pages_tv = r.total_pages;
             }
             s.discover_filtered_loading_more = false;
-            s.discover_filtered_metas.extend(movie_metas);
-            s.discover_filtered_metas.extend(tv_metas);
+            s.discover_filtered_metas.extend(new_page.iter().cloned());
             let mut all = s.discover_filtered_metas.clone();
             sort_filtered_metas(&mut all, &sort_key);
             all
         };
-        debug!("seerr: filtered-browse page {next_page} (type={type_key:?}) -> {new_page_count} more card(s), {} total", all_metas.len());
+        debug!("seerr: filtered-browse page {next_page} (type={type_key:?}) -> {} more card(s), {} total", new_page.len(), all_metas.len());
 
-        // Only fetch/decode posters for ids that didn't already have one
-        // before this page landed — re-sorting can move a known-poster item
-        // to a new index, but its poster data doesn't need refetching.
-        let poster_jobs: Vec<(usize, String, String, String)> = all_metas
-            .iter()
-            .enumerate()
-            .filter(|(_, (m, _))| !known_poster_ids.contains(&m.id))
-            .filter_map(|(i, (m, p))| p.clone().map(|p| (i, m.item_type.to_string(), m.id.clone(), p)))
-            .collect();
-
-        let ww_commit = ww.clone();
+        let rt = tokio::runtime::Handle::current();
         let _ = slint::invoke_from_event_loop(move || {
-            if let Some(w) = ww_commit.upgrade() {
-                let g = AppState::get(&w);
-                let existing = g.get_discover_results();
-                let old_by_id: std::collections::HashMap<String, CardItem> = (0..existing.row_count())
-                    .filter_map(|i| existing.row_data(i))
-                    .map(|c| (c.id.to_string(), c))
-                    .collect();
-                let all: Vec<CardItem> = all_metas.into_iter().map(|(m, _)| {
-                    let mut card = m.into_card_item();
-                    if let Some(old) = old_by_id.get(card.id.as_str()) && old.has_poster {
-                        card.poster = old.poster.clone();
-                        card.has_poster = true;
-                    }
-                    card
-                }).collect();
-                g.set_discover_results(ModelRc::new(VecModel::from(all)));
-                maybe_autofill_grid(&g);
+            if generation.load(Ordering::SeqCst) != my_gen {
+                return;
             }
+            let Some(w) = ww.upgrade() else { return };
+            let g = AppState::get(&w);
+            show_in_grid(&g, &all_metas, Carry::Card);
+            // The pages before this one have their posters or are fetching them.
+            let jobs = poster_jobs(&g, &new_page);
+            maybe_autofill_grid(&g);
+            rt.spawn(fetch_and_patch_posters(ww, generation, my_gen, jobs));
         });
-
-        fetch_and_patch_posters(ww, generation, my_gen, poster_jobs).await;
     });
 }

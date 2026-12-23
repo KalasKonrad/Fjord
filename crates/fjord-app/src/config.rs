@@ -2280,21 +2280,17 @@ pub(crate) struct FjordState {
     // last page successfully committed to `discover-results` (0 = no search
     // yet this generation); `total_pages` is from that page's own response.
     // `loading_more` is an in-flight guard against duplicate fetches from
-    // holding Down. Reset (page/total_pages, not loading_more — an in-flight
-    // fetch is discarded via the shared discover_gen check, not raced) at the
-    // top of every fresh `spawn_discover_search` call, same as the results
-    // model itself.
+    // holding Down. All three are reset at the top of every fresh
+    // `spawn_discover_search` call; an older search's page still in flight is
+    // dropped by the shared discover_gen check and touches none of them.
     pub discover_search_page: u32,
     pub discover_search_total_pages: u32,
     pub discover_search_loading_more: bool,
-    // Full unfiltered fetch history for the CURRENT search query (page-
-    // appended, same order as discover-results before any client-side
-    // filter/sort is applied) — genre_ids/vote_average never make it onto
-    // CardItem (never displayed), so this is the only place they're kept.
-    // discover.rs::apply_search_filters reads this to rebuild
-    // discover-results whenever a filter changes; cleared/rebuilt on every
-    // NEW search alongside discover_search_page.
-    pub discover_search_metas: Vec<crate::discover::DiscoverCardMeta>,
+    // Every result of the CURRENT search query so far, in the server's order, with its poster
+    // path — before the filters (genre_ids/vote_average never make it onto CardItem).
+    // discover::filtered_search_results picks what discover-results shows from it, at every
+    // page and every filter change. Replaced when a new search's first page lands.
+    pub discover_search_metas: Vec<crate::discover::FilteredRowItem>,
     // All pages of the filtered-browse view (query empty, ≥1 filter), so a page-2+ load
     // re-sorts the FULL set by sort_key — sorting each page alone breaks the order across
     // page boundaries. Reset on every fresh page-1 fetch.
