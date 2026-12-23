@@ -10,7 +10,11 @@
 //   existing_connect_seerr_zones  ConnectSeerrScreen's D-pad zones (-1 ✕, 0 URL, 1 tabs, 2+ by
 //                        method/polling — AppState.connect-seerr-zones), dispatched inline in keys.rs's
 //                        show_connect_seerr tier
-//   clear_connection / commit_connection  connection-scoped resets (Calendar/filter caches,
+//   ConnectAttempt       one sign-in from ConnectSeerrScreen: its answer counts only while that opening of
+//                        the screen is still up, in the same session (unit-tested)
+//   is_connection        seerr_session_current for a caller that holds the lock
+//   clear_connection / commit_connection (SignedIn)  connection-scoped resets (clear: any thread; a late 401 only
+//                        clears the connection it's about — unit-tested; Calendar/filter caches,
 //                        person caches, hero_discover_cache, the 3 watchlist models); commit also starts
 //                        ensure_discover_watchlist
 //   wire_connect_seerr   ConnectSeerrScreen: the 4 auth methods (API key, Jellyfin login, Quick
@@ -20,7 +24,7 @@
 //                        stops with an error after repeated resolve failures
 //   spawn_seerr_settings_fetch  the Integrations dropdowns' options and current values (regions,
 //                        languages, discover region) + seerr user id / admin / blocklist bits,
-//                        in one round
+//                        in one round; dropped when the connection changed meanwhile
 // ─────────────────────────────────────────────────────────────────────────────
 use std::sync::{Arc, Mutex};
 
@@ -138,13 +142,75 @@ pub(crate) fn push_seerr_status(g: &AppState<'_>, c: &crate::config::ProfileSett
     );
 }
 
+/// `seerr_session_current` for a caller that already holds the lock.
+pub(crate) fn is_connection(s: &FjordState, client: &Arc<SeerrClient>) -> bool {
+    s.seerr_client
+        .as_ref()
+        .is_some_and(|c| Arc::ptr_eq(c, client))
+}
+
+// ── ConnectAttempt ────────────────────────────────────────────────────────────
+thread_local! {
+    /// Counts the openings of ConnectSeerrScreen (UI thread).
+    static CONNECT_VISIT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Which opening of ConnectSeerrScreen, in whose session, a sign-in was started from. Closing the
+/// screen (Escape, ✕, a profile switch) while the server is asked ends it: the answer connects
+/// nothing and touches nothing on a screen opened again since.
+#[derive(Clone)]
+struct ConnectAttempt {
+    visit: u32,
+    session: Option<Arc<fjord_api::JellyfinClient>>,
+}
+
+impl ConnectAttempt {
+    fn start(state: &Mutex<FjordState>) -> Self {
+        Self {
+            visit: CONNECT_VISIT.get(),
+            session: state.lock().unwrap().client.clone(),
+        }
+    }
+
+    fn same_session(&self, s: &FjordState) -> bool {
+        match (&self.session, &s.client) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        }
+    }
+
+    /// UI thread, first thing when an answer arrives.
+    fn wanted(&self, state: &Mutex<FjordState>, ww: &Weak<MainWindow>) -> bool {
+        let open = ww
+            .upgrade()
+            .is_some_and(|w| AppState::get(&w).get_show_connect_seerr());
+        let wanted =
+            open && CONNECT_VISIT.get() == self.visit && self.same_session(&state.lock().unwrap());
+        if !wanted {
+            tracing::debug!("connect seerr: closed meanwhile — the answer is dropped");
+        }
+        wanted
+    }
+}
+
 /// Clears the connection (session-auth 401, or explicit Disconnect) and
 /// persists it — does NOT touch `seerr_enabled` (see the app_state.slint doc
 /// comment: enabled and connected are independent). `pub(crate)` so
 /// discover.rs's 401 handling can reuse it rather than re-deriving the same
-/// clear-and-persist steps.
-pub(crate) fn clear_connection(state: &Arc<Mutex<FjordState>>, ww: &Weak<MainWindow>) {
+/// clear-and-persist steps. `only`: a late 401 names the connection it's about, and nothing happens
+/// (false) when that's no longer the one in use — after a profile switch it would erase the next
+/// profile's sign-in. None is the user's own Disconnect. Any thread.
+pub(crate) fn clear_connection(
+    state: &Arc<Mutex<FjordState>>,
+    ww: &Weak<MainWindow>,
+    only: Option<&Arc<SeerrClient>>,
+) -> bool {
     let mut s = state.lock().unwrap();
+    if only.is_some_and(|c| !is_connection(&s, c)) {
+        tracing::debug!("seerr: a 401 for an earlier connection — this one stays");
+        return false;
+    }
     {
         let p = s.config.active_mut();
         p.seerr_auth_method.clear();
@@ -175,12 +241,16 @@ pub(crate) fn clear_connection(state: &Arc<Mutex<FjordState>>, ww: &Weak<MainWin
     s.person_other_work_cache.clear();
     s.hero_discover_cache.clear();
     let cfg = s.config.clone();
-    let profile = cfg.active().clone();
     drop(s);
     save_config(&cfg);
-    if let Some(w) = ww.upgrade() {
+    // Off the UI thread upgrade() is None: a 401 from a fetch comes from a Tokio worker, and Settings
+    // then kept saying "Connected".
+    let (state, ww) = (Arc::clone(state), ww.clone());
+    let _ = slint::invoke_from_event_loop(move || {
+        let Some(w) = ww.upgrade() else { return };
         let g = AppState::get(&w);
-        push_seerr_status(&g, &profile);
+        // What's true by now, not what was just cleared.
+        push_seerr_status(&g, state.lock().unwrap().config.active());
         g.set_seerr_is_admin(false);
         g.set_seerr_can_manage_blocklist(false);
         // Clear the 3 Slint-side watchlist models too, or they keep the old connection's content.
@@ -210,19 +280,36 @@ pub(crate) fn clear_connection(state: &Arc<Mutex<FjordState>>, ww: &Weak<MainWin
             &[],
             &std::collections::HashSet::new(),
         ));
-    }
+    });
+    true
+}
+
+/// What a successful sign-in found out (commit_connection).
+struct SignedIn<'a> {
+    base_url: &'a Url,
+    /// ProfileSettings.seerr_auth_method.
+    method: &'static str,
+    auth: SeerrAuth,
+    version: Option<String>,
 }
 
 fn commit_connection(
     state: &Arc<Mutex<FjordState>>,
     ww: &Weak<MainWindow>,
-    base_url: &Url,
-    method: &'static str,
-    auth: SeerrAuth,
-    version: Option<String>,
+    signed_in: SignedIn,
     rt: &tokio::runtime::Handle,
+    attempt: &ConnectAttempt,
 ) {
+    let SignedIn {
+        base_url,
+        method,
+        auth,
+        version,
+    } = signed_in;
     let mut s = state.lock().unwrap();
+    if !attempt.same_session(&s) {
+        return; // a profile switch since `wanted`
+    }
     {
         let p = s.config.active_mut();
         p.seerr_url = base_url.to_string();
@@ -347,6 +434,7 @@ pub(crate) fn wire_connect_seerr(
                 g.set_show_onscreen_keyboard(false);
                 g.set_onscreen_keyboard_target(slint::SharedString::new());
                 g.set_onscreen_keyboard_cursor(0);
+                CONNECT_VISIT.set(CONNECT_VISIT.get() + 1);
                 g.set_show_connect_seerr(true);
             }
         }
@@ -357,35 +445,24 @@ pub(crate) fn wire_connect_seerr(
         let ww = window.as_weak();
         let rt = rt.clone();
         move || {
-            let state = Arc::clone(&state);
-            let ww = ww.clone();
+            // Disconnected here at once, whatever the server says: waiting for its sign-out first
+            // (up to 30 s when it's down) left "Connected" on the screen, and erased the next
+            // profile's connection when the profile was switched meanwhile.
             let client = state.lock().unwrap().seerr_client.clone();
+            clear_connection(&state, &ww, None);
+            let Some(client) = client else { return };
+            let ww = ww.clone();
             rt.spawn(async move {
-                // Local state is cleared either way — a failed server-side
-                // logout shouldn't leave the user stuck "connected" in the UI
-                // to a session they've already asked to drop.
-                let logout_err = if let Some(c) = client {
-                    c.logout().await.err().map(|e| {
-                        tracing::warn!(
-                            "seerr: server-side sign-out failed (disconnecting anyway): {e:#}"
-                        );
-                        crate::short_error(&e)
-                    })
-                } else {
-                    None
-                };
-                let ww2 = ww.clone();
-                let _ = slint::invoke_from_event_loop(move || {
-                    clear_connection(&state, &ww2);
-                    if let Some(e) = logout_err {
-                        show_toast(
-                            ww2,
-                            format!(
-                                "Disconnected — the Seerr server didn't confirm the sign-out ({e})"
-                            ),
-                        );
-                    }
-                });
+                if let Err(e) = client.logout().await {
+                    tracing::warn!("seerr: server-side sign-out failed (disconnected here): {e:#}");
+                    show_toast(
+                        ww,
+                        format!(
+                            "Disconnected — the Seerr server didn't confirm the sign-out ({})",
+                            crate::short_error(&e)
+                        ),
+                    );
+                }
             });
         }
     });
@@ -399,13 +476,16 @@ pub(crate) fn wire_connect_seerr(
             let state = Arc::clone(&state);
             let ww2 = ww.clone();
             let key = key.to_string();
+            let attempt = ConnectAttempt::start(&state);
             set_busy(&ww, true);
             rt.spawn(async move {
                 let (base_url, version) = match resolve_seerr_url(&url).await {
                     Ok((u, status)) => (u, Some(status.version)),
                     Err(e) => {
                         let _ = slint::invoke_from_event_loop(move || {
-                            set_error_from(&ww2, "Couldn't reach that server", &e);
+                            if attempt.wanted(&state, &ww2) {
+                                set_error_from(&ww2, "Couldn't reach that server", &e);
+                            }
                         });
                         return;
                     }
@@ -419,6 +499,9 @@ pub(crate) fn wire_connect_seerr(
                 };
                 let rt_inner = tokio::runtime::Handle::current();
                 let _ = slint::invoke_from_event_loop(move || {
+                    if !attempt.wanted(&state, &ww2) {
+                        return;
+                    }
                     set_busy(&ww2, false);
                     match result {
                         Ok(()) => {
@@ -426,11 +509,14 @@ pub(crate) fn wire_connect_seerr(
                             commit_connection(
                                 &state,
                                 &ww2,
-                                &base_url,
-                                "apikey",
-                                SeerrAuth::ApiKey(key),
-                                version,
+                                SignedIn {
+                                    base_url: &base_url,
+                                    method: "apikey",
+                                    auth: SeerrAuth::ApiKey(key),
+                                    version,
+                                },
                                 &rt_inner,
+                                &attempt,
                             )
                         }
                         Err(e) => set_error_from(&ww2, "Couldn't verify that key", &e),
@@ -449,13 +535,16 @@ pub(crate) fn wire_connect_seerr(
             let state = Arc::clone(&state);
             let ww2 = ww.clone();
             let (username, password) = (username.to_string(), password.to_string());
+            let attempt = ConnectAttempt::start(&state);
             set_busy(&ww, true);
             rt.spawn(async move {
                 let (base_url, version) = match resolve_seerr_url(&url).await {
                     Ok((u, status)) => (u, Some(status.version)),
                     Err(e) => {
                         let _ = slint::invoke_from_event_loop(move || {
-                            set_error_from(&ww2, "Couldn't reach that server", &e);
+                            if attempt.wanted(&state, &ww2) {
+                                set_error_from(&ww2, "Couldn't reach that server", &e);
+                            }
                         });
                         return;
                     }
@@ -463,12 +552,24 @@ pub(crate) fn wire_connect_seerr(
                 let result = SeerrClient::sign_in_jellyfin(&base_url, &username, &password).await;
                 let rt_inner = tokio::runtime::Handle::current();
                 let _ = slint::invoke_from_event_loop(move || {
+                    if !attempt.wanted(&state, &ww2) {
+                        return;
+                    }
                     set_busy(&ww2, false);
                     match result {
                         Ok((auth, _user)) => {
                             crate::auth::note_if_http_fallback(&ww2, "Seerr", &url, &base_url);
                             commit_connection(
-                                &state, &ww2, &base_url, "jellyfin", auth, version, &rt_inner,
+                                &state,
+                                &ww2,
+                                SignedIn {
+                                    base_url: &base_url,
+                                    method: "jellyfin",
+                                    auth,
+                                    version,
+                                },
+                                &rt_inner,
+                                &attempt,
                             )
                         }
                         Err(e) => set_error_from(&ww2, "Couldn't sign in", &e),
@@ -487,13 +588,16 @@ pub(crate) fn wire_connect_seerr(
             let state = Arc::clone(&state);
             let ww2 = ww.clone();
             let (email, password) = (email.to_string(), password.to_string());
+            let attempt = ConnectAttempt::start(&state);
             set_busy(&ww, true);
             rt.spawn(async move {
                 let (base_url, version) = match resolve_seerr_url(&url).await {
                     Ok((u, status)) => (u, Some(status.version)),
                     Err(e) => {
                         let _ = slint::invoke_from_event_loop(move || {
-                            set_error_from(&ww2, "Couldn't reach that server", &e);
+                            if attempt.wanted(&state, &ww2) {
+                                set_error_from(&ww2, "Couldn't reach that server", &e);
+                            }
                         });
                         return;
                     }
@@ -501,12 +605,24 @@ pub(crate) fn wire_connect_seerr(
                 let result = SeerrClient::sign_in_local(&base_url, &email, &password).await;
                 let rt_inner = tokio::runtime::Handle::current();
                 let _ = slint::invoke_from_event_loop(move || {
+                    if !attempt.wanted(&state, &ww2) {
+                        return;
+                    }
                     set_busy(&ww2, false);
                     match result {
                         Ok((auth, _user)) => {
                             crate::auth::note_if_http_fallback(&ww2, "Seerr", &url, &base_url);
                             commit_connection(
-                                &state, &ww2, &base_url, "local", auth, version, &rt_inner,
+                                &state,
+                                &ww2,
+                                SignedIn {
+                                    base_url: &base_url,
+                                    method: "local",
+                                    auth,
+                                    version,
+                                },
+                                &rt_inner,
+                                &attempt,
                             )
                         }
                         Err(e) => set_error_from(&ww2, "Couldn't sign in", &e),
@@ -518,10 +634,13 @@ pub(crate) fn wire_connect_seerr(
 
     // ── Jellyfin Quick Connect ───────────────────────────────────────────
     g.on_connect_seerr_quickconnect_start({
+        let state = Arc::clone(&state);
         let ww = window.as_weak();
         let rt = rt.clone();
         move |url| {
+            let state = Arc::clone(&state);
             let ww2 = ww.clone();
+            let attempt = ConnectAttempt::start(&state);
             set_busy(&ww, true);
             rt.spawn(async move {
                 let base_url = match resolve_seerr_url(&url).await {
@@ -531,13 +650,18 @@ pub(crate) fn wire_connect_seerr(
                     Ok((u, _status)) => u,
                     Err(e) => {
                         let _ = slint::invoke_from_event_loop(move || {
-                            set_error_from(&ww2, "Couldn't reach that server", &e);
+                            if attempt.wanted(&state, &ww2) {
+                                set_error_from(&ww2, "Couldn't reach that server", &e);
+                            }
                         });
                         return;
                     }
                 };
                 let result = SeerrClient::quick_connect_initiate(&base_url).await;
                 let _ = slint::invoke_from_event_loop(move || {
+                    if !attempt.wanted(&state, &ww2) {
+                        return;
+                    }
                     set_busy(&ww2, false);
                     if let Some(w) = ww2.upgrade() {
                         let g = AppState::get(&w);
@@ -578,6 +702,7 @@ pub(crate) fn wire_connect_seerr(
             let secret = secret.to_string();
             let poll_in_flight = Arc::clone(&poll_in_flight);
             let resolve_failures = Arc::clone(&resolve_failures);
+            let attempt = ConnectAttempt::start(&state);
             rt.spawn(async move {
                 let (base_url, version) = match resolve_seerr_url(&url).await {
                     Ok((u, status)) => {
@@ -596,6 +721,9 @@ pub(crate) fn wire_connect_seerr(
                         let failures = resolve_failures.fetch_add(1, Ordering::Relaxed) + 1;
                         if failures >= MAX_CONSECUTIVE_RESOLVE_FAILURES {
                             let _ = slint::invoke_from_event_loop(move || {
+                                if !attempt.wanted(&state, &ww2) {
+                                    return;
+                                }
                                 if let Some(w) = ww2.upgrade() {
                                     AppState::get(&w).set_connect_seerr_qc_polling(false);
                                 }
@@ -616,6 +744,9 @@ pub(crate) fn wire_connect_seerr(
                             SeerrClient::quick_connect_authenticate(&base_url, &secret).await;
                         let rt_inner = tokio::runtime::Handle::current();
                         let _ = slint::invoke_from_event_loop(move || {
+                            if !attempt.wanted(&state, &ww2) {
+                                return;
+                            }
                             if let Some(w) = ww2.upgrade() {
                                 AppState::get(&w).set_connect_seerr_qc_polling(false);
                             }
@@ -627,11 +758,14 @@ pub(crate) fn wire_connect_seerr(
                                     commit_connection(
                                         &state,
                                         &ww2,
-                                        &base_url,
-                                        "quickconnect",
-                                        auth,
-                                        version,
+                                        SignedIn {
+                                            base_url: &base_url,
+                                            method: "quickconnect",
+                                            auth,
+                                            version,
+                                        },
                                         &rt_inner,
+                                        &attempt,
                                     )
                                 }
                                 Err(e) => set_error_from(&ww2, "Couldn't finish Quick Connect", &e),
@@ -641,6 +775,9 @@ pub(crate) fn wire_connect_seerr(
                     Ok(false) => {} // still waiting — caller polls again on a timer
                     Err(e) => {
                         let _ = slint::invoke_from_event_loop(move || {
+                            if !attempt.wanted(&state, &ww2) {
+                                return;
+                            }
                             if let Some(w) = ww2.upgrade() {
                                 AppState::get(&w).set_connect_seerr_qc_polling(false);
                             }
@@ -783,6 +920,12 @@ pub(crate) fn spawn_seerr_settings_fetch(
 
         {
             let mut s = state.lock().unwrap();
+            // A profile switch or a Disconnect meanwhile: these are the other account's regions,
+            // user id and permissions.
+            if !is_connection(&s, &client) {
+                debug!("seerr: settings fetch: another connection by now — dropped");
+                return;
+            }
             s.seerr_regions = region_pairs.clone();
             s.seerr_streaming_region = Some(current_region_code);
             s.seerr_discover_region = Some(current_discover_region_code);
@@ -805,6 +948,9 @@ pub(crate) fn spawn_seerr_settings_fetch(
         discover_lang_display.insert(0, slint::SharedString::from("Default (All Languages)"));
 
         let _ = slint::invoke_from_event_loop(move || {
+            if !seerr_session_current(&state, &client) {
+                return;
+            }
             if let Some(w) = ww.upgrade() {
                 let g = AppState::get(&w);
                 g.set_settings_streaming_region_display(slint::ModelRc::new(slint::VecModel::from(region_display)));
@@ -824,6 +970,75 @@ pub(crate) fn spawn_seerr_settings_fetch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn client(cookie: &str) -> Arc<SeerrClient> {
+        let url = Url::parse("http://seerr.test/").unwrap();
+        Arc::new(SeerrClient::new(url, SeerrAuth::Session(cookie.into())).unwrap())
+    }
+
+    /// A 401 that arrives after a profile switch is about the previous profile's sign-in: the one
+    /// in use now keeps its own. Its own 401, or Disconnect, clears it.
+    #[test]
+    fn a_late_401_leaves_the_next_profiles_seerr_alone() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = MainWindow::new().unwrap();
+        let state = Arc::new(Mutex::new(FjordState::new()));
+        let (old, new) = (client("a"), client("b"));
+        let connect = |c: &Arc<SeerrClient>| {
+            let mut s = state.lock().unwrap();
+            s.seerr_client = Some(Arc::clone(c));
+            s.config.active_mut().seerr_session_cookie = "b".into();
+            s.seerr_is_admin = true;
+        };
+        let connected = || {
+            let s = state.lock().unwrap();
+            let all = (
+                s.seerr_client.is_some(),
+                !s.config.active().seerr_session_cookie.is_empty(),
+                s.seerr_is_admin,
+            );
+            assert!(all.0 == all.1 && all.1 == all.2, "{all:?}");
+            all.0
+        };
+        connect(&new);
+        assert!(!clear_connection(&state, &w.as_weak(), Some(&old)));
+        assert!(connected());
+        assert!(clear_connection(&state, &w.as_weak(), Some(&new)));
+        assert!(!connected());
+        // Two requests can fail with the same expired sign-in: the second has nothing left to do.
+        assert!(!clear_connection(&state, &w.as_weak(), Some(&new)));
+        connect(&new);
+        assert!(clear_connection(&state, &w.as_weak(), None));
+        assert!(!connected());
+    }
+
+    /// Closing Connect Seerr while the server is asked, opening it again, or a profile switch ends
+    /// that sign-in.
+    #[test]
+    fn closing_connect_seerr_ends_its_sign_in() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = MainWindow::new().unwrap();
+        let g = AppState::get(&w);
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let state = Arc::new(Mutex::new(FjordState::new()));
+        wire_connect_seerr(&w, Arc::clone(&state), rt.handle().clone());
+        let ww = w.as_weak();
+
+        g.invoke_open_connect_seerr();
+        let first = ConnectAttempt::start(&state);
+        assert!(first.wanted(&state, &ww));
+        g.set_show_connect_seerr(false);
+        assert!(!first.wanted(&state, &ww), "closed");
+        g.invoke_open_connect_seerr();
+        assert!(!first.wanted(&state, &ww), "a new opening");
+
+        let second = ConnectAttempt::start(&state);
+        let url = Url::parse("http://jellyfin.test/").unwrap();
+        let jf = fjord_api::JellyfinClient::new(url, "u".into(), "t".into(), "d".into()).unwrap();
+        state.lock().unwrap().client = Some(Arc::new(jf));
+        assert!(!second.wanted(&state, &ww), "another session");
+        assert!(ConnectAttempt::start(&state).wanted(&state, &ww));
+    }
 
     /// The zones follow the open tab: its fields and button; Quick Connect's Get Code only
     /// while not waiting for approval (the same condition that shows it).

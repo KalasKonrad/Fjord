@@ -3440,6 +3440,7 @@ pub(crate) fn wire_settings_changed(
             // change on the HTPC): which settings this change touched.
             let before = settings_snapshot(&s.config);
             let library_source_before = s.config.active().library_source.clone();
+            let seerr_enabled_before = s.config.active().seerr_enabled;
             read_settings_from_window(&w, &mut s);
             let library_source_changed = s.config.active().library_source != library_source_before;
             let changed = settings_diff(&before, &settings_snapshot(&s.config));
@@ -3454,8 +3455,14 @@ pub(crate) fn wire_settings_changed(
             // Live-apply the seerr-enabled toggle: build_seerr_client returns None when disabled,
             // so this tears the client down or rebuilds it from the saved credentials (no
             // reconnect), and pushing seerr-connected/-label hides or shows every Seerr-gated row
-            // right away.
-            s.seerr_client = seerr_auth::build_seerr_client(s.config.active());
+            // right away. Only for that toggle: a new client makes every Seerr answer still on its
+            // way one of an earlier connection (seerr_session_current), so any other setting
+            // changed meanwhile dropped them.
+            let mut seerr_turned_on = None;
+            if s.config.active().seerr_enabled != seerr_enabled_before {
+                s.seerr_client = seerr_auth::build_seerr_client(s.config.active());
+                seerr_turned_on = s.seerr_client.clone();
+            }
             seerr_auth::push_seerr_status(&AppState::get(&w), s.config.active());
             let launch_fs = s.config.device.launch_fullscreen;
             let irq_enable = s.config.device.audio_spdif
@@ -3493,6 +3500,15 @@ pub(crate) fn wire_settings_changed(
                 "Settings saved: Launch fullscreen",
             );
             rt_handle.spawn_blocking(move || pipewire_fix::apply_alsa_irq_scheduling(irq_enable));
+            // Its regions, languages and permissions, if turning it off dropped their fetch.
+            if let Some(client) = seerr_turned_on {
+                spawn_seerr_settings_fetch(
+                    client,
+                    Arc::clone(&state),
+                    w.as_weak(),
+                    rt_handle.clone(),
+                );
+            }
             // Settings → Interface → Library: the sidebar's Library group follows at once.
             if library_source_changed {
                 crate::libraries::refresh_entries(&state, w.as_weak(), &rt_handle);

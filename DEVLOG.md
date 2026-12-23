@@ -3662,6 +3662,22 @@ From the same read-through as the entry below, this time profile.rs and seerr_au
 
 Tests: `back_ends_a_sign_in_until_the_session_changes`, `a_picker_that_signs_in_only_takes_back` (profile.rs). `finish_session_setup` itself has no test: it needs a server and writes the config file.
 
+### Seerr answers that landed in the wrong connection (2026-12-23, branch `release-0.5.3`)
+
+Same read-through. Seerr's connection is per profile, and several late answers wrote to whichever profile was active when they came:
+
+- **Disconnect** waited for `logout()` (30 s timeout with the server down) and only then cleared `config.active_mut()`. After a profile switch in between, that was the next profile's sign-in — erased and saved. It now clears first and tells the server afterwards; nothing is left to race, and Settings follows at once.
+- **A late 401** did the same through `handle_seerr_error` → `clear_connection`. Both now take the client the error came from and do nothing for one that isn't in use; `clear_connection` checks it under the same lock as the clearing. Its other errors aren't shown either.
+- **After a real 401 Settings still said "Connected".** Nearly every caller of `handle_seerr_error` is a Tokio worker, where `ww.upgrade()` is None: the config was cleared and the toast ("reconnect in Settings") shown, but the window properties never changed. The window part now goes through `invoke_from_event_loop`. Discover therefore shows its "connect Seerr in Settings" text for the first time while it's open.
+- **Connect Seerr**: closing it didn't end a sign-in under way, and `reset_session_state` didn't close it (the idle lock can catch it open). `ConnectAttempt` ties an answer to one opening of the screen and one Jellyfin session.
+- **`spawn_seerr_settings_fetch` and `refresh_seerr_admin_status`** wrote the user id, permissions and regions without a check. Seerr checks permissions itself, so this was wrong buttons and regions, not extra rights.
+
+**Any settings change replaced the client.** `on_settings_changed` rebuilt `seerr_client` every time, so changing any setting made every Seerr answer on its way "an earlier connection's" for the existing `seerr_session_current` checks: a Discover row or request page loading at that moment was dropped. Guarding the settings fetch the same way would have left Integrations without its lists after a quick change at startup. The client is now rebuilt only when "Seerr" itself is switched, and switching it on fetches those lists again.
+
+`save_config` does nothing in test builds: it writes the real `~/.config/fjord/config.json`, and the test for `clear_connection` runs right through it.
+
+Tests: `a_late_401_leaves_the_next_profiles_seerr_alone`, `closing_connect_seerr_ends_its_sign_in` (seerr_auth.rs). The window part of `clear_connection` isn't covered: the test window has no event loop.
+
 ### Back while a page loads (2026-12-23, branch `release-0.5.3`)
 
 Found by a second read-through of the page code (a local model listed every closure that can land late; each finding was then checked by hand). Back during the loading overlay is the `loading` raw tier; it cleared `detail-id` and `series-id`, "so any still-running fetch sees a stale check and exits". That was right when Detail and Series were the only pages, and wrong in two ways since:

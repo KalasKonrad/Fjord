@@ -24,6 +24,7 @@
 //   discover_cards_from UI-thread-only: (meta, poster) pairs → Vec<CardItem>
 //   is_401 / handle_seerr_error  a session-auth 401 resets the connection
 //                       (seerr_auth::clear_connection + "reconnect in Settings" toast); else a toast
+//                       (nothing for a connection that isn't in use any more)
 //   resolve_streaming_region / resolve_discover_region  the user's streamingRegion /
 //                       discoverRegion (cached per connection, "US" fallback)
 //   refresh_seerr_admin_status  re-reads the permission bits on Discover arrival (60 s cooldown)
@@ -524,21 +525,26 @@ fn is_401(e: &anyhow::Error) -> bool {
 /// A session-auth 401 means the cookie expired server-side: reset the connection so
 /// Settings shows "Not connected" and the user can reconnect. An API key doesn't
 /// expire, so a 401 there (revoked/invalid key) is shown as a plain error.
+/// Only for the connection `client` belongs to: an answer that comes after a profile switch or a
+/// Disconnect says nothing about the one in use now, and isn't shown either.
 /// Also used by blocklist.rs / collection.rs.
 pub(crate) fn handle_seerr_error(
     state: &Arc<Mutex<FjordState>>,
     ww: &Weak<MainWindow>,
-    is_session_auth: bool,
+    client: &Arc<fjord_seerr::SeerrClient>,
     context: &str,
     e: &anyhow::Error,
 ) {
-    if is_session_auth && is_401(e) {
-        warn!("seerr: {context}: session expired (401) — resetting connection: {e:#}");
-        crate::seerr_auth::clear_connection(state, ww);
-        show_toast(
-            ww.clone(),
-            "Seerr session expired — reconnect in Settings".into(),
-        );
+    if client.is_session_auth() && is_401(e) {
+        warn!("seerr: {context}: session expired (401): {e:#}");
+        if crate::seerr_auth::clear_connection(state, ww, Some(client)) {
+            show_toast(
+                ww.clone(),
+                "Seerr session expired — reconnect in Settings".into(),
+            );
+        }
+    } else if !crate::seerr_session_current(state, client) {
+        debug!("seerr: {context}: an earlier connection's error, not shown: {e:#}");
     } else {
         warn!("seerr: {context}: {e:#}");
         show_toast(ww.clone(), format!("{context} — {}", crate::short_error(e)));
@@ -663,11 +669,18 @@ fn refresh_seerr_admin_status(
         let can_manage_blocklist = user.can_manage_blocklist();
         {
             let mut s = state.lock().unwrap();
+            if !crate::seerr_auth::is_connection(&s, &client) {
+                debug!("seerr: refresh_seerr_admin_status: another connection by now — dropped");
+                return;
+            }
             s.seerr_user_id = user_id;
             s.seerr_is_admin = is_admin;
             s.seerr_can_manage_blocklist = can_manage_blocklist;
         }
         let _ = slint::invoke_from_event_loop(move || {
+            if !crate::seerr_session_current(&state, &client) {
+                return;
+            }
             if let Some(w) = ww.upgrade() {
                 let g = AppState::get(&w);
                 g.set_seerr_is_admin(is_admin);

@@ -64,7 +64,6 @@ pub(crate) fn open_blocklist_screen(
         show_toast(ww.clone(), "Not connected to Seerr".into());
         return;
     };
-    let is_session_auth = client.is_session_auth();
     {
         let mut s = state.lock().unwrap();
         s.blocklist_skip = 0;
@@ -109,7 +108,7 @@ pub(crate) fn open_blocklist_screen(
             }
             Err(e) => {
                 warn!("seerr: get_blocklist failed: {e:#}");
-                handle_seerr_error(&state, &ww, is_session_auth, "Couldn't load blocklist", &e);
+                handle_seerr_error(&state, &ww, &client, "Couldn't load blocklist", &e);
             }
         }
     });
@@ -134,7 +133,6 @@ pub(crate) fn load_more_blocklist(
         s.blocklist_loading_more = true;
         (client, s.blocklist_skip)
     };
-    let is_session_auth = client.is_session_auth();
     let _ = slint::invoke_from_event_loop({
         let ww = ww.clone();
         move || {
@@ -198,7 +196,7 @@ pub(crate) fn load_more_blocklist(
                 handle_seerr_error(
                     &state,
                     &ww,
-                    is_session_auth,
+                    &client,
                     "Couldn't load more of the blocklist",
                     &e,
                 );

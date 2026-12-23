@@ -474,7 +474,6 @@ pub(crate) fn discover_toggle_watchlist(
         show_toast(ww.clone(), "Not connected to Seerr".into());
         return;
     };
-    let is_session_auth = client.is_session_auth();
     let item_type: &'static str = if media_type == "movie" {
         "DiscoverMovie"
     } else {
@@ -570,7 +569,7 @@ pub(crate) fn discover_toggle_watchlist(
                 );
                 refresh_watchlist(Arc::clone(&state), ww, rt2);
             }
-            Err(e) => handle_seerr_error(&state, &ww, is_session_auth, "Couldn't update watchlist", &e),
+            Err(e) => handle_seerr_error(&state, &ww, &client, "Couldn't update watchlist", &e),
         }
     });
 }

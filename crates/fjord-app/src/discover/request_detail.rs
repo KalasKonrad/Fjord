@@ -654,7 +654,6 @@ pub(crate) fn open_discover_item_ex(
     let Some(client) = state.lock().unwrap().seerr_client.clone() else {
         return;
     };
-    let is_session_auth = client.is_session_auth();
 
     // `in_place`: opened from this very page (a recommendation). It refills on the screen, without
     // the overlay, so Back closes it instead of cancelling the load.
@@ -681,7 +680,6 @@ pub(crate) fn open_discover_item_ex(
             &client,
             &state,
             &ww,
-            is_session_auth,
             &media_type2,
             tmdb_id,
             editing_request_id,
@@ -854,7 +852,6 @@ async fn fetch_request_page(
     client: &Arc<fjord_seerr::SeerrClient>,
     state: &Arc<Mutex<FjordState>>,
     ww: &Weak<MainWindow>,
-    is_session_auth: bool,
     media_type2: &str,
     tmdb_id: i64,
     editing_request_id: Option<i64>,
@@ -903,7 +900,7 @@ async fn fetch_request_page(
     let fields = match detail_result {
         Ok(f) => f,
         Err(e) => {
-            handle_seerr_error(state, ww, is_session_auth, "Couldn't load details", &e);
+            handle_seerr_error(state, ww, client, "Couldn't load details", &e);
             return None;
         }
     };

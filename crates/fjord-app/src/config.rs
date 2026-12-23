@@ -1792,6 +1792,10 @@ pub(crate) fn load_config() -> Option<Config> {
 }
 
 pub(crate) fn save_config(cfg: &Config) {
+    // The path is the real one: a unit test must never write the settings of whoever runs it.
+    if cfg!(test) {
+        return;
+    }
     // One save at a time (2026-10-04): saves run from the UI thread and from
     // background tasks, and all of them write the same `config.json.tmp`.
     // Two overlapping saves → the second rename found the temp file already

@@ -141,7 +141,6 @@ pub(crate) fn spawn_discover_search(
         );
         return;
     };
-    let is_session_auth = client.is_session_auth();
 
     // Set searching=true NOW, before the 300 ms debounce: otherwise the "No results for
     // X" empty state (gated on !discover-searching) showed during the debounce, replacing
@@ -170,7 +169,7 @@ pub(crate) fn spawn_discover_search(
                         AppState::get(&w).set_discover_searching(false);
                     }
                 });
-                handle_seerr_error(&state, &ww, is_session_auth, "Couldn't search Seerr", &e);
+                handle_seerr_error(&state, &ww, &client, "Couldn't search Seerr", &e);
                 return;
             }
         };
@@ -309,7 +308,6 @@ pub(crate) fn spawn_discover_search_more(
         s.discover_search_loading_more = true;
         (client, s.discover_search_page + 1)
     };
-    let is_session_auth = client.is_session_auth();
 
     // Append offset: the row count *right now*, read synchronously on the
     // calling (UI event loop) thread — `discover-results` can only be
@@ -330,7 +328,7 @@ pub(crate) fn spawn_discover_search_more(
             Ok(r) => r,
             Err(e) => {
                 state2.lock().unwrap().discover_search_loading_more = false;
-                handle_seerr_error(&state2, &ww, is_session_auth, "Couldn't search Seerr", &e);
+                handle_seerr_error(&state2, &ww, &client, "Couldn't search Seerr", &e);
                 return;
             }
         };

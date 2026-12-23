@@ -457,7 +457,6 @@ pub(crate) fn ensure_discover_landing(
         s.discover_landing_fetched = true;
         (client, s.seerr_user_id)
     };
-    let is_session_auth = client.is_session_auth();
     let state2 = Arc::clone(&state);
 
     rt.spawn(async move {
@@ -625,7 +624,7 @@ pub(crate) fn ensure_discover_landing(
         if let Some(e) = first_error {
             // Best-effort: rows that succeeded still show. Only surface an
             // error/reset-on-401 if at least one row actually failed.
-            handle_seerr_error(&state, &ww, is_session_auth, "Couldn't load Discover", &e);
+            handle_seerr_error(&state, &ww, &client, "Couldn't load Discover", &e);
         }
 
         if poster_jobs.is_empty() {

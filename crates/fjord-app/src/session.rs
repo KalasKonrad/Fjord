@@ -224,6 +224,12 @@ pub(crate) fn reset_session_state(
         // BonfireGroupScreen: same, including its ConfirmDialog flags (checked first in keys.rs's
         // show_bonfire_group tier).
         g.set_show_bonfire_group(false);
+        // ConnectSeerrScreen (the idle lock can catch it open): it would connect the next profile.
+        g.set_show_connect_seerr(false);
+        g.set_connect_seerr_busy(false);
+        g.set_connect_seerr_qc_polling(false);
+        g.set_connect_seerr_qc_code(ss(""));
+        g.set_connect_seerr_qc_secret(ss(""));
         g.set_bonfire_group_zone(0);
         g.set_bonfire_group_join_code(ss(""));
         g.set_show_bonfire_kick_confirm(false);

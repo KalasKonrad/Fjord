@@ -491,7 +491,6 @@ pub(crate) fn resolve_and_blocklist_collection(
         };
         (c, sr)
     };
-    let is_session_auth = seerr.is_session_auth();
     let rt2 = rt.clone();
     rt.spawn(async move {
         let Some(collection_id) =
@@ -509,7 +508,7 @@ pub(crate) fn resolve_and_blocklist_collection(
             Err(e) => crate::discover::handle_seerr_error(
                 &state,
                 &ww,
-                is_session_auth,
+                &seerr,
                 "Couldn't blocklist collection",
                 &e,
             ),

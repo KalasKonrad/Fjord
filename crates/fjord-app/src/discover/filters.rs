@@ -608,7 +608,6 @@ pub(crate) fn spawn_discover_filtered_browse(
         s.discover_filtered_total_pages_tv = 0;
         s.discover_filtered_loading_more = false;
     }
-    let is_session_auth = client.is_session_auth();
 
     rt.spawn(async move {
         let (type_key, sort_key) = {
@@ -654,13 +653,7 @@ pub(crate) fn spawn_discover_filtered_browse(
         let movie_resp = match movie_res {
             Some(Ok(r)) => Some(r),
             Some(Err(e)) => {
-                handle_seerr_error(
-                    &state,
-                    &ww,
-                    is_session_auth,
-                    "Couldn't load filtered movies",
-                    &e,
-                );
+                handle_seerr_error(&state, &ww, &client, "Couldn't load filtered movies", &e);
                 None
             }
             None => None,
@@ -668,13 +661,7 @@ pub(crate) fn spawn_discover_filtered_browse(
         let tv_resp = match tv_res {
             Some(Ok(r)) => Some(r),
             Some(Err(e)) => {
-                handle_seerr_error(
-                    &state,
-                    &ww,
-                    is_session_auth,
-                    "Couldn't load filtered TV shows",
-                    &e,
-                );
+                handle_seerr_error(&state, &ww, &client, "Couldn't load filtered TV shows", &e);
                 None
             }
             None => None,
@@ -775,7 +762,6 @@ pub(crate) fn spawn_discover_filtered_browse_more(
             s.config.active().discover_filter_sort.clone(),
         )
     };
-    let is_session_auth = client.is_session_auth();
     // Ids that already have a decoded poster in the live model — used below
     // to skip a redundant re-fetch/re-decode for them once the accumulated
     // set is re-sorted (their position in the list can change across a page
@@ -820,7 +806,7 @@ pub(crate) fn spawn_discover_filtered_browse_more(
             Some(Ok(r)) => Some(r),
             Some(Err(e)) => {
                 state2.lock().unwrap().discover_filtered_loading_more = false;
-                handle_seerr_error(&state2, &ww, is_session_auth, "Couldn't load filtered movies", &e);
+                handle_seerr_error(&state2, &ww, &client, "Couldn't load filtered movies", &e);
                 None
             }
             None => None,
@@ -829,7 +815,7 @@ pub(crate) fn spawn_discover_filtered_browse_more(
             Some(Ok(r)) => Some(r),
             Some(Err(e)) => {
                 state2.lock().unwrap().discover_filtered_loading_more = false;
-                handle_seerr_error(&state2, &ww, is_session_auth, "Couldn't load filtered TV shows", &e);
+                handle_seerr_error(&state2, &ww, &client, "Couldn't load filtered TV shows", &e);
                 None
             }
             None => None,

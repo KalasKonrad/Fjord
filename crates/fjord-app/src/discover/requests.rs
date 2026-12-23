@@ -37,7 +37,6 @@ pub(crate) fn discover_toggle_blocklist(
         };
         (client, s.seerr_user_id)
     };
-    let is_session_auth = client.is_session_auth();
     let item_type: &'static str = if media_type == "movie" {
         "DiscoverMovie"
     } else {
@@ -98,13 +97,7 @@ pub(crate) fn discover_toggle_blocklist(
                     .into(),
                 );
             }
-            Err(e) => handle_seerr_error(
-                &state,
-                &ww,
-                is_session_auth,
-                "Couldn't update blocklist",
-                &e,
-            ),
+            Err(e) => handle_seerr_error(&state, &ww, &client, "Couldn't update blocklist", &e),
         }
     });
 }
@@ -198,7 +191,6 @@ pub(crate) fn submit_request(
         show_toast(ww.clone(), "Not connected to Seerr".into());
         return;
     };
-    let is_session_auth = client.is_session_auth();
     let media_type = g.get_request_detail_media_type().to_string();
     let tmdb_id = g.get_request_detail_tmdb_id() as i64;
 
@@ -335,13 +327,7 @@ pub(crate) fn submit_request(
                         AppState::get(&w).set_request_detail_requesting(false);
                     }
                 });
-                handle_seerr_error(
-                    &state,
-                    &ww,
-                    is_session_auth,
-                    "Couldn't send the request",
-                    &e,
-                );
+                handle_seerr_error(&state, &ww, &client, "Couldn't send the request", &e);
             }
         }
     });
@@ -368,7 +354,6 @@ pub(crate) fn submit_edit_request(
         show_toast(ww.clone(), "Not connected to Seerr".into());
         return;
     };
-    let is_session_auth = client.is_session_auth();
     let media_type = g.get_request_detail_media_type().to_string();
 
     let seasons_selector = if media_type == "tv" {
@@ -445,13 +430,7 @@ pub(crate) fn submit_edit_request(
                         AppState::get(&w).set_request_detail_requesting(false);
                     }
                 });
-                handle_seerr_error(
-                    &state,
-                    &ww,
-                    is_session_auth,
-                    "Couldn't change the request",
-                    &e,
-                );
+                handle_seerr_error(&state, &ww, &client, "Couldn't change the request", &e);
             }
         }
     });
@@ -474,7 +453,6 @@ pub(crate) fn discover_request_action(
         show_toast(ww.clone(), "Not connected to Seerr".into());
         return;
     };
-    let is_session_auth = client.is_session_auth();
     let rt2 = rt.clone();
     rt.spawn(async move {
         let result = match action {
@@ -569,9 +547,7 @@ pub(crate) fn discover_request_action(
                 };
                 show_toast(ww, format!("Request {verb}"));
             }
-            Err(e) => {
-                handle_seerr_error(&state, &ww, is_session_auth, "Couldn't update request", &e)
-            }
+            Err(e) => handle_seerr_error(&state, &ww, &client, "Couldn't update request", &e),
         }
     });
 }

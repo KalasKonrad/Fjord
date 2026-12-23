@@ -80,6 +80,11 @@ are bumped together as one step, not separately.
   now stops the sign-in and the picker stays; the same goes for the account
   picker and for Add Account. Picking the wrong profile and switching again
   right away no longer shows the first one's Home rows in the second.
+- **Fixed: Seerr's connection and the right profile.** Disconnect works at once,
+  also when the Seerr server is down; before, it waited for the server, and
+  switching profile meanwhile erased the other profile's Seerr sign-in. Closing
+  Connect Seerr while it signs in now stops it. When a Seerr sign-in has
+  expired, Settings says "Not connected" instead of still "Connected".
 - **Fixed: Back while a page loads.** Pressing Back during the loading circle
   could still open the actor, album, artist, collection, season or Discover
   title a few seconds later, and Play on the film or show you were on did
