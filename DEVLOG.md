@@ -3642,6 +3642,7 @@ A read-through of the whole diff `v0.5.2..HEAD` before the release (the HTPC's a
 - **Tab on a Library entry** in the sidebar lit the grid's sort bar while the sidebar kept the keys. The Tab tier now needs the grid to have been entered.
 - **"Menu Options" where Menu does nothing.** `place_now` promised it for every place on an item page, a dashboard and Discover. `page_has_options` now says where a page's cards and lists have the focus; Discover's own key handler and the hint share `discover::focused_card` (no menu on the filter bar, Retry or the Coming Up row's calendar card; an open filter list is a Popup). The test `options_only_where_menu_opens_one` puts the cursor on every place of the seven item pages and on Discover, presses Menu there and compares with the hint.
 - **More Like This on a show's page** had no Menu key at all, only the right click — the film page had both. Older than 0.5.3; found while listing the places above.
+- **A season's header buttons scrolled away.** From the day before (`scroll-to`): the season page showed the episodes whole also while ♥/✓/Overview had the focus, so in a small window or with large cards the title was off the top. A focused header button now scrolls to the top, as on the show's page.
 <!-- bugcheck -->
 
 ### The key hints get their own strip (2026-12-22, branch `release-0.5.3`)

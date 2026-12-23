@@ -3,7 +3,7 @@
 //                 (reuses AppState.series-episode-cards, already loaded for the selected season;
 //                 season-focused-ep tracks its own focus) · CastRow (season-specific people).
 //                 Keyboard scroll: kb-y on fl shows the focused section whole (AppState.scroll-to,
-//                 from ep-anchor / cast-anchor).
+//                 from ep-anchor / cast-anchor), the top while a header button is focused.
 //                 Title column: a plain Rectangle fixed at the poster's 195px, width from
 //                 root.width (not parent.width — binding loop), ♥/✓ pinned at
 //                 y = parent.height - 38px.
@@ -37,10 +37,11 @@ export component SeasonScreen inherits StackPage {
             easing: ease-in-out;
         }
 
-        // Keyboard scroll — cast-anchor tracks cast section Y; when in episodes
-        // (cast-focused < 0) scroll to ep-anchor.  Mouse-wheel still works
-        // natively because content-y is NOT bound to an expression.
+        // Keyboard scroll: the header's buttons at the top, else the cast (cast-anchor) or the
+        // episodes (ep-anchor).  Mouse-wheel still works natively because content-y is NOT bound
+        // to an expression.
         property <length> kb-y:
+            AppState.season-focused-btn >= 0 ? 0px :
             AppState.season-cast-focused >= 0 ?
             AppState.scroll-to(root.height, cast-anchor.y, content.preferred-height, content.preferred-height) :
             AppState.scroll-to(root.height, ep-anchor.y, cast-anchor.y, content.preferred-height);
