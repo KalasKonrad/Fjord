@@ -4,6 +4,8 @@
 //   Carry / show_in_grid       discover-results from metas (search, filters, filtered browse): the
 //                              old cards hand on their posters or themselves; a longer list grows in
 //                              place
+//   mark_card / mark_grid_cards  a card's request + watchlist state from the session's caches; again
+//                              for the whole grid when a cache lands after the cards
 //   PosterJob / poster_jobs / fetch_and_patch_posters / set_poster  the posters a list still needs,
 //                              fetched a few at a time and set by id (a filter moves the rows)
 //   SearchPage / commit_search_page  a page of results into FjordState + the grid (through the
@@ -76,7 +78,12 @@ fn card_key(c: &CardItem) -> (String, String) {
 }
 
 /// Shows `items` in `discover-results` (UI thread).
-pub(crate) fn show_in_grid(g: &AppState, items: &[FilteredRowItem], carry: Carry) {
+pub(crate) fn show_in_grid(
+    state: &Arc<Mutex<FjordState>>,
+    g: &AppState,
+    items: &[FilteredRowItem],
+    carry: Carry,
+) {
     let old = g.get_discover_results();
     let old_cards: HashMap<(String, String), CardItem> =
         old.iter().map(|c| (card_key(&c), c)).collect();
@@ -95,6 +102,10 @@ pub(crate) fn show_in_grid(g: &AppState, items: &[FilteredRowItem], carry: Carry
             card
         })
         .collect();
+    {
+        let s = state.lock().unwrap();
+        cards.iter_mut().for_each(|c| mark_card(&s, c));
+    }
     // The same cards with more after them (a further page): the model grows in place — a new one
     // re-creates every card already on screen.
     let shown = old.row_count();
@@ -112,6 +123,45 @@ pub(crate) fn show_in_grid(g: &AppState, items: &[FilteredRowItem], carry: Carry
     }
     // Consecutive keystrokes often return the same results in the same order: no new model then.
     g.set_discover_results(crate::apply_cards_preserving_identity(&old, cards));
+}
+
+/// A card's request (Edit/Cancel instead of Request in its menu) and watchlist star, from the
+/// session's caches. The one with the requests holds the newest only: one it doesn't know takes
+/// nothing off the card.
+fn mark_card(s: &FjordState, card: &mut CardItem) {
+    let item_type = if card.item_type == "DiscoverMovie" {
+        "DiscoverMovie"
+    } else {
+        "DiscoverTv"
+    };
+    let key = (item_type, card.id.to_string());
+    if let Some(k) = s.discover_known_requests.get(&key) {
+        card.request_id = k.request_id.as_str().into();
+        card.request_pending = k.pending;
+        card.request_mine = k.mine;
+    }
+    card.on_watchlist = s.discover_watchlist_ids.contains(&key);
+}
+
+/// The caches `mark_card` reads were just filled: with filters saved from last time, the grid's
+/// cards can be there first (UI thread).
+pub(crate) fn mark_grid_cards(state: &Arc<Mutex<FjordState>>, g: &AppState) {
+    let model = g.get_discover_results();
+    let changed: Vec<(usize, CardItem)> = {
+        let s = state.lock().unwrap();
+        model
+            .iter()
+            .enumerate()
+            .filter_map(|(i, old)| {
+                let mut card = old.clone();
+                mark_card(&s, &mut card);
+                (card != old).then_some((i, card))
+            })
+            .collect()
+    };
+    for (i, card) in changed {
+        model.set_row_data(i, card);
+    }
 }
 
 // ── Posters ──────────────────────────────────────────────────────────────────
@@ -287,7 +337,7 @@ fn show_search_results(state: &Arc<Mutex<FjordState>>, g: &AppState, carry: Carr
         "seerr: search grid: {} of {fetched} result(s) fit the filters",
         shown.len()
     );
-    show_in_grid(g, &shown, carry);
+    show_in_grid(state, g, &shown, carry);
 }
 
 /// Loads more pages while the grid is short. While it's still empty the spinner stays on: "No
@@ -623,5 +673,56 @@ mod tests {
         assert_eq!(ids(&g), ["1000"]);
         assert!(!g.get_discover_searching());
         assert_eq!(asked.get(), DISCOVER_AUTOFILL_PAGES + 1);
+    }
+
+    /// The filtered browse's cards know what you've requested and what's on the watchlist, also
+    /// when Fjord reads that after the cards came.
+    #[test]
+    fn filtered_titles_show_requests_and_the_watchlist() {
+        let (w, state, _) = setup();
+        let g = AppState::get(&w);
+        let items = build_filtered_metas(&[
+            result(1, "movie", 2001, 8.0, 7),
+            result(1, "tv", 2002, 8.0, 7),
+            result(2, "movie", 2003, 8.0, 7),
+        ]);
+        let marks = || -> Vec<(String, bool, bool)> {
+            g.get_discover_results()
+                .iter()
+                .map(|c| (c.request_id.to_string(), c.request_mine, c.on_watchlist))
+                .collect()
+        };
+        let none = (String::new(), false, false);
+        let request = KnownRequest {
+            request_id: "9".into(),
+            pending: true,
+            mine: true,
+        };
+        show_in_grid(&state, &g, &items, Carry::Poster);
+        assert_eq!(marks(), [none.clone(), none.clone(), none.clone()]);
+        {
+            let mut s = state.lock().unwrap();
+            s.discover_known_requests
+                .insert(("DiscoverTv", "1".into()), request);
+            s.discover_watchlist_ids
+                .insert(("DiscoverMovie", "2".into()));
+        }
+        let model = g.get_discover_results();
+        mark_grid_cards(&state, &g);
+        let marked = [
+            none.clone(),
+            ("9".into(), true, false),
+            (String::new(), false, true),
+        ];
+        assert_eq!(marks(), marked);
+        assert!(g.get_discover_results() == model);
+        // And right away for cards that come later.
+        g.set_discover_results(Default::default());
+        show_in_grid(&state, &g, &items, Carry::Poster);
+        assert_eq!(marks(), marked);
+        // A request the cache doesn't hold (only the newest are in it) stays on its card.
+        state.lock().unwrap().discover_known_requests.clear();
+        mark_grid_cards(&state, &g);
+        assert_eq!(marks(), marked);
     }
 }

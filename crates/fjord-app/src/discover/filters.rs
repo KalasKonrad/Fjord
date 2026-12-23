@@ -484,10 +484,6 @@ pub(crate) fn filtered_search_results(s: &FjordState) -> Vec<FilteredRowItem> {
     if !cfg.discover_filter_sort.is_empty() {
         sort_filtered_metas(&mut kept, &cfg.discover_filter_sort);
     }
-    for (m, _) in &mut kept {
-        patch_known_request_state(m, &s.discover_known_requests);
-        patch_watchlist_state(m, &s.discover_watchlist_ids);
-    }
     kept
 }
 
@@ -663,7 +659,7 @@ pub(crate) fn spawn_discover_filtered_browse(
             }
             let Some(w) = ww.upgrade() else { return };
             let g = AppState::get(&w);
-            show_in_grid(&g, &merged, Carry::Poster);
+            show_in_grid(&state, &g, &merged, Carry::Poster);
             g.set_discover_focused(0);
             g.set_discover_focused_row(0);
             let jobs = poster_jobs(&g, &merged);
@@ -784,7 +780,7 @@ pub(crate) fn spawn_discover_filtered_browse_more(
             }
             let Some(w) = ww.upgrade() else { return };
             let g = AppState::get(&w);
-            show_in_grid(&g, &all_metas, Carry::Card);
+            show_in_grid(&state2, &g, &all_metas, Carry::Card);
             // The pages before this one have their posters or are fetching them.
             let jobs = poster_jobs(&g, &new_page);
             maybe_autofill_grid(&g);

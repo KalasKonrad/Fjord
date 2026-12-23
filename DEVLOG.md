@@ -3718,6 +3718,14 @@ Not included: Disconnect in Settings leaves Discover's rows until the next conne
 
 Test: `the_next_session_finds_an_empty_discover` (discover/mod.rs). The late answers are from reading the code; they need a server.
 
+### Requests and the watchlist star in the filtered browse (2026-12-23, branch `release-0.5.3`)
+
+Search results and the landing rows got their request and watchlist state from the session's caches (`patch_known_request_state`, `patch_watchlist_state`); the filtered browse never did, so a requested title offered Request again and nothing had a star.
+
+Adding the two calls would have been right most of the time only: with filters saved from last time the browse starts together with the fetches that fill those caches, and usually wins. `show_in_grid` now marks every card it shows (`mark_card`) — search and browse alike — and `mark_grid_cards` goes over the grid once more when either cache lands. The request cache holds the newest requests only (~20 per type), so a card whose request it doesn't know keeps what it has.
+
+Test: `filtered_titles_show_requests_and_the_watchlist` (search.rs).
+
 ### Two error texts (2026-12-23, branch `release-0.5.3`)
 
 Settings' "Remember this login" said "Incorrect password" for every failure; only a 401 means that, the rest goes through the pickers' `switch_error_message`. The Bonfire group screen showed `{e:#}`, i.e. the request URL for a request that got no answer; it uses `short_error` like the toasts.

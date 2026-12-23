@@ -625,6 +625,7 @@ pub(crate) fn ensure_discover_landing(
                 let cards: Vec<CardItem> = metas.into_iter().map(DiscoverCardMeta::into_card_item).collect();
                 landing_row_set(&g, row, ModelRc::new(VecModel::from(cards)));
             }
+            mark_grid_cards(&state_commit, &g);
         });
 
         if let Some(e) = first_error {

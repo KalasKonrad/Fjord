@@ -94,6 +94,9 @@ are bumped together as one step, not separately.
   bring the hidden titles back. With a narrow filter Fjord looks through up to
   ten more pages of results by itself. Clearing the search with filters on
   shows the filtered titles again instead of an empty page.
+- **Fixed: missing marks in Discover with a filter on.** Titles you've already
+  requested now offer Edit and Cancel instead of Request there too, and titles
+  on your watchlist have their star.
 - **Fixed: Discover showed the previous profile's things.** After switching
   profile the last search and its results were still there, and so were the
   rows — with the other profile's requests — until the new ones had loaded, or

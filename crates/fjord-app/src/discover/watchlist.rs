@@ -158,6 +158,8 @@ async fn fetch_and_store_watchlist(
         }
         s.discover_watchlist_ids = ids.clone();
     }
+    let state4 = Arc::clone(state);
+    on_ui_while_connected(ww, state, client, move |g| mark_grid_cards(&state4, g));
     build_calendar_entries(Arc::clone(state), ww.clone()).await;
 
     // Detail-fetch a preview (title + poster) for the Discover Watchlist row and the
