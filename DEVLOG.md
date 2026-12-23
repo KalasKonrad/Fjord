@@ -3745,6 +3745,10 @@ Found by the local model for the four music and queue sites, and by a search for
 
 Tests: `a_late_play_starts_nothing_in_the_next_profile` (music.rs), `fetched_songs_join_only_their_own_profiles_queue` (context_menu.rs).
 
+### Dropdown values cut off (2026-12-23, branch `release-0.5.3`)
+
+`cb3d911` took `SettingsDropdown`'s padding and spacing from 10/8/6 to 12/8/8 px, but its width still added 24. Every value wider than the minimum was 4 px short and ended in "…", in Settings too. The width now adds the same tokens. The other elements sized from their text center it without padding.
+
 ### The profile form after Bonfire 2.0 (2026-12-23, branch `release-0.5.3`)
 
 Found while checking a list of required response fields against the servers' sources. Bonfire 2.0 (from 1.9.0.5) removed `GET /plugins/profiles/libraries`; the libraries are now part of `GET /plugins/profiles/form-options`. In Fjord the request failed, the failure went to the log only, and the checklist stayed empty and hidden. Save sent it as `enabledFolders: []`, which is "none": the profile lost every library. The device checklist had the same fault with the opposite effect: empty means "any device".

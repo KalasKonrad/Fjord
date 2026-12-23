@@ -100,7 +100,8 @@ export component SettingsDropdown inherits Rectangle {
     property <length> pop-h: min(root.model.length * 32px + 8px, 320px);
 
     // Width tracks rendered text; capped so long descriptions don't overflow the settings row.
-    width: min(max(80px, val.preferred-width + chevron.preferred-width + 24px), 280px);
+    // The extra room is the layout's padding and spacing below: less, and the text is cut off.
+    width: min(max(80px, val.preferred-width + chevron.preferred-width + Theme.sp-md + 2 * Theme.sp-sm), 280px);
     height: 34px;
     border-radius: Theme.radius;
     background: ta.has-hover ? Theme.surface-overlay : Theme.surface-raised;
