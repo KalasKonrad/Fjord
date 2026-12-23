@@ -3745,6 +3745,28 @@ Found by the local model for the four music and queue sites, and by a search for
 
 Tests: `a_late_play_starts_nothing_in_the_next_profile` (music.rs), `fetched_songs_join_only_their_own_profiles_queue` (context_menu.rs).
 
+### A sound output another program has (2026-12-23, branch `release-0.5.3`)
+
+From an HTPC log: Up Next started the next episode, mpv logged `[ao/alsa] Playback open error: Device or resource busy` and `[ao] Failed to initialize audio driver 'alsa'`, and the picture stood still until stall recovery reloaded it about 6 s later. Passthrough opens the ALSA device exclusively. PipeWire had been trying to open the same device every 2 s for over half an hour, for another program with a sound stream (most likely a browser tab). Between two episodes Fjord lets go of the device, and that try got in first.
+
+**What mpv 0.42 does**, measured with a second mpv holding an unused HDMI output, without sound:
+
+- Passthrough refused (busy or not): mpv logs "Falling back to PCM output" and then stands still for good, also after the output is free. The fallback never opens. ALSA's `null` device, which refuses passthrough, does the same.
+- Ordinary sound refused: mpv drops the audio track, plays on silently and never tries again.
+
+**The fix** (`timer.rs` `retry_audio`, `Player::retry_audio_output`): select the audio track again until the output opens. Four things the measurements decided:
+
+- *Off and on are two steps, apart in time* (`AudioRetry`). The first version sent `aid=no` and `aid=N` together. The sound came back, but the picture stood still until then: mpv starts picture and sound together, so the picture needs a moment with the track off to start. Once it plays, a failed try doesn't stop it.
+- *The failure is read from mpv's log* (`Reported::log`): there is no event or property for it, and libmpv2 sends nothing when an observed property becomes unavailable. `audio-out-params/format` arriving means the output is open.
+- *A failure read after "open" in the same `poll` is ignored.* `mpv_wait_event` hands out log lines after changed properties, so the order in one `poll` says nothing; without this a working output could be closed and opened every second.
+- *Refused but not busy waits 2 s before the first step* (busy: 0.3 s), in case an mpv version whose fallback works still opens it for ordinary sound.
+
+Measured with `Player` itself, output taken for 4 s: the picture runs after 0.4 s at normal speed, and passthrough is back 0.2 s after the release (at worst about 1 s; 10 s once ten tries have failed). The message comes after four retries. Music is left out: it has no picture to play on with, and doesn't use passthrough.
+
+Not done: reserving the sound card over D-Bus (`org.freedesktop.ReserveDevice1`) during passthrough. That would prevent it entirely, but takes the output away from every other program for as long as a video is open.
+
+Tests: `the_picture_plays_on_when_the_sound_output_doesnt_open` runs the real mpv with an ALSA device that doesn't exist, so it also fails if a new mpv words those log lines differently; `a_sound_output_that_didnt_open_is_read_from_mpvs_log`, `the_audio_track_is_remembered_when_mpv_drops_it`, `a_closed_sound_output_is_tried_every_second_then_less_often`.
+
 ### Seerr's answers under test, and a video without a link (2026-12-23, branch `release-0.5.3`)
 
 `fjord-seerr` had no tests. Its models now read answers written after Seerr's own mappers (`server/models/*.ts`, `server/entity/*.ts`, branch `develop`), nulls included, with made-up titles. The client runs against a stand-in on 127.0.0.1 that records what it sends: a search's spaces as `%20`, the base path, a new request's body against an edit's, the Requested row's filter per quality, a refusal's message.

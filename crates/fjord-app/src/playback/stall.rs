@@ -1,6 +1,7 @@
 // ── fjord-app · playback/stall.rs ─────────────────────────────────────────
 //   next_stall_step/StallStep  shared reload-or-give-up step for a stall AND a failed open
 //                           (PollResult::Failed) of a library item — same budget, same logs
+//   NO_SOUND_TOAST / _BUSY_TOAST / _TOAST_AFTER  a sound output that stays closed (timer.rs retry_audio)
 //   STALL_SECS / FIRST_OPEN_STALL_SECS / MAX_STALL_RELOAD_ATTEMPTS_*  stall-recovery budget + toasts
 // ─────────────────────────────────────────────────────────────────────────────
 use super::*;
@@ -26,6 +27,11 @@ pub(crate) const STALL_SECS: f64 = 5.0;
 /// retries use STALL_SECS, so a server that's really down still gives up fast.
 pub(crate) const FIRST_OPEN_STALL_SECS: f64 = 15.0;
 pub(crate) const FAILED_OPEN_TOAST: &str = "Couldn't play this — the file wouldn't open";
+pub(crate) const NO_SOUND_BUSY_TOAST: &str = "No sound — another program is using the audio output";
+pub(crate) const NO_SOUND_TOAST: &str = "No sound — the audio output couldn't be opened";
+/// Retries of a closed sound output before saying so: a program that only grabbed it for a moment
+/// has let go by then.
+pub(crate) const NO_SOUND_TOAST_AFTER: u32 = 4;
 pub(crate) const TRAILER_FAILED_TOAST: &str = "Trailer unavailable";
 
 /// One step of stall recovery for the current item, shared by the stall

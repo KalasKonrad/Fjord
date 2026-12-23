@@ -71,6 +71,12 @@ are bumped together as one step, not separately.
   Now Playing's cover shrinks further so Up Next stays in view.
 - **Fixed: two buttons lit at once on a film's page.** On a film without a
   story text, Play stayed lit when you went down to More Like This.
+- **Fixed: an episode that stood still because the sound was taken.** With
+  audio passthrough, another program that wants the sound output (a video in a
+  browser tab is enough) could take it between two episodes; the next one then
+  stood still for several seconds or didn't start at all. Now the picture starts
+  without sound, Fjord tries the output again every second, and the sound comes
+  in as soon as it's free. If it stays taken, a message says so.
 - **Fixed: the next episode's countdown was invisible with a minimized video.**
   "Up Next in 10s" with its Cancel button now shows above the page you're on.
 - **Fixed: Menu did nothing on a show's More Like This row.** It opens the

@@ -50,6 +50,8 @@
 //                     display-sync modes stay off without it
 //                   tracks: set_track_preferences (before load), set_sub_track /
 //                     set_audio_track / set_video_track, apply_auto_vf,
+//                     audio_failure / retry_audio_output (a sound output another program holds:
+//                     mpv only logs it and never tries again — Reported::log, AudioRetry),
 //                     adjust_sub_delay / adjust_audio_delay, set_sub_style (live, same
 //                     conditional rules as PlayerConfig; a box level of 0 restores mpv's style)
 //   sub_back_color  the subtitle box's opacity % → mpv color (unit-tested)
@@ -763,14 +765,81 @@ struct Reported {
     chapters: Vec<(f64, String)>,
     // This file's first VideoReconfig — video_info waits for the format after it.
     video_reconfig_at: Option<std::time::Instant>,
+    audio_failure: Option<AudioFailure>,
+    // The output opened during this `poll`: mpv hands its log lines over after the changed properties,
+    // so a failure read after it is the attempt before (passthrough refused, ordinary sound opened).
+    audio_opened_now: bool,
+    // The audio track last seen selected: mpv drops it when the sound couldn't be opened.
+    audio_track: Option<i64>,
+}
+
+/// The sound output couldn't be opened — another program has it, or it's gone. Reported until it
+/// opens; mpv doesn't try again by itself (`Player::retry_audio_output`).
+#[derive(Clone, Copy, Debug)]
+pub struct AudioFailure {
+    /// When `step` was reached.
+    pub at: std::time::Instant,
+    /// "Device or resource busy": another program is using it.
+    pub busy: bool,
+    pub retries: u32,
+    pub step: AudioRetry,
+}
+
+/// Where a failed sound output stands. Off and on again are two steps, apart in time: the picture
+/// can only start while the track is off (mpv starts both together), and once it plays, a try that
+/// fails doesn't stop it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AudioRetry {
+    /// mpv reported a failure. With passthrough (mpv 0.42) it now stands still, for good.
+    Failed,
+    /// The audio track is off, the picture plays.
+    Off,
+    /// The track is on again; mpv hasn't said how it went.
+    Trying,
 }
 
 impl Reported {
+    /// One line of mpv's own log. A sound output that couldn't be opened is only reported there:
+    /// first the reason (prefix "ao/alsa"), then the failure (prefix "ao").
+    fn log(&mut self, prefix: &str, text: &str) {
+        if !prefix.starts_with("ao") {
+            return;
+        }
+        let busy = text.contains("resource busy");
+        let failed = text.starts_with("Failed to initialize audio driver");
+        if (!busy && !failed) || self.audio_opened_now {
+            return;
+        }
+        let f = self.audio_failure.get_or_insert(AudioFailure {
+            at: std::time::Instant::now(),
+            busy,
+            retries: 0,
+            step: AudioRetry::Failed,
+        });
+        if f.step != AudioRetry::Failed {
+            (f.step, f.at, f.busy) = (AudioRetry::Failed, std::time::Instant::now(), false);
+        }
+        f.busy |= busy;
+    }
+
     fn apply(&mut self, name: &str, change: &PropertyData) {
         match (name, change) {
-            ("track-list", PropertyData::Str(json)) => self.tracks = parse_track_list(json),
+            ("track-list", PropertyData::Str(json)) => {
+                self.tracks = parse_track_list(json);
+                let mut audio = self.tracks.iter().filter(|t| t.track_type == "audio");
+                if let Some(t) = audio.find(|t| t.selected) {
+                    self.audio_track = Some(t.id);
+                }
+            }
             ("chapter-list", PropertyData::Str(json)) => self.chapters = parse_chapter_list(json),
             _ => {
+                if name == "audio-out-params/format" {
+                    // Sent only once an output is open.
+                    self.audio_opened_now = true;
+                    if let Some(f) = self.audio_failure.take() {
+                        info!("the sound output is open, {} retries", f.retries);
+                    }
+                }
                 self.observed.apply(name, change);
                 self.video.apply(name, change);
                 self.stats.apply(name, change);
@@ -790,6 +859,8 @@ impl Reported {
         self.tracks.clear();
         self.chapters.clear();
         self.video_reconfig_at = None;
+        self.audio_failure = None;
+        self.audio_track = None;
     }
 }
 
@@ -1031,6 +1102,7 @@ impl Player {
     /// Drain all pending mpv events without blocking.  Call every frame from a
     /// Slint timer.  Returns `Finished` when the file ends or mpv shuts down.
     pub fn poll(&mut self) -> PollResult {
+        self.reported.audio_opened_now = false;
         loop {
             match self.mpv.event_context_mut().wait_event(0.0) {
                 Some(Ok(Event::Shutdown)) => {
@@ -1090,10 +1162,14 @@ impl Player {
                     text,
                     ..
                 })) => {
+                    self.reported.log(prefix, text);
+                    let retrying = self.reported.audio_failure.is_some_and(|f| f.retries > 2);
                     // mpv can quote the stream URL (ApiKey=…) in its messages.
                     let msg =
                         redact_api_key(&format!("mpv[{}] {}: {}", prefix, level, text.trim_end()));
                     match level {
+                        // The same lines again with every retry.
+                        _ if retrying && prefix.starts_with("ao") => debug!("{}", msg),
                         "fatal" | "error" => error!("{}", msg),
                         // ffmpeg repeats this for every frame of some Dolby Vision
                         // files (836 lines in one HTPC session) — harmless, and it
@@ -1583,6 +1659,34 @@ impl Player {
         }
     }
 
+    /// The sound output couldn't be opened and still isn't (None = fine, or not tried yet).
+    pub fn audio_failure(&self) -> Option<AudioFailure> {
+        self.reported.audio_failure
+    }
+
+    /// The next step of trying a failed sound output again: the audio track off, then on (see
+    /// `AudioRetry`). Only with a picture: a file without any selected track ends.
+    pub fn retry_audio_output(&mut self) {
+        let track = self.reported.audio_track;
+        let Some(f) = self.reported.audio_failure.as_mut() else {
+            return;
+        };
+        let aid = match f.step {
+            AudioRetry::Failed => {
+                f.step = AudioRetry::Off;
+                "no".to_string()
+            }
+            AudioRetry::Off => {
+                f.step = AudioRetry::Trying;
+                f.retries += 1;
+                track.map_or("auto".into(), |id| id.to_string())
+            }
+            AudioRetry::Trying => return,
+        };
+        f.at = std::time::Instant::now();
+        self.set_async_str("aid", &aid);
+    }
+
     /// Step to the next (delta=1) or previous (delta=-1) chapter.
     pub fn chapter_step(&self, delta: i64) {
         let s = delta.to_string();
@@ -1836,9 +1940,91 @@ pub fn sub_back_color(pct: u32) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Observed, PropertyData, StatsData, VideoInfo, parse_chapter_list, parse_track_list,
-        redact_api_key, sub_back_color,
+        AudioRetry, Observed, Player, PlayerConfig, PropertyData, Reported, StatsData, VideoInfo,
+        parse_chapter_list, parse_track_list, redact_api_key, sub_back_color,
     };
+    use std::time::{Duration, Instant};
+
+    /// mpv 0.42's own lines when another program has the output.
+    const BUSY: (&str, &str) = ("ao/alsa", "Playback open error: Device or resource busy\n");
+    const NOT_OPENED: (&str, &str) = ("ao", "Failed to initialize audio driver 'alsa'\n");
+
+    #[test]
+    fn a_sound_output_that_didnt_open_is_read_from_mpvs_log() {
+        let mut r = Reported::default();
+        r.log("ao/alsa", "Underrun\n");
+        r.log("vd", "Failed to initialize audio driver 'alsa'\n");
+        assert!(r.audio_failure.is_none());
+
+        r.log(BUSY.0, BUSY.1);
+        r.log(NOT_OPENED.0, NOT_OPENED.1);
+        assert!(r.audio_failure.is_some_and(|f| f.busy && f.retries == 0));
+        r.apply("audio-out-params/format", &PropertyData::Str("spdif-eac3"));
+        assert!(r.audio_failure.is_none());
+
+        // Passthrough refused, ordinary sound open at once: the log lines come last.
+        r.log(NOT_OPENED.0, NOT_OPENED.1);
+        assert!(r.audio_failure.is_none());
+
+        // The next poll: this one is new.
+        r.audio_opened_now = false;
+        r.log(NOT_OPENED.0, NOT_OPENED.1);
+        assert!(r.audio_failure.is_some_and(|f| !f.busy));
+        r.clear_file();
+        assert!(r.audio_failure.is_none());
+    }
+
+    #[test]
+    fn the_audio_track_is_remembered_when_mpv_drops_it() {
+        let mut r = Reported::default();
+        let list = |selected: bool| {
+            format!(
+                r#"[{{"id":1,"type":"audio","selected":false}},{{"id":2,"type":"audio","selected":{selected}}}]"#
+            )
+        };
+        r.apply("track-list", &PropertyData::Str(&list(true)));
+        r.apply("track-list", &PropertyData::Str(&list(false)));
+        assert_eq!(r.audio_track, Some(2));
+        r.clear_file();
+        assert_eq!(r.audio_track, None);
+    }
+
+    fn poll_until(p: &mut Player, secs: u64, what: &str, mut ok: impl FnMut(&Player) -> bool) {
+        let t = Instant::now();
+        while !ok(p) {
+            assert!(t.elapsed() < Duration::from_secs(secs), "never: {what}");
+            p.poll();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// With the real mpv (no window, no sound hardware): the picture plays on although the sound
+    /// output doesn't open. Also notices when a new mpv words its log lines differently.
+    #[test]
+    fn the_picture_plays_on_when_the_sound_output_doesnt_open() {
+        let mut p = Player::new(&PlayerConfig {
+            audio_device: "alsa/no-such-device".into(),
+            hwdec: "no".into(),
+            ..Default::default()
+        })
+        .unwrap();
+        p.mpv.set_property("vo", "null").unwrap();
+        p.load("av://lavfi:testsrc=size=64x64:rate=25:duration=30[out0];sine=duration=30[out1]")
+            .unwrap();
+        poll_until(&mut p, 20, "a failure", |p| p.audio_failure().is_some());
+        let at = |p: &Player, step| p.audio_failure().is_some_and(|f| f.step == step);
+        for n in 1..=3 {
+            poll_until(&mut p, 20, "a failed try", |p| at(p, AudioRetry::Failed));
+            p.retry_audio_output();
+            assert!(at(&p, AudioRetry::Off));
+            let from = p.observed().time_pos;
+            poll_until(&mut p, 20, "the picture moving", |p| {
+                p.observed().time_pos > from + 0.2
+            });
+            p.retry_audio_output();
+            assert!(p.audio_failure().is_some_and(|f| f.retries == n));
+        }
+    }
 
     #[test]
     fn lists_parse_from_mpvs_json() {

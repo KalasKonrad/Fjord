@@ -13,6 +13,10 @@
 //                           never opened while the server is reachable; after it only the time since FileLoaded
 //                           counts — stalled_since_load, unit-tested) → reload at the last good
 //                           position, budget by connection health (ws_connected/keep-alive)
+//   retry_audio             the sound output couldn't be opened (another program has it): the audio
+//                           track off so the picture plays, and on again every second, later every
+//                           10 s (audio_retry_wait, unit-tested); a toast when it keeps failing.
+//                           Video only
 //   startup_diagnostics     mpv start-up snapshots, decoder info, the no-VideoReconfig warning
 //   hdr_and_display_sync    HDR Stage 3/4 (Branch A) and display sync (Branch B) — mutually exclusive
 //   display_rate            the display's refresh rate (winit's current monitor) → mpv's
@@ -54,6 +58,7 @@
 //                           check key off it, not play_start (before FileLoaded time-pos reads a fake 0)
 // ─────────────────────────────────────────────────────────────────────────────
 use super::*;
+use fjord_player::{AudioFailure, AudioRetry};
 use slint::winit_030::WinitWindowAccessor;
 
 /// What one tick reads once and every step shares: the timer's captures plus this tick's single
@@ -92,6 +97,8 @@ struct TickOut {
     stalled_now: bool,
     stall_reload: Option<(QueueItem, Arc<JellyfinClient>, f64)>,
     stall_give_up: Option<&'static str>,
+    /// The sound output stays closed: say so (once per playback).
+    no_sound: Option<&'static str>,
     /// A trailer failed to open — close with a toast and mark that link unplayable.
     trailer_failed: Option<String>,
     /// (url, title, config): restart a YouTube trailer that didn't open in time.
@@ -204,6 +211,7 @@ pub(crate) fn wire_mpv_timer(
                 skip_fade(&mut vs, &t);
                 if vs.player.is_some() {
                     check_stall(&mut vs, &t, &mut out);
+                    retry_audio(&mut vs, &mut out);
                     startup_diagnostics(&mut vs, &t);
                     hdr_and_display_sync(&mut vs, &t);
                     display_rate(&mut vs, &t);
@@ -422,6 +430,49 @@ fn check_stall(vs: &mut VideoState, t: &Tick, out: &mut TickOut) {
             }
         }
     }
+}
+
+/// The sound output couldn't be opened: passthrough needs it exclusively, and between two episodes
+/// another program that wants it (a browser tab, through PipeWire) can get there first. mpv doesn't
+/// try again, and stands still with passthrough — so do it here. The picture plays on without sound
+/// meanwhile. Not for music: it has no picture to play on with (and goes through PipeWire anyway).
+fn retry_audio(vs: &mut VideoState, out: &mut TickOut) {
+    if vs.current_is_audio {
+        return;
+    }
+    let Some(p) = vs.player.as_mut() else { return };
+    let Some(f) = p.audio_failure() else { return };
+    if audio_retry_wait(&f).is_none_or(|wait| f.at.elapsed() < wait) {
+        return;
+    }
+    if f.retries == 0 && f.step == AudioRetry::Failed {
+        info!(
+            "the sound output couldn't be opened (busy={}) — trying again every second",
+            f.busy
+        );
+    }
+    if f.retries == NO_SOUND_TOAST_AFTER && f.step == AudioRetry::Failed {
+        out.no_sound = Some(if f.busy {
+            NO_SOUND_BUSY_TOAST
+        } else {
+            NO_SOUND_TOAST
+        });
+    }
+    p.retry_audio_output();
+}
+
+/// How long a failed sound output stays at its step: about a second per try at first, then ten.
+/// None = mpv is trying. An output that refused passthrough without being busy gets time first:
+/// mpv may still open it for ordinary sound.
+fn audio_retry_wait(f: &AudioFailure) -> Option<Duration> {
+    let ms = match f.step {
+        AudioRetry::Failed if f.busy => 300,
+        AudioRetry::Failed => 2000,
+        AudioRetry::Off if f.retries < 10 => 700,
+        AudioRetry::Off => 10_000,
+        AudioRetry::Trying => return None,
+    };
+    Some(Duration::from_millis(ms))
 }
 
 fn startup_diagnostics(vs: &mut VideoState, t: &Tick) {
@@ -1823,6 +1874,7 @@ fn dispatch(t: &Tick, out: TickOut) {
         stalled_now,
         stall_reload,
         stall_give_up,
+        no_sound,
         trailer_failed,
         trailer_restart,
         hide_next_ep_banner,
@@ -1882,6 +1934,9 @@ fn dispatch(t: &Tick, out: TickOut) {
     // and never advances to anything else.
     if let Some(msg) = stall_give_up {
         do_stop_playback(video_timer, window_timer, rt_handle, state_timer);
+        crate::show_toast(window_timer.clone(), msg.to_string());
+    }
+    if let Some(msg) = no_sound {
         crate::show_toast(window_timer.clone(), msg.to_string());
     }
     if let Some(url) = trailer_failed {
@@ -2442,6 +2497,28 @@ mod tests {
         assert_eq!(stalled_since_load(Some(s(12.4)), None), 12.4);
         // Stuck 5 s after a quick load: a stall.
         assert_eq!(stalled_since_load(Some(s(5.0)), Some(s(60.0))), 5.0);
+    }
+
+    #[test]
+    fn a_closed_sound_output_is_tried_every_second_then_less_often() {
+        let wait = |step, busy, retries| {
+            let at = Instant::now();
+            audio_retry_wait(&AudioFailure {
+                at,
+                busy,
+                retries,
+                step,
+            })
+            .map(|d| d.as_millis())
+        };
+        let round = |retries| {
+            wait(AudioRetry::Failed, true, retries).unwrap()
+                + wait(AudioRetry::Off, true, retries).unwrap()
+        };
+        assert_eq!((round(0), round(9), round(10)), (1000, 1000, 10_300));
+        // Refused, not busy: mpv's own fallback comes first.
+        assert_eq!(wait(AudioRetry::Failed, false, 0), Some(2000));
+        assert_eq!(wait(AudioRetry::Trying, true, 3), None);
     }
 
     #[test]
