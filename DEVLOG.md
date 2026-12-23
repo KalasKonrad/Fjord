@@ -3696,6 +3696,16 @@ The state (page, results, "loading") is now written in the same UI-thread closur
 
 Tests: `filters_apply_to_search_results`, `autofill_stops_with_a_narrow_filter` (search.rs), on `commit_search_page` and `refilter_search`; the requests around them aren't covered.
 
+### A film's collection row right after the start (2026-12-23, branch `release-0.5.3`)
+
+The same mistake as in the entry above, in `spawn_collection`: the map film → collection is fetched after the login, and a page opened earlier waits for it, 10 × 500 ms. After each wait it asked the window whether the page still showed this film — on a Tokio worker, where the window is always "gone". So it gave up after the first 500 ms.
+
+`wait_for_collection` asks the session instead; whether the page is still the film's is checked where the row is set, on the UI thread, as before. It waits up to 30 s: the map takes one request per collection, and the server's disks alone can take 15 s to wake up.
+
+Both rows' lists (collection, More Like This) are only cached for the session they were fetched in.
+
+Test: `a_film_waits_for_the_collections` (detail.rs).
+
 ### Two error texts (2026-12-23, branch `release-0.5.3`)
 
 Settings' "Remember this login" said "Incorrect password" for every failure; only a 401 means that, the rest goes through the pickers' `switch_error_message`. The Bonfire group screen showed `{e:#}`, i.e. the request URL for a request that got no answer; it uses `short_error` like the toasts.

@@ -94,6 +94,9 @@ are bumped together as one step, not separately.
   bring the hidden titles back. With a narrow filter Fjord looks through up to
   ten more pages of results by itself. Clearing the search with filters on
   shows the filtered titles again instead of an empty page.
+- **Fixed: a film's collection was missing right after the start.** When you
+  opened a film before Fjord had read the collections, the row with the other
+  films of its collection didn't come. It now shows as soon as they're there.
 - **Fixed: Back while a page loads.** Pressing Back during the loading circle
   could still open the actor, album, artist, collection, season or Discover
   title a few seconds later, and Play on the film or show you were on did

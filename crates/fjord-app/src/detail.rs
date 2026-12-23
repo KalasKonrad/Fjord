@@ -8,8 +8,8 @@
 //                       Session-guarded; not shown after a cancel (page_open.rs), a failure ends
 //                       only its own loading overlay
 //     spawn_similar     "More Like This" (similar_items_cache)
-//     spawn_collection  BoxSet siblings (retries while movie_collections builds;
-//                       boxset_items_cache)
+//     spawn_collection  BoxSet siblings (boxset_items_cache); wait_for_collection = the film's
+//                       collection, waiting while movie_collections is still being fetched
 //     spawn_recommended "Recommended": Seerr/TMDB recommendations not in the library
 //   open_detail         routes by item_type ("Series" → open_series_screen); resets UI state;
 //                       loading overlay only on an item_detail_cache miss; page shown after
@@ -53,6 +53,35 @@ use crate::series::open_series_screen;
 use crate::{CardItem, CastMember, MainWindow};
 
 // ── Shared helpers ────────────────────────────────────────────────────────────
+
+/// How often wait_for_collection looks, 500 ms apart: 30 s, for a server whose disks are asleep.
+const COLLECTION_MAP_TRIES: u32 = 60;
+
+/// The collection (id, name) a film belongs to. The map (FjordState.movie_collections) is fetched
+/// after every login, one request per collection: a page opened before it's there waits for it. The
+/// caller's commit checks that the page is still the film's — this runs on a Tokio worker, where
+/// the window can't be asked (`Weak::upgrade()` is None).
+async fn wait_for_collection(
+    state: &Mutex<FjordState>,
+    client: &Arc<fjord_api::JellyfinClient>,
+    id: &str,
+) -> Option<(String, String)> {
+    for _ in 0..COLLECTION_MAP_TRIES {
+        if !crate::session_current(state, client) {
+            return None;
+        }
+        {
+            // Both under one lock: the map can be filled between two.
+            let s = state.lock().unwrap();
+            let found = s.movie_collections.get(id).cloned();
+            if found.is_some() || !s.movie_collections.is_empty() {
+                return found;
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+    None
+}
 
 /// Fetch poster images for `items` in parallel (up to 6 concurrent).
 /// Returns one entry per item; `None` means no image or decode failed.
@@ -428,6 +457,9 @@ impl DetailCtx {
                     }
                 },
             };
+            if !crate::session_current(&state, &client) {
+                return;
+            }
             state
                 .lock()
                 .unwrap()
@@ -489,37 +521,7 @@ impl DetailCtx {
         let ww = self.ww.clone();
         let state = Arc::clone(&self.state);
         self.rt.spawn(async move {
-            // movie_collections is populated async after login; retry until the map is built.
-            // Both facts (hit + is_empty) are read under a single lock hold to avoid the TOCTOU
-            // race where the map could be populated between two separate lock acquisitions.
-            let boxset = {
-                let mut retries = 0u32;
-                loop {
-                    let (result, map_empty) = {
-                        let s = state.lock().unwrap();
-                        (
-                            s.movie_collections.get(&id).cloned(),
-                            s.movie_collections.is_empty(),
-                        )
-                    };
-                    if let Some(bs) = result {
-                        break Some(bs);
-                    }
-                    if !map_empty || retries >= 10 {
-                        break None;
-                    }
-                    retries += 1;
-                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-                    // Bail early if the detail page moved on to a different item.
-                    if ww
-                        .upgrade()
-                        .is_none_or(|w| AppState::get(&w).get_detail_id().as_str() != id)
-                    {
-                        break None;
-                    }
-                }
-            };
-            let Some((bs_id, bs_name)) = boxset else {
+            let Some((bs_id, bs_name)) = wait_for_collection(&state, &client, &id).await else {
                 return;
             };
             let cached = state.lock().unwrap().boxset_items_cache.get(&bs_id);
@@ -534,6 +536,9 @@ impl DetailCtx {
                     }
                 },
             };
+            if !crate::session_current(&state, &client) {
+                return;
+            }
             state
                 .lock()
                 .unwrap()
@@ -1485,5 +1490,44 @@ mod tests {
             fix_trailer_focus(&g);
             assert_eq!(g.get_detail_focused_btn(), outside);
         }
+    }
+
+    /// A film opened right after the start: its collection is found once the map is there, however
+    /// long that takes (it used to give up after the first half second). A film without one is
+    /// known at once, and a sign-out ends the wait.
+    #[test]
+    fn a_film_waits_for_the_collections() {
+        let client = |user: &str| {
+            let url = "http://jellyfin.invalid".parse().unwrap();
+            let c = fjord_api::JellyfinClient::new(url, user.into(), "t".into(), "d".into());
+            Arc::new(c.unwrap())
+        };
+        let jf = client("a");
+        let state = Arc::new(Mutex::new(FjordState::new()));
+        state.lock().unwrap().client = Some(Arc::clone(&jf));
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let wait = |id: &'static str| {
+                let (state, jf) = (Arc::clone(&state), Arc::clone(&jf));
+                tokio::spawn(async move { wait_for_collection(&state, &jf, id).await })
+            };
+            let found = wait("film");
+            tokio::time::sleep(std::time::Duration::from_millis(700)).await;
+            assert!(!found.is_finished());
+            let set = ("set".to_string(), "A collection".to_string());
+            state
+                .lock()
+                .unwrap()
+                .movie_collections
+                .insert("film".into(), set.clone());
+            assert_eq!(found.await.unwrap(), Some(set));
+            assert_eq!(wait("another").await.unwrap(), None);
+
+            state.lock().unwrap().movie_collections.clear();
+            let gone = wait("film");
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            state.lock().unwrap().client = Some(client("b"));
+            assert_eq!(gone.await.unwrap(), None);
+        });
     }
 }
