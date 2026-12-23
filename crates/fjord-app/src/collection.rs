@@ -4,7 +4,8 @@
 //                           boxset_items_cache + item_detail_cache (loading overlay only on a
 //                           miss); fetch BoxSet items + poster + detail in parallel (cached parts
 //                           skip the network), overview/favourite/played from the detail, backdrop
-//                           when tagged; generation + session guards, toast on error; one commit
+//                           when tagged; generation + session + page_open guards, toast on error
+//                           (not after a cancel); one commit
 //                           shows the page; a cache hit revalidates (spawn_collection_revalidate);
 //                           spawns spawn_missing_items
 //   spawn_missing_items     "Missing From This Collection" row: TMDB collection id (BoxSet
@@ -30,6 +31,8 @@ use crate::AppState;
 use crate::MainWindow;
 use crate::config::FjordState;
 use crate::detail::{fetch_card_posters, items_to_cards};
+use crate::keys::StackScreen;
+use crate::page_open;
 use crate::poster::{
     decode_backdrop_buffer, decode_poster_buffer, fetch_backdrop_cached_tagged, fetch_poster_cached,
 };
@@ -62,8 +65,9 @@ pub(crate) fn open_collection_screen(
 
     // Increment the open-generation counter and capture it so async tasks can
     // detect when they've been superseded (even by a re-open of the same collection).
-    let generation = if let Some(w) = ww.upgrade() {
+    let (generation, ticket) = if let Some(w) = ww.upgrade() {
         let g = AppState::get(&w);
+        let ticket = page_open::begin(&g, StackScreen::Collection, !is_cache_hit);
         g.set_collection_id(id.as_str().into());
         g.set_collection_title(title.as_str().into());
         g.set_collection_overview("".into());
@@ -78,16 +82,12 @@ pub(crate) fn open_collection_screen(
         g.set_collection_back_focused(false);
         g.set_collection_missing(ModelRc::new(VecModel::default()));
         g.set_collection_missing_focused(-1);
-        g.set_app_loading_progress(0.0);
-        if !is_cache_hit {
-            g.set_app_content_loading(true);
-        }
         // show-collection is deferred until the async task has all data ready
         let next = g.get_collection_open_gen() + 1;
         g.set_collection_open_gen(next);
-        next
+        (next, ticket)
     } else {
-        -1 // window gone; async task will abort on the generation check
+        (-1, 0) // window gone; async task will abort on the generation check
     };
 
     let id2 = id.clone();
@@ -141,7 +141,7 @@ pub(crate) fn open_collection_screen(
                 if let Some(w) = ww_err.upgrade() {
                     let g = AppState::get(&w);
                     if g.get_collection_open_gen() == generation {
-                        g.set_app_content_loading(false);
+                        page_open::failed(&g, StackScreen::Collection, ticket);
                     }
                 }
             });
@@ -168,15 +168,16 @@ pub(crate) fn open_collection_screen(
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(w) = ww_err.upgrade() {
                         let g = AppState::get(&w);
-                        if g.get_collection_open_gen() == generation {
-                            g.set_app_content_loading(false);
+                        if g.get_collection_open_gen() == generation
+                            && page_open::failed(&g, StackScreen::Collection, ticket)
+                        {
+                            crate::show_toast(
+                                ww_err,
+                                "Couldn't load collection — check your server connection".into(),
+                            );
                         }
                     }
                 });
-                crate::show_toast(
-                    ww_task,
-                    "Couldn't load collection — check your server connection".into(),
-                );
                 return;
             }
         };
@@ -190,7 +191,7 @@ pub(crate) fn open_collection_screen(
 
             // Stale-request guard: abort if superseded by any newer open (same or different
             // collection).
-            if g.get_collection_open_gen() != generation {
+            if g.get_collection_open_gen() != generation || !page_open::wanted(ticket) {
                 return;
             }
             // Session guard: the generation counter only catches a re-open of this screen — a stale
@@ -243,7 +244,7 @@ pub(crate) fn open_collection_screen(
                 .unwrap_or(title2.as_str());
             g.set_collection_title(name.into());
             g.set_app_content_loading(false);
-            crate::keys::open_screen(&g, crate::keys::StackScreen::Collection);
+            crate::keys::open_screen(&g, StackScreen::Collection);
             w.invoke_grab_keyboard_focus();
         });
     });

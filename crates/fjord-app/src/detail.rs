@@ -5,7 +5,8 @@
 //     spawn_main        metadata + poster in parallel (no get_item_detail call on a cache hit),
 //                       backdrop, cast portraits; one commit shows the page fully loaded; caches
 //                       the detail in item_detail_cache; starts the Trailer check for a movie.
-//                       Session-guarded
+//                       Session-guarded; not shown after a cancel (page_open.rs), a failure ends
+//                       only its own loading overlay
 //     spawn_similar     "More Like This" (similar_items_cache)
 //     spawn_collection  BoxSet siblings (retries while movie_collections builds;
 //                       boxset_items_cache)
@@ -42,6 +43,8 @@ use tracing::{debug, warn};
 
 use crate::AppState;
 use crate::config::{FjordState, fmt_resume_label};
+use crate::keys::StackScreen;
+use crate::page_open;
 use crate::poster::{
     decode_backdrop_buffer, decode_poster_buffer, fetch_backdrop_cached_tagged,
     fetch_poster_cached, fetch_poster_cached_tagged,
@@ -125,6 +128,8 @@ struct DetailCtx {
     // call: `revalidate=true` always fetches fresh (cached_detail None) and patches fields in
     // place, without touching show-detail/app-content-loading/app-loading-progress.
     revalidate: bool,
+    // This open's page_open ticket (not asked on a revalidate: it only patches a shown page).
+    ticket: i32,
 }
 
 impl DetailCtx {
@@ -135,7 +140,7 @@ impl DetailCtx {
         let state = Arc::clone(&self.state);
         let rt = self.rt.clone();
         let cached = self.cached_detail.clone();
-        let revalidate = self.revalidate;
+        let (revalidate, ticket) = (self.revalidate, self.ticket);
         let rt_trailer = rt.clone();
         rt.spawn(async move {
             // Fetch metadata and poster in parallel; skip the network call for
@@ -154,9 +159,12 @@ impl DetailCtx {
                     warn!("get_item_detail {}: {:#}", id, e);
                     if !revalidate {
                         let ww_err = ww.clone();
+                        let id_err = id.clone();
                         let _ = slint::invoke_from_event_loop(move || {
-                            if let Some(w) = ww_err.upgrade() {
-                                AppState::get(&w).set_app_content_loading(false);
+                            let Some(w) = ww_err.upgrade() else { return };
+                            let g = AppState::get(&w);
+                            if g.get_detail_id().as_str() == id_err {
+                                page_open::failed(&g, StackScreen::Detail, ticket);
                             }
                         });
                         if crate::is_not_found(&e) {
@@ -319,7 +327,9 @@ impl DetailCtx {
             let ww2 = ww.clone();
             slint::invoke_from_event_loop(move || {
                 let Some(w) = ww2.upgrade() else { return };
-                if AppState::get(&w).get_detail_id().as_str() != id_c {
+                if AppState::get(&w).get_detail_id().as_str() != id_c
+                    || (!revalidate && !page_open::wanted(ticket))
+                {
                     return;
                 }
                 // Session guard: the id check above misses the same id reopened under a new
@@ -375,7 +385,7 @@ impl DetailCtx {
                 }
                 // Show the detail page and clear the loading overlay.
                 if !revalidate {
-                    crate::keys::open_screen(&g, crate::keys::StackScreen::Detail);
+                    crate::keys::open_screen(&g, StackScreen::Detail);
                     g.set_app_content_loading(false);
                     g.set_app_loading_progress(0.0);
                     w.invoke_grab_keyboard_focus();
@@ -643,14 +653,12 @@ pub(crate) fn open_detail(
     drop(s);
     debug!("open_detail({id}): cache_hit={}", cached_detail.is_some());
 
+    let mut ticket = 0;
     if let Some(w) = ww.upgrade() {
         let g = AppState::get(&w);
         // Don't show the detail page yet — spawn_main will set show_detail=true
         // and clear app-content-loading once metadata + poster + backdrop are ready.
-        if cached_detail.is_none() {
-            g.set_app_content_loading(true);
-        }
-        g.set_app_loading_progress(0.0);
+        ticket = page_open::begin(&g, StackScreen::Detail, cached_detail.is_none());
         g.set_detail_id(id.as_str().into());
         g.set_detail_scroll(0.0);
         g.set_detail_item_type("".into());
@@ -689,6 +697,7 @@ pub(crate) fn open_detail(
         state: Arc::clone(&state),
         cached_detail,
         revalidate: false,
+        ticket,
     };
     ctx.spawn_main();
     ctx.spawn_similar();
@@ -704,6 +713,7 @@ pub(crate) fn open_detail(
             state,
             cached_detail: None,
             revalidate: true,
+            ticket,
         };
         revalidate_ctx.spawn_main();
     }

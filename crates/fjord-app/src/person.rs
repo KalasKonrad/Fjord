@@ -4,7 +4,8 @@
 //                       app-content-loading only on a miss), then show; spawns spawn_other_work;
 //                       a cache hit revalidates (spawn_person_revalidate). person-loaded = the
 //                       filmography arrived (the "None of their titles…" line; never for
-//                       open_person_screen_tmdb). Session-guarded. The name
+//                       open_person_screen_tmdb). Session-guarded, and (both ways in) not shown
+//                       after a cancel (page_open.rs). The name
 //                       comes from the server's detail (opened through open_item.rs's router)
 //   resolve_person_tmdb_id  Jellyfin person → TMDB person id (ProviderIds, else a Seerr name
 //                       search); cached incl. misses in person_tmdb_id_cache
@@ -30,6 +31,8 @@ use crate::AppState;
 use crate::config::FjordState;
 use crate::detail::{fetch_card_posters, items_to_cards};
 use crate::discover;
+use crate::keys::StackScreen;
+use crate::page_open;
 use crate::poster::{decode_poster_buffer, fetch_poster_cached};
 use crate::{CardItem, MainWindow};
 
@@ -59,8 +62,10 @@ pub(crate) fn open_person_screen(
     let is_cache_hit = cached_detail.is_some() && cached_film.is_some();
     tracing::debug!("open_person_screen({id}): cache_hit={is_cache_hit}");
 
+    let mut ticket = 0;
     if let Some(w) = ww.upgrade() {
         let g = AppState::get(&w);
+        ticket = page_open::begin(&g, StackScreen::Person, !is_cache_hit);
         g.set_person_id(id.as_str().into());
         g.set_person_name(name.as_str().into());
         g.set_person_bio("".into());
@@ -72,10 +77,6 @@ pub(crate) fn open_person_screen(
         g.set_person_other_work(ModelRc::new(VecModel::<CardItem>::default()));
         g.set_person_other_work_focused(0);
         g.set_person_in_other_work_row(false);
-        if !is_cache_hit {
-            g.set_app_content_loading(true);
-        }
-        g.set_app_loading_progress(0.0);
     }
 
     let ww2 = ww.clone();
@@ -155,6 +156,9 @@ pub(crate) fn open_person_screen(
                 debug!("open_person_screen({id_guard}): commit skipped — person-id changed to {current_id:?} meanwhile");
                 return;
             }
+            if !page_open::wanted(ticket) {
+                return;
+            }
             // Session guard: the id check above catches most stale results (reset_session_state
             // clears person-id), but not the same id reopened under a new profile before this fetch
             // resolves.
@@ -174,7 +178,7 @@ pub(crate) fn open_person_screen(
                 g.set_person_filmography(crate::apply_cards_preserving_identity(&g.get_person_filmography(), fresh));
             }
             g.set_person_loaded(film_known);
-            crate::keys::open_screen(&g, crate::keys::StackScreen::Person);
+            crate::keys::open_screen(&g, StackScreen::Person);
             g.set_app_content_loading(false);
             g.set_app_loading_progress(0.0);
             w.invoke_grab_keyboard_focus();
@@ -524,6 +528,7 @@ fn open_person_screen_tmdb(
         return;
     };
     let synthetic_id = format!("tmdb:{tmdb_id}");
+    let mut ticket = 0;
     if let Some(w) = ww.upgrade() {
         let g = AppState::get(&w);
         // A repeat press for the same target while one is resolving is a no-op: overlapping fetches
@@ -532,6 +537,7 @@ fn open_person_screen_tmdb(
         if g.get_person_id().as_str() == synthetic_id && g.get_app_content_loading() {
             return;
         }
+        ticket = page_open::begin(&g, StackScreen::Person, true);
         g.set_person_id(synthetic_id.as_str().into());
         g.set_person_name(name.as_str().into());
         g.set_person_bio("".into());
@@ -543,8 +549,6 @@ fn open_person_screen_tmdb(
         g.set_person_other_work(ModelRc::new(VecModel::<CardItem>::default()));
         g.set_person_other_work_focused(0);
         g.set_person_in_other_work_row(false);
-        g.set_app_content_loading(true);
-        g.set_app_loading_progress(0.0);
     }
     let ww2 = ww.clone();
     let seerr2 = Arc::clone(&seerr);
@@ -599,7 +603,7 @@ fn open_person_screen_tmdb(
                 return;
             }
             let g = AppState::get(&w);
-            if g.get_person_id().as_str() != synthetic_id {
+            if g.get_person_id().as_str() != synthetic_id || !page_open::wanted(ticket) {
                 return;
             }
             if !bio.is_empty() {
@@ -611,7 +615,7 @@ fn open_person_screen_tmdb(
             }
             let cards = discover::discover_cards_from(ready);
             g.set_person_other_work(ModelRc::new(VecModel::from(cards)));
-            crate::keys::open_screen(&g, crate::keys::StackScreen::Person);
+            crate::keys::open_screen(&g, StackScreen::Person);
             g.set_app_content_loading(false);
             g.set_app_loading_progress(0.0);
             w.invoke_grab_keyboard_focus();

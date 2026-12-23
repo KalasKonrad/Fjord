@@ -6,7 +6,9 @@
 //                              a local match opens the Jellyfin item (detail::open_detail); otherwise
 //                              fetch movie/tv detail, poster, backdrop and both tiers' tags/quality
 //                              profiles (best-effort), then cast portraits + season posters (bounded
-//                              concurrency); generation-guarded. PostOpenAction: OpenRequestOptions
+//                              concurrency); generation- and page_open-guarded, and a page closed while
+//                              it refilled in place stays closed; request_page_failed ends only its own
+//                              overlay (and the spinner still to come). PostOpenAction: OpenRequestOptions
 //                              (open the modal when the fetch lands), EditRequest(id) (fetch the request,
 //                              pre-select its profile/tags/seasons; the modal hides Quality and PUTs),
 //                              OpenRequestOptionsPreselect(seasons) (new request, only those seasons).
@@ -28,6 +30,8 @@
 //   fix_detail_btn_focus       keeps request-detail-btn-focused on an existing button
 // ─────────────────────────────────────────────────────────────────────────────
 use super::*;
+use crate::keys::StackScreen;
+use crate::page_open;
 
 // ── Request detail ──────────────────────────────────────────────────────────
 
@@ -579,7 +583,7 @@ pub(crate) fn open_request_options_modal(g: &AppState) {
     let zones = existing_option_zones(g);
     g.set_request_options_zone(zones.first().copied().unwrap_or(0));
     g.set_request_options_confirm_focused(1);
-    crate::keys::open_screen(g, crate::keys::StackScreen::RequestOptions);
+    crate::keys::open_screen(g, StackScreen::RequestOptions);
 }
 
 pub(crate) fn open_discover_item(
@@ -652,11 +656,19 @@ pub(crate) fn open_discover_item_ex(
     };
     let is_session_auth = client.is_session_auth();
 
-    let generation = {
+    // `in_place`: opened from this very page (a recommendation). It refills on the screen, without
+    // the overlay, so Back closes it instead of cancelling the load.
+    let (generation, ticket, in_place) = {
         let Some(w) = ww.upgrade() else { return };
-        reset_request_page(&AppState::get(&w), &media_type, tmdb_id)
+        let g = AppState::get(&w);
+        let in_place = g.get_show_request_detail();
+        let ticket = page_open::begin(&g, StackScreen::RequestDetail, false);
+        let generation = reset_request_page(&g, &media_type, tmdb_id);
+        (generation, ticket, in_place)
     };
-    spawn_delayed_spinner(&ww, &rt, generation);
+    if !in_place {
+        spawn_delayed_spinner(&ww, &rt, generation, ticket);
+    }
 
     let media_type2 = media_type.clone();
     let rt_trailer = rt.clone();
@@ -676,17 +688,23 @@ pub(crate) fn open_discover_item_ex(
         )
         .await
         else {
+            request_page_failed(ww, generation, ticket);
             return;
         };
         let Some(images) = fetch_page_images(&fields, &media_type2, tmdb_id).await else {
+            request_page_failed(ww, generation, ticket);
             return;
         };
 
         let _ = slint::invoke_from_event_loop(move || {
             let Some(w) = ww.upgrade() else { return };
             let g = AppState::get(&w);
-            if g.get_request_detail_open_gen() != generation {
-                return; // superseded by a rapid re-open of a different item
+            if g.get_request_detail_open_gen() != generation || !page_open::wanted(ticket) {
+                return; // superseded by a rapid re-open of a different item, or cancelled
+            }
+            if in_place && !g.get_show_request_detail() {
+                debug!("request page: closed while it loaded — not shown");
+                return;
             }
             // show-request-detail is set at open time; reset_session_state clears it on
             // sign-out/profile switch, and this guard keeps the fetch from refilling the hidden
@@ -708,12 +726,25 @@ pub(crate) fn open_discover_item_ex(
             // Show the screen and clear the overlay now that the main content has landed (like
             // the native detail screens). Before the match below, so a failing follow-up action
             // (e.g. EditRequest's fetch) still leaves the loaded content visible.
-            crate::keys::open_screen(&g, crate::keys::StackScreen::RequestDetail);
+            crate::keys::open_screen(&g, StackScreen::RequestDetail);
             g.set_app_content_loading(false);
             g.set_app_loading_progress(0.0);
             w.invoke_grab_keyboard_focus();
             apply_post_action(&g, post_action, editing_request_result, &ww);
         });
+    });
+}
+
+/// Ends the loading overlay of a page that couldn't be loaded — only its own.
+fn request_page_failed(ww: Weak<MainWindow>, generation: i32, ticket: i32) {
+    let _ = slint::invoke_from_event_loop(move || {
+        let Some(w) = ww.upgrade() else { return };
+        let g = AppState::get(&w);
+        if g.get_request_detail_open_gen() == generation {
+            // Failed before the delayed spinner: it must not come on any more.
+            g.set_request_detail_open_gen(generation + 1);
+            page_open::failed(&g, StackScreen::RequestDetail, ticket);
+        }
     });
 }
 
@@ -783,7 +814,12 @@ fn reset_request_page(g: &AppState, media_type: &str, tmdb_id: i64) -> i32 {
 }
 
 // ── spawn_delayed_spinner ─────────────────────────────────────────────────────
-fn spawn_delayed_spinner(ww: &Weak<MainWindow>, rt: &tokio::runtime::Handle, generation: i32) {
+fn spawn_delayed_spinner(
+    ww: &Weak<MainWindow>,
+    rt: &tokio::runtime::Handle,
+    generation: i32,
+    ticket: i32,
+) {
     // Delayed spinner-show — see reset_request_page's loading-overlay comment. Only
     // actually flips app-content-loading on if, once the short window
     // elapses, this exact open (generation still matches — a newer open, or this
@@ -798,7 +834,10 @@ fn spawn_delayed_spinner(ww: &Weak<MainWindow>, rt: &tokio::runtime::Handle, gen
         let _ = slint::invoke_from_event_loop(move || {
             let Some(w) = ww_spin.upgrade() else { return };
             let g = AppState::get(&w);
-            if g.get_request_detail_open_gen() == generation && !g.get_show_request_detail() {
+            if g.get_request_detail_open_gen() == generation
+                && page_open::wanted(ticket)
+                && !g.get_show_request_detail()
+            {
                 g.set_app_content_loading(true);
             }
         });
@@ -810,7 +849,7 @@ type TierItems = (TagProfileItems, TagProfileItems);
 
 // ── fetch_request_page ────────────────────────────────────────────────────────
 /// Off the UI thread: the item's details, both tiers' tags/profiles and (EditRequest) the request.
-/// None after a failed detail fetch (already reported, the overlay cleared).
+/// None after a failed detail fetch (already reported).
 async fn fetch_request_page(
     client: &Arc<fjord_seerr::SeerrClient>,
     state: &Arc<Mutex<FjordState>>,
@@ -865,15 +904,6 @@ async fn fetch_request_page(
         Ok(f) => f,
         Err(e) => {
             handle_seerr_error(state, ww, is_session_auth, "Couldn't load details", &e);
-            // A failed detail fetch never reaches the commit closure that
-            // would otherwise clear this — same fix shape as detail.rs's
-            // own open_detail on its equivalent error path.
-            let ww_err = ww.clone();
-            let _ = slint::invoke_from_event_loop(move || {
-                if let Some(w) = ww_err.upgrade() {
-                    AppState::get(&w).set_app_content_loading(false);
-                }
-            });
             return None;
         }
     };

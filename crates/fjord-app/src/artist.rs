@@ -5,7 +5,8 @@
 //                        artist albums + portrait + detail + the folder's loose tracks
 //                        (get_folder_tracks → artist-tracks) in parallel (cached parts skip the
 //                        network); CardItem model with posters via apply_cards_preserving_identity;
-//                        a generation- and session-guarded commit shows the page
+//                        a generation-, session- and page_open-guarded commit shows the page (a
+//                        cancelled open neither shows nor reports an error)
 //   artist_meta          "7 albums" (+ " · 4 tracks")
 //   handle_key           keyboard dispatch: header (← Back / ▶ + ♥ / bio: keys::header_keys, shared
 //                        with the album page) / album grid / Tracks; Up from row 0 →
@@ -21,6 +22,8 @@ use slint::{Global, Model, ModelRc, VecModel};
 use tracing::warn;
 
 use crate::config::FjordState;
+use crate::keys::StackScreen;
+use crate::page_open;
 use crate::poster::{decode_poster_buffer, fetch_poster_cached, fetch_poster_cached_tagged};
 use crate::{AppState, CardItem, MainWindow};
 
@@ -60,8 +63,9 @@ pub(crate) fn open_artist_screen(
     let is_cache_hit = cached_albums.is_some() && cached_detail.is_some();
     tracing::debug!("open_artist_screen({id}): cache_hit={is_cache_hit}");
 
-    let generation = if let Some(w) = ww.upgrade() {
+    let (generation, ticket) = if let Some(w) = ww.upgrade() {
         let g = AppState::get(&w);
+        let ticket = page_open::begin(&g, StackScreen::Artist, !is_cache_hit);
         g.set_artist_id(id.as_str().into());
         g.set_artist_title(title.as_str().into());
         g.set_artist_overview("".into());
@@ -76,13 +80,9 @@ pub(crate) fn open_artist_screen(
         g.set_artist_btn_focused(-1);
         g.set_artist_is_favorite(false);
         g.set_artist_overview_expanded(false);
-        g.set_app_loading_progress(0.0);
-        if !is_cache_hit {
-            g.set_app_content_loading(true);
-        }
         let next = g.get_artist_open_gen() + 1;
         g.set_artist_open_gen(next);
-        next
+        (next, ticket)
     } else {
         return;
     };
@@ -137,7 +137,7 @@ pub(crate) fn open_artist_screen(
                 if let Some(w) = ww_err.upgrade() {
                     let g = AppState::get(&w);
                     if g.get_artist_open_gen() == generation {
-                        g.set_app_content_loading(false);
+                        page_open::failed(&g, StackScreen::Artist, ticket);
                     }
                 }
             });
@@ -149,15 +149,16 @@ pub(crate) fn open_artist_screen(
             Ok(v) => v,
             Err(e) => {
                 warn!("open_artist_screen get_artist_albums({}): {:#}", id2, e);
-                crate::show_toast(
-                    ww2,
-                    "Couldn't load artist — check your server connection".into(),
-                );
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(w) = ww.upgrade() {
                         let g = AppState::get(&w);
-                        if g.get_artist_open_gen() == generation {
-                            g.set_app_content_loading(false);
+                        if g.get_artist_open_gen() == generation
+                            && page_open::failed(&g, StackScreen::Artist, ticket)
+                        {
+                            crate::show_toast(
+                                ww,
+                                "Couldn't load artist — check your server connection".into(),
+                            );
                         }
                     }
                 });
@@ -239,7 +240,7 @@ pub(crate) fn open_artist_screen(
         let _ = slint::invoke_from_event_loop(move || {
             let Some(w) = ww2.upgrade() else { return };
             let g = AppState::get(&w);
-            if g.get_artist_open_gen() != generation {
+            if g.get_artist_open_gen() != generation || !page_open::wanted(ticket) {
                 return;
             }
             // Session guard (Bonfire Phase 1, step 8 audit, 2026-08-09) —
@@ -300,7 +301,7 @@ pub(crate) fn open_artist_screen(
             g.set_artist_focused(0);
             g.set_artist_back_focused(false);
             g.set_app_content_loading(false);
-            crate::keys::open_screen(&g, crate::keys::StackScreen::Artist);
+            crate::keys::open_screen(&g, StackScreen::Artist);
             w.invoke_grab_keyboard_focus();
         });
     });

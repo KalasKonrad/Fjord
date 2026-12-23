@@ -3647,6 +3647,24 @@ A read-through of the whole diff `v0.5.2..HEAD` before the release (the HTPC's a
 
 Tests: `an_empty_grid_shows_no_old_cards`, `tab_waits_for_the_grid` (keys/library.rs), `a_mixed_library_narrows_films_and_shows`, `the_shown_grid_keeps_its_entry` with Playlists (libraries.rs), `options_only_where_menu_opens_one` (key_hints.rs). Sidebar (4 and 14 entries, with and without the music bar, five cursor places) and season page checked in offscreen screenshots at 1280x720. The two Quick Connect fixes and the late /UserViews answer are from reading the code only.
 
+### Back while a page loads (2026-12-23, branch `release-0.5.3`)
+
+Found by a second read-through of the page code (a local model listed every closure that can land late; each finding was then checked by hand). Back during the loading overlay is the `loading` raw tier; it cleared `detail-id` and `series-id`, "so any still-running fetch sees a stale check and exits". That was right when Detail and Series were the only pages, and wrong in two ways since:
+
+- **The cancelled page still opened.** Person, season, artist, album and collection compare their own id or `*-open-gen`, Discover's request page its generation — none of which the cancel touched. The fetch landed a few seconds later and put the page up.
+- **The page underneath lost its id.** With a film's page open and an actor loading, the cancel cleared the *film's* `detail-id`. The page stayed on the screen, but Play, ♥ and ✓ read the id: nothing happened, no error. In the code since v0.2.2.
+- Smaller: artist, album and collection showed "Couldn't load …" for a page that had been cancelled; Detail's and the request page's failure cleared the loading overlay without asking whose it was; and a request that failed within the 150 ms before the request page's delayed spinner would have left that spinner on for good.
+
+**`page_open.rs`** is now the one place for this. `begin` hands out a ticket per open (and shows the overlay), `cancel` marks every ticket so far, and the commit asks `wanted(ticket)` next to its own id/generation check, which still answers a different question ("did a newer open of the same page come?"). A cancel clears the ids of pages that aren't shown and leaves the shown ones alone.
+
+One case is left where the page on the screen can't stay as it is: a film opened from another film's More Like This uses the same page, and its fields are overwritten when the load starts. `begin` notes the shown page's id first; a cancel or a failure opens that one again (normally from the caches), and `open_screen` lets it keep its place in the stack. If that is cancelled or fails too, the page closes — no loop. Keeping a copy of every field was the alternative; each new one would be easily forgotten.
+
+The request page opened from its own recommendations refills in place without an overlay, so Back closes it instead of cancelling; the landing fetch then opened it again. It now stays closed. It isn't noted for being put back.
+
+Not covered: a page opened from the cache has no overlay, so Back in the moment before it shows goes to the page underneath, and the new page still opens.
+
+Tests in page_open.rs: `back_while_loading_leaves_the_page_underneath_alone`, `a_page_overwritten_by_a_cancelled_one_is_put_back`, `a_failed_page_ends_only_its_own_overlay` (real window, the key through the raw tiers). They drive page_open and the stack, not the pages' own fetches.
+
 ### The key hints get their own strip (2026-12-22, branch `release-0.5.3`)
 
 User: the hints need their own space, they sit on top of things on some pages — and "don't forget the account picker, profile picker and login screen" (there the pill covered the Quit button). Until now the pill floated over whatever was in the bottom-right corner, with one exception per overlay (`gate48` faded it away over the busiest ones).

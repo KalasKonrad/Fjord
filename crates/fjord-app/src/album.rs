@@ -10,7 +10,8 @@
 //   open_music_screen     reset the album props, bump album-open-gen, check container_tracks_cache
 //                         (the title comes from the fetched detail's Name — callers may only know the id)
 //                         + item_detail_cache (loading overlay only on a miss); tracks + cover in
-//                         parallel; generation- and session-guarded commit shows the page (and sets
+//                         parallel; generation-, session- and page_open-guarded (a cancelled open
+//                         neither shows nor reports an error) commit shows the page (and sets
 //                         album-loaded — the empty-playlist line); a cache hit revalidates
 //   handle_key            header (← Back / ▶ + ♥ / bio: keys::header_keys, shared with the artist
 //                         page) / track list; Up from track 0 → keys::list_up_to_header; C →
@@ -28,6 +29,8 @@ use slint::{Global, Model, ModelRc, VecModel};
 use tracing::warn;
 
 use crate::config::FjordState;
+use crate::keys::StackScreen;
+use crate::page_open;
 use crate::playback::fmt_secs;
 use crate::poster::{decode_poster_buffer, fetch_poster_cached};
 use crate::{AppState, MainWindow};
@@ -168,8 +171,9 @@ fn open_music_screen(
     let is_cache_hit = cached_tracks.is_some() && cached_detail.is_some();
     tracing::debug!("open_music_screen({id}): cache_hit={is_cache_hit}");
 
-    let generation = if let Some(w) = ww.upgrade() {
+    let (generation, ticket) = if let Some(w) = ww.upgrade() {
         let g = AppState::get(&w);
+        let ticket = page_open::begin(&g, StackScreen::Album, !is_cache_hit);
         g.set_album_id(id.as_str().into());
         g.set_album_title(title.as_str().into());
         g.set_album_is_playlist(is_playlist);
@@ -185,15 +189,11 @@ fn open_music_screen(
         g.set_album_loaded(false);
         g.set_album_focused_track(0);
         g.set_album_back_focused(false);
-        g.set_app_loading_progress(0.0);
-        if !is_cache_hit {
-            g.set_app_content_loading(true);
-        }
         let next = g.get_album_open_gen() + 1;
         g.set_album_open_gen(next);
-        next
+        (next, ticket)
     } else {
-        -1
+        (-1, 0)
     };
 
     let id2 = id.clone();
@@ -240,7 +240,7 @@ fn open_music_screen(
                 if let Some(w) = ww_err.upgrade() {
                     let g = AppState::get(&w);
                     if g.get_album_open_gen() == generation {
-                        g.set_app_content_loading(false);
+                        page_open::failed(&g, StackScreen::Album, ticket);
                     }
                 }
             });
@@ -256,16 +256,17 @@ fn open_music_screen(
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(w) = ww_err.upgrade() {
                         let g = AppState::get(&w);
-                        if g.get_album_open_gen() == generation {
-                            g.set_app_content_loading(false);
+                        if g.get_album_open_gen() == generation
+                            && page_open::failed(&g, StackScreen::Album, ticket)
+                        {
+                            let what = if is_playlist { "playlist" } else { "album" };
+                            crate::show_toast(
+                                ww_err,
+                                format!("Couldn't load {what} — check your server connection"),
+                            );
                         }
                     }
                 });
-                let what = if is_playlist { "playlist" } else { "album" };
-                crate::show_toast(
-                    ww2,
-                    format!("Couldn't load {what} — check your server connection"),
-                );
                 return;
             }
         };
@@ -289,7 +290,7 @@ fn open_music_screen(
         let _ = slint::invoke_from_event_loop(move || {
             let Some(w) = ww2.upgrade() else { return };
             let g = AppState::get(&w);
-            if g.get_album_open_gen() != generation {
+            if g.get_album_open_gen() != generation || !page_open::wanted(ticket) {
                 return;
             }
             // Session guard: the generation counter doesn't catch a sign-out/switch after this
@@ -355,7 +356,7 @@ fn open_music_screen(
             g.set_album_focused_track(0);
             g.set_album_back_focused(false);
             g.set_app_content_loading(false);
-            crate::keys::open_screen(&g, crate::keys::StackScreen::Album);
+            crate::keys::open_screen(&g, StackScreen::Album);
             w.invoke_grab_keyboard_focus();
         });
     });

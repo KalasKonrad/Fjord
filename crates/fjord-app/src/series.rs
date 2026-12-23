@@ -6,8 +6,8 @@
 //     spawn_main    detail (no network on a cache hit) + poster + seasons in parallel (seasons and
 //                   first-season episodes never cached — stale-fetch guards); backdrop, first
 //                   episodes, cast portraits; one commit shows the page fully loaded (and starts
-//                   the Trailer check), then episode thumbnails. Guarded by series_open_id and
-//                   session_current
+//                   the Trailer check), then episode thumbnails. Guarded by series_open_id,
+//                   session_current and page_open::wanted (a cancelled open)
 //     spawn_next_up next unwatched episode (always fresh) → series-has-next-up + thumb
 //     spawn_similar similar series (similar_items_cache) → series-similar row
 //   spawn_recommended       "Recommended": Seerr/TMDB recommendations not in the library
@@ -39,6 +39,8 @@ use tracing::{debug, info, warn};
 use crate::AppState;
 use crate::config::FjordState;
 use crate::detail::{fetch_card_posters, items_to_cards};
+use crate::keys::StackScreen;
+use crate::page_open;
 use crate::poster::{
     decode_backdrop_buffer, decode_poster_buffer, fetch_backdrop_cached_tagged,
     fetch_poster_cached, fetch_poster_cached_tagged,
@@ -151,6 +153,8 @@ struct SeriesCtx {
     // background-only second call fired after a cache-hit already showed
     // the page, patches fields without touching show-series/loading state.
     revalidate: bool,
+    // This open's page_open ticket (not asked on a revalidate).
+    ticket: i32,
 }
 
 impl SeriesCtx {
@@ -162,7 +166,7 @@ impl SeriesCtx {
         let state = Arc::clone(&self.state);
         let rth = self.rt.clone();
         let cached = self.cached_detail.clone();
-        let revalidate = self.revalidate;
+        let (revalidate, ticket) = (self.revalidate, self.ticket);
         self.rt.spawn(async move {
             let detail_fut = async {
                 if let Some(d) = cached {
@@ -201,9 +205,7 @@ impl SeriesCtx {
                         if AppState::get(&w).get_series_id().as_str() != id_err {
                             return;
                         }
-                        let g = AppState::get(&w);
-                        g.set_app_content_loading(false);
-                        g.set_series_id("".into());
+                        page_open::failed(&AppState::get(&w), StackScreen::Series, ticket);
                     });
                     crate::purge_deleted_item(&state, &ww, &id);
                 }
@@ -457,7 +459,9 @@ impl SeriesCtx {
             let client_guard = client.clone();
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(w) = ww.upgrade() else { return };
-                if AppState::get(&w).get_series_id().as_str() != id_guard {
+                if AppState::get(&w).get_series_id().as_str() != id_guard
+                    || (!revalidate && !page_open::wanted(ticket))
+                {
                     return;
                 }
                 // Session guard: the id check above catches most stale results (reset_session_state
@@ -520,7 +524,7 @@ impl SeriesCtx {
                 }
                 // Show the series screen and clear the loading overlay.
                 if !revalidate {
-                    crate::keys::open_screen(&g, crate::keys::StackScreen::Series);
+                    crate::keys::open_screen(&g, StackScreen::Series);
                     g.set_app_content_loading(false);
                     g.set_app_loading_progress(0.0);
                     w.invoke_grab_keyboard_focus();
@@ -869,14 +873,12 @@ pub(crate) fn open_series_screen(
         basic.as_ref().map(|i| i.name.as_str())
     );
 
+    let mut ticket = 0;
     if let Some(w) = ww.upgrade() {
         let g = AppState::get(&w);
         // Don't show the series screen yet — spawn_main will set show_series=true
         // and clear app-content-loading once metadata + poster + backdrop + episodes are ready.
-        if cached_detail.is_none() {
-            g.set_app_content_loading(true);
-        }
-        g.set_app_loading_progress(0.0);
+        ticket = page_open::begin(&g, StackScreen::Series, cached_detail.is_none());
         g.set_series_id(id.as_str().into());
         g.set_series_loading(true);
         g.set_series_in_season_row(false); // default: episode row (Next Up steals focus when it loads)
@@ -933,6 +935,7 @@ pub(crate) fn open_series_screen(
         state: Arc::clone(&state),
         cached_detail,
         revalidate: false,
+        ticket,
     };
     ctx.spawn_main();
     if is_detail_cache_hit && crate::should_revalidate(&state, &id) {
@@ -944,6 +947,7 @@ pub(crate) fn open_series_screen(
             state: Arc::clone(&state),
             cached_detail: None,
             revalidate: true,
+            ticket,
         };
         ctx_revalidate.spawn_main();
     }
@@ -955,6 +959,7 @@ pub(crate) fn open_series_screen(
         state: Arc::clone(&state),
         cached_detail: None,
         revalidate: false,
+        ticket,
     };
     ctx_nu.spawn_next_up();
     let ctx_si = SeriesCtx {
@@ -965,6 +970,7 @@ pub(crate) fn open_series_screen(
         state: Arc::clone(&state),
         cached_detail: None,
         revalidate: false,
+        ticket,
     };
     ctx_si.spawn_similar();
     spawn_recommended(

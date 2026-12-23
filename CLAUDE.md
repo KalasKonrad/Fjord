@@ -76,6 +76,7 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
 - Accounts/profiles: `auth.rs` (login + Quick Connect, `finish_session_setup`), `profile.rs` (pickers, `switch_to_profile`,
   Bonfire sync, idle lock), `profile_edit.rs`, `bonfire_admin.rs`, `secrets.rs` (secrets encrypted at rest).
 - `open_item.rs` — the item router (type → page) behind `AppState.open-detail`.
+- `page_open.rs` — an item page's way onto the screen: the loading overlay, Back while it loads, a page that fails.
 - `libraries.rs` — the sidebar's Library entries (Settings "Library shows": the type grids or the server's libraries
   from `/UserViews`) and one library's item ids, which `browse::refresh_library_display` narrows a grid to.
 - `ui_watch.rs` — debug log of UI-thread stalls and slow frames (`ui: event loop busy …`, `ui: slow frame …`), and a
@@ -264,6 +265,9 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
 - A Jellyfin item's page is opened only through the router: `AppState.open-detail(id, type)` / `open_item::open_item`
   (open_item.rs — one type → page table, unit-tested). Every page takes its title from the server's detail, never only
   from the caller (callers may know just the id).
+- A page that loads before it shows starts with `page_open::begin` (before it sets any of its fields; it also shows the
+  overlay — never `set_app_content_loading(true)` by hand), shows only if `page_open::wanted(ticket)`, and ends a failure
+  with `page_open::failed` (false = cancelled: no toast).
 - Free-floating overlays mount via `FadeGate` (fades in and out). Screens sharing AppShell's
   `HorizontalLayout` content slot must never be mounted two at once — dashboards switch via the sequential
   `shown-nav`/`nav-fade` mechanism in `main.slint`.

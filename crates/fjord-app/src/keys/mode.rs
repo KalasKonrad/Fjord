@@ -5,7 +5,8 @@
 //                      recently opened one shown) > BonfireAdmin > Player > Library > Browse >
 //                      Discover > Settings > Dashboard
 //   StackScreen        the stacked pages as one table: show flag, open-order z (AppState *-z), mode
-//   open_screen        show a page on top of the stack (also when it was open underneath)
+//   open_screen        show a page on top of the stack (also when it was open underneath); one put back
+//                      after a cancelled open (page_open.rs) keeps its place
 //   top_screen         the stack page that gets the keys (highest z shown; ties: StackScreen::ALL)
 //   active_mode        derive AppMode from AppState flags (single source of screen priority)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -95,7 +96,7 @@ impl StackScreen {
     }
 
     /// Shown (the calendar counts while only its day popup is up).
-    fn shown(self, g: &crate::AppState) -> bool {
+    pub(crate) fn shown(self, g: &crate::AppState) -> bool {
         match self {
             StackScreen::Person => g.get_show_person(),
             StackScreen::Detail => g.get_show_detail(),
@@ -164,9 +165,14 @@ impl StackScreen {
 
 /// Opens a page on top of the stack: its show flag + the next place in the open order — also
 /// when it was already open underneath (Detail → Person → another film's Detail). A page
-/// restored after playback only gets its flag back (it keeps its place).
+/// restored after playback only gets its flag back (it keeps its place), and so does one put back
+/// after a cancelled open had overwritten it (page_open.rs).
 pub(crate) fn open_screen(g: &crate::AppState, screen: StackScreen) {
     screen.set_shown(g, true);
+    if crate::page_open::landed(screen) {
+        debug!("screen stack: {screen:?} put back");
+        return;
+    }
     let z = g.get_screen_seq().saturating_add(1);
     g.set_screen_seq(z);
     screen.set_z(g, z);

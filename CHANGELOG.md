@@ -75,6 +75,12 @@ are bumped together as one step, not separately.
   "Up Next in 10s" with its Cancel button now shows above the page you're on.
 - **Fixed: Menu did nothing on a show's More Like This row.** It opens the
   options there too, as on a film's page.
+- **Fixed: Back while a page loads.** Pressing Back during the loading circle
+  could still open the actor, album, artist, collection, season or Discover
+  title a few seconds later, and Play on the film or show you were on did
+  nothing until you opened it again. Back now stops the page that's loading and
+  leaves the one you're on as it was — also when that was another film opened
+  from More Like This — and no error message comes up for it afterwards.
 - **Fixed: an empty library showed the posters of the one before it.**
 - **Fixed: the queue panel ran off the screen's right edge** with Text size
   Large or bigger, cutting off Clear All and the ✕ buttons.

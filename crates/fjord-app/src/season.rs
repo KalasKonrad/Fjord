@@ -3,7 +3,8 @@
 //                       app-content-loading=true on a cache miss (a hit revalidates); pre-fill
 //                       the title from the series model; spawn async fetch for detail (skipped on
 //                       a cache hit) + poster + backdrop + ALL cast portraits; defers
-//                       set_show_season until all data is ready (no trickle-in)
+//                       set_show_season until all data is ready (no trickle-in); not shown after
+//                       a cancel (page_open.rs)
 //   handle_key          keyboard dispatch for the season detail screen:
 //                       episode row (default) ↔ cast row (when cast-focused ≥ 0);
 //                       Enter plays focused episode; I opens episode detail;
@@ -19,6 +20,8 @@ use tracing::warn;
 
 use crate::AppState;
 use crate::config::FjordState;
+use crate::keys::StackScreen;
+use crate::page_open;
 use crate::poster::{
     decode_backdrop_buffer, decode_poster_buffer, fetch_backdrop_cached,
     fetch_backdrop_cached_tagged, fetch_poster_cached,
@@ -47,10 +50,12 @@ pub(crate) fn open_season_screen(
         cached_detail.is_some()
     );
 
+    let mut ticket = 0;
     if let Some(w) = ww.upgrade() {
         let g = AppState::get(&w);
 
         // Pre-fill title from the seasons model already in AppState.
+        ticket = page_open::begin(&g, StackScreen::Season, cached_detail.is_none());
         let season_name = {
             let seasons = g.get_series_seasons();
             (0..seasons.row_count())
@@ -74,10 +79,6 @@ pub(crate) fn open_season_screen(
         g.set_season_is_favorite(false);
         g.set_season_has_played(false);
         g.set_season_loading(false);
-        g.set_app_loading_progress(0.0);
-        if cached_detail.is_none() {
-            g.set_app_content_loading(true);
-        }
         // show_season is deferred until the async task has all data ready
     }
 
@@ -90,6 +91,7 @@ pub(crate) fn open_season_screen(
         ww: ww.clone(),
         cached_detail,
         revalidate: false,
+        ticket,
         rt: rt.clone(),
     });
 
@@ -105,6 +107,7 @@ pub(crate) fn open_season_screen(
             ww,
             cached_detail: None,
             revalidate: true,
+            ticket,
             rt,
         });
     }
@@ -118,6 +121,8 @@ struct SeasonFetchArgs {
     ww: slint::Weak<MainWindow>,
     cached_detail: Option<fjord_api::models::MediaItem>,
     revalidate: bool,
+    // This open's page_open ticket (not asked on a revalidate).
+    ticket: i32,
     rt: tokio::runtime::Handle,
 }
 
@@ -130,6 +135,7 @@ fn spawn_season_fetch(args: SeasonFetchArgs) {
         ww: ww_ui,
         cached_detail,
         revalidate,
+        ticket,
         rt,
     } = args;
     rt.spawn(async move {
@@ -286,7 +292,9 @@ fn spawn_season_fetch(args: SeasonFetchArgs) {
         let sid2 = sid.clone();
         let _ = slint::invoke_from_event_loop(move || {
             let Some(w) = ww_ui.upgrade() else { return };
-            if AppState::get(&w).get_season_id().as_str() != sid2 {
+            if AppState::get(&w).get_season_id().as_str() != sid2
+                || (!revalidate && !page_open::wanted(ticket))
+            {
                 return;
             }
             // Session guard (like series.rs's spawn_main): the id check above misses an Err(detail)
@@ -332,7 +340,7 @@ fn spawn_season_fetch(args: SeasonFetchArgs) {
             g.set_season_cast(ModelRc::new(VecModel::from(cast_members)));
             if !revalidate {
                 g.set_app_content_loading(false);
-                crate::keys::open_screen(&g, crate::keys::StackScreen::Season);
+                crate::keys::open_screen(&g, StackScreen::Season);
                 w.invoke_grab_keyboard_focus();
             }
         });

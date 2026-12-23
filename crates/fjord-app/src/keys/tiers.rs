@@ -11,6 +11,7 @@
 //                             Left/Right pick, Enter confirms the focused button, Back closes
 //   remember_login_confirm_keys / profile_edit_keys / playlist_picker_keys / loading_keys /
 //   rebind_keys / library_tab_keys  the tiers that aren't a one-line call into overlays.rs etc.
+//                             (loading_keys: Back while a page loads = page_open::cancel)
 // ─────────────────────────────────────────────────────────────────────────────
 use super::*;
 
@@ -282,17 +283,13 @@ fn playlist_picker_keys(g: &crate::AppState<'_>, k: &RawKey<'_>, w: &crate::Main
     handle_playlist_picker(k.key, k.ctrl, w)
 }
 
-/// While a detail/series page is loading (app-content-loading), every key is swallowed except
-/// Back/Escape (cancel the pending load) and Quit.
-fn loading_keys(g: &crate::AppState<'_>, k: &RawKey<'_>) -> bool {
+/// While a page is loading (app-content-loading), every key is swallowed except Back/Escape
+/// (cancel the pending load, page_open.rs) and Quit.
+pub(crate) fn loading_keys(g: &crate::AppState<'_>, k: &RawKey<'_>) -> bool {
     let cancel = k.key == key::ESCAPE || k.key == key::BACKSPACE;
     let quit = k.ctrl && is_quit_key(k.key);
     if cancel || quit {
-        g.set_app_content_loading(false);
-        g.set_app_loading_progress(0.0);
-        // Clear both IDs so any still-running fetch tasks see a stale check and exit.
-        g.set_detail_id("".into());
-        g.set_series_id("".into());
+        crate::page_open::cancel(g);
         if quit {
             g.invoke_quit();
         }

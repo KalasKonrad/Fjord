@@ -66,6 +66,7 @@ mod movies;
 mod mpris;
 mod music;
 mod open_item;
+mod page_open;
 mod person;
 mod pipewire_fix;
 mod playback;
