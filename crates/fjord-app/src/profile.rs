@@ -54,6 +54,7 @@
 //   push_current_profile_tile  the sidebar's current-profile row (finish_session_setup, spawn_auto_login)
 //   on_remember_login_toggle/-confirm/-confirm_cancel  Settings → "Remember this login": OFF is
 //                       immediate; ON asks for the password in a small modal first
+//                       (password_error_message: "Incorrect password" only on a 401)
 //   wire_idle_lock_timer  15 s timer: once activity::ActivityClock::idle_for() exceeds the active
 //                       profile's lockout_minutes (Bonfire profile with has_pin), reset_session_state
 //                       + PIN picker (or require_login_for_account); unpaused playback counts as activity
@@ -2158,7 +2159,10 @@ fn refresh_bonfire_group_status(
             }
             Err(e) => {
                 warn!("bonfire_status: {e:#}");
-                let msg = format!("Couldn't load Bonfire group status: {e:#}");
+                let msg = format!(
+                    "Couldn't load Bonfire group status — {}",
+                    crate::short_error(&e)
+                );
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(w) = window.upgrade() else { return };
                     let g = AppState::get(&w);
@@ -2229,7 +2233,7 @@ pub(crate) fn on_bonfire_group_generate(
             Ok(_info) => refresh_bonfire_group_status(client, state2, ww, &rt2),
             Err(e) => {
                 warn!("bonfire_generate: {e:#}");
-                let msg = format!("Couldn't generate a join code: {e:#}");
+                let msg = format!("Couldn't generate a join code — {}", crate::short_error(&e));
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(w) = ww.upgrade() else { return };
                     let g = AppState::get(&w);
@@ -2289,7 +2293,7 @@ pub(crate) fn on_bonfire_group_join_submit(
                 let msg = if crate::is_rate_limited(&e) {
                     "Too many attempts — please wait a few minutes and try again".to_string()
                 } else {
-                    format!("{e:#}")
+                    format!("Couldn't join the group — {}", crate::short_error(&e))
                 };
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(w) = ww.upgrade() else { return };
@@ -2332,7 +2336,7 @@ pub(crate) fn on_bonfire_group_kick(
             }
             Err(e) => {
                 warn!("bonfire_kick: {e:#}");
-                let msg = format!("Couldn't remove that member: {e:#}");
+                let msg = format!("Couldn't remove that member — {}", crate::short_error(&e));
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(w) = ww.upgrade() else { return };
                     let g = AppState::get(&w);
@@ -2372,7 +2376,7 @@ pub(crate) fn on_bonfire_group_leave(
             }
             Err(e) => {
                 warn!("bonfire_leave: {e:#}");
-                let msg = format!("Couldn't leave the group: {e:#}");
+                let msg = format!("Couldn't leave the group — {}", crate::short_error(&e));
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(w) = ww.upgrade() else { return };
                     let g = AppState::get(&w);
@@ -2409,7 +2413,7 @@ pub(crate) fn on_bonfire_group_delete(
             }
             Err(e) => {
                 warn!("bonfire_delete_group: {e:#}");
-                let msg = format!("Couldn't delete the group: {e:#}");
+                let msg = format!("Couldn't delete the group — {}", crate::short_error(&e));
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(w) = ww.upgrade() else { return };
                     let g = AppState::get(&w);
@@ -2445,7 +2449,7 @@ pub(crate) fn on_bonfire_group_settings_changed(
             .await
         {
             warn!("bonfire_settings: {e:#}");
-            let msg = format!("Couldn't save group settings: {e:#}");
+            let msg = format!("Couldn't save group settings — {}", crate::short_error(&e));
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(w) = ww.upgrade() {
                     AppState::get(&w).set_bonfire_group_error(ss(&msg));
@@ -2607,15 +2611,24 @@ pub(crate) fn on_remember_login_confirm(
             }
             Err(e) => {
                 warn!("remember_login confirm failed: {e:#}");
+                let msg = password_error_message(&e);
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(w) = ww.upgrade() else { return };
                     let g = AppState::get(&w);
-                    g.set_remember_login_confirm_error(ss("Incorrect password"));
+                    g.set_remember_login_confirm_error(ss(&msg));
                     g.set_remember_login_confirm_loading(false);
                 });
             }
         }
     });
+}
+
+/// "Incorrect password" only when the server said so (401); one that's down says that instead.
+fn password_error_message(e: &anyhow::Error) -> String {
+    if crate::is_unauthorized(e) {
+        return "Incorrect password".into();
+    }
+    switch_error_message(e)
 }
 
 /// Closes the confirm modal without changing anything — remember_login
@@ -3039,10 +3052,17 @@ mod tests {
         let refused = reqwest::get(format!("http://127.0.0.1:{port}/Items?userId=abc"))
             .await
             .unwrap_err();
-        assert_eq!(
-            switch_error_message(&refused.into()),
-            "Couldn't reach the Jellyfin server — try again in a moment"
-        );
+        let refused = anyhow::Error::from(refused);
+        for msg in [
+            switch_error_message(&refused),
+            // Settings' "Remember this login": not "Incorrect password" when nobody checked it.
+            password_error_message(&refused),
+        ] {
+            assert_eq!(
+                msg,
+                "Couldn't reach the Jellyfin server — try again in a moment"
+            );
+        }
         assert_eq!(
             switch_error_message(&anyhow!("saved sign-in for this profile has expired")),
             "Couldn't sign in — saved sign-in for this profile has expired"

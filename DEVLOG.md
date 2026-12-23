@@ -3678,6 +3678,10 @@ Same read-through. Seerr's connection is per profile, and several late answers w
 
 Tests: `a_late_401_leaves_the_next_profiles_seerr_alone`, `closing_connect_seerr_ends_its_sign_in` (seerr_auth.rs). The window part of `clear_connection` isn't covered: the test window has no event loop.
 
+### Two error texts (2026-12-23, branch `release-0.5.3`)
+
+Settings' "Remember this login" said "Incorrect password" for every failure; only a 401 means that, the rest goes through the pickers' `switch_error_message`. The Bonfire group screen showed `{e:#}`, i.e. the request URL for a request that got no answer; it uses `short_error` like the toasts.
+
 ### Back while a page loads (2026-12-23, branch `release-0.5.3`)
 
 Found by a second read-through of the page code (a local model listed every closure that can land late; each finding was then checked by hand). Back during the loading overlay is the `loading` raw tier; it cleared `detail-id` and `series-id`, "so any still-running fetch sees a stale check and exits". That was right when Detail and Series were the only pages, and wrong in two ways since:
