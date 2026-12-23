@@ -3745,6 +3745,23 @@ Found by the local model for the four music and queue sites, and by a search for
 
 Tests: `a_late_play_starts_nothing_in_the_next_profile` (music.rs), `fetched_songs_join_only_their_own_profiles_queue` (context_menu.rs).
 
+### The profile form after Bonfire 2.0 (2026-12-23, branch `release-0.5.3`)
+
+Found while checking a list of required response fields against the servers' sources. Bonfire 2.0 (from 1.9.0.5) removed `GET /plugins/profiles/libraries`; the libraries are now part of `GET /plugins/profiles/form-options`. In Fjord the request failed, the failure went to the log only, and the checklist stayed empty and hidden. Save sent it as `enabledFolders: []`, which is "none": the profile lost every library. The device checklist had the same fault with the opposite effect: empty means "any device".
+
+An unticked checklist and one that never came look the same in the model, so the form now remembers what the profile had when it opened and which lists loaded (`ProfileEditLists`):
+
+- **Libraries not loaded:** an existing profile gets its stored list back. Leaving the field out would be simpler, and is "keep" in 2.0, but in 1.x (all but a few betas) it means *every* library, which is the worse mistake for a child's profile. A new profile has nothing to fall back on; Save says so and doesn't send anything.
+- **`AllLibraries`** (every library the main account has, also later ones) wasn't read. Its `EnabledFolders` is only the list as it was at that save, so the form showed newer libraries unticked, and Save turned it into a fixed list. It now shows all ticked and stays "all" until one is unticked. Ticking all by hand is still a fixed list.
+- **Late answers:** a list fetched for one profile was put into the form of the next one opened, with the first one's ticks. The `generation` drops it.
+- **The main account itself** gets no library checklist: Bonfire never applies one to it.
+
+`JsonDefaults` in Jellyfin (10.10.7 and `master`) has `WhenWritingNull`, for plugins too: a value that is null in C# is a missing key. That made two more required fields wrong: a mixed library's `CollectionType` (it would have failed the whole list) and `OwnerName` when joining a group the account is already in (the join worked, Fjord showed an error).
+
+Read against Bonfire's source (1.0.0 to 2.1.4), then asked a 2.1.4 server with a read-only request: the libraries come. Saving isn't tried live.
+
+Tests: `fjord-api/src/bonfire.rs` runs the client against a stand-in on 127.0.0.1 (new address, old address, a failure is never "no libraries"); `profile_edit.rs` covers what a save sends.
+
 ### A sound output another program has (2026-12-23, branch `release-0.5.3`)
 
 From an HTPC log: Up Next started the next episode, mpv logged `[ao/alsa] Playback open error: Device or resource busy` and `[ao] Failed to initialize audio driver 'alsa'`, and the picture stood still until stall recovery reloaded it about 6 s later. Passthrough opens the ALSA device exclusively. PipeWire had been trying to open the same device every 2 s for over half an hour, for another program with a sound stream (most likely a browser tab). Between two episodes Fjord lets go of the device, and that try got in first.

@@ -2150,6 +2150,8 @@ pub(crate) struct FjordState {
     // Bonfire.
     pub profile_edit_pin_buffer: String,
     pub profile_edit_master_pin_buffer: String,
+    // What the profile ProfileEditScreen shows has now, and which of its lists have loaded.
+    pub profile_edit_lists: crate::profile_edit::ProfileEditLists,
     // The last bonfire_list_profiles() result ManageProfilesScreen showed —
     // kept around purely so selecting a tile can resolve back to the full
     // BonfireProfile (parental rating, tags, enabled libraries, etc.) it
@@ -2449,6 +2451,7 @@ impl FjordState {
             profile_pin_buffer: String::new(),
             profile_edit_pin_buffer: String::new(),
             profile_edit_master_pin_buffer: String::new(),
+            profile_edit_lists: Default::default(),
             manage_profiles_cache: vec![],
             live_requires_pin: std::collections::HashMap::new(),
             picker_server_status: std::collections::HashMap::new(),

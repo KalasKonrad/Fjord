@@ -115,6 +115,7 @@ pub(crate) fn reset_session_state(
     // as everything else in this function.
     s.profile_edit_pin_buffer.clear();
     s.profile_edit_master_pin_buffer.clear();
+    s.profile_edit_lists.reopen(None);
     s.manage_profiles_cache.clear();
     // Admin capability and per-profile PIN requirements must not leak into the next session,
     // even for the moment before spawn_jellyfin_admin_check re-fetches the admin flag.

@@ -2,7 +2,8 @@
 //   impl JellyfinClient (Bonfire/JellyProfiles plugin, /plugins/profiles/*) —
 //     profiles     list_profiles (404 → Ok(vec![]), the plugin-absent signal), switch_profile,
 //                  verify_pin, create_profile, update_profile, delete_profile
-//     libraries/devices  list_libraries, list_devices, delete_device
+//     libraries/devices  list_libraries (form-options; /libraries before Bonfire 2.0),
+//                  list_devices, delete_device
 //     bonfire group  bonfire_status, bonfire_settings, bonfire_generate, bonfire_join,
 //                  bonfire_kick, bonfire_leave, bonfire_delete_group
 //     preferences  get_preferences/set_preferences (switcherMode: "gate"|"native")
@@ -22,9 +23,9 @@ use serde_json::json;
 
 use crate::client::JellyfinClient;
 use crate::models::{
-    AdminMappings, AuditLogEntry, BonfireDevice, BonfireGroupInfo, BonfireGroupStatus,
-    BonfireJoinResult, BonfireLibrary, BonfirePreferences, BonfireProfile, CreateProfileRequest,
-    CreateProfileResult, SwitchResult, UpdateProfileRequest,
+    AdminMappings, AuditLogEntry, BonfireDevice, BonfireFormOptions, BonfireGroupInfo,
+    BonfireGroupStatus, BonfireJoinResult, BonfireLibrary, BonfirePreferences, BonfireProfile,
+    CreateProfileRequest, CreateProfileResult, SwitchResult, UpdateProfileRequest,
 };
 
 /// Puts the response body into the error on a non-success status (error_for_status()
@@ -157,14 +158,27 @@ impl JellyfinClient {
         Ok(())
     }
 
+    /// The libraries this account can give a profile: `GET /plugins/profiles/form-options`. Bonfire
+    /// before 2.0 has `/libraries` instead (gone in 2.0; an address the plugin doesn't have answers
+    /// 404 or 405).
     pub async fn bonfire_list_libraries(&self) -> Result<Vec<BonfireLibrary>> {
-        let url = self.api_url("/plugins/profiles/libraries")?;
-        let resp = self
-            .http
-            .get(url)
-            .header("Authorization", self.auth_header())
-            .send()
-            .await?;
+        let get = async |path: &str| -> Result<Response> {
+            let url = self.api_url(path)?;
+            let req = self.http.get(url);
+            Ok(req
+                .header("Authorization", self.auth_header())
+                .send()
+                .await?)
+        };
+        let resp = get("/plugins/profiles/form-options").await?;
+        if !matches!(
+            resp.status(),
+            StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED
+        ) {
+            let options: BonfireFormOptions = ok_or_body_err(resp).await?.json().await?;
+            return Ok(options.libraries);
+        }
+        let resp = get("/plugins/profiles/libraries").await?;
         Ok(ok_or_body_err(resp)
             .await?
             .json::<Vec<BonfireLibrary>>()
@@ -407,4 +421,97 @@ pub fn bonfire_profile_image_url(client: &JellyfinClient, profile_id: &str) -> R
     client
         .api_url(&format!("/plugins/profiles/image/{}", profile_id))
         .map_err(|e| anyhow!("bonfire_profile_image_url: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    use super::*;
+
+    /// A stand-in for the server on this machine; `answer` gets the request line.
+    async fn server(answer: fn(&str) -> (u16, Value)) -> JellyfinClient {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut conn, _)) = listener.accept().await {
+                let mut raw = Vec::new();
+                while !raw.windows(4).any(|w| w == b"\r\n\r\n") {
+                    let mut buf = [0u8; 1024];
+                    let n = conn.read(&mut buf).await.unwrap();
+                    assert!(n > 0, "the request ended early");
+                    raw.extend_from_slice(&buf[..n]);
+                }
+                let (status, body) =
+                    answer(String::from_utf8_lossy(&raw).lines().next().unwrap_or(""));
+                let body = body.to_string();
+                let head = format!(
+                    "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\n\
+                     content-length: {}\r\nconnection: close\r\n\r\n",
+                    body.len()
+                );
+                conn.write_all((head + &body).as_bytes()).await.unwrap();
+            }
+        });
+        let text = String::from;
+        JellyfinClient::new(url.parse().unwrap(), text("u"), text("t"), text("d")).unwrap()
+    }
+
+    fn names(libraries: Vec<BonfireLibrary>) -> Vec<(String, String)> {
+        let pair = |l: BonfireLibrary| (l.name, l.collection_type);
+        libraries.into_iter().map(pair).collect()
+    }
+
+    /// Bonfire 2: inside form-options, a mixed library without its type.
+    #[tokio::test]
+    async fn the_libraries_come_from_the_form_options() {
+        let client = server(|line| match line {
+            "GET /plugins/profiles/form-options HTTP/1.1" => (
+                200,
+                json!({ "Libraries": [
+                    { "Id": "1", "Name": "Films", "CollectionType": "movies" },
+                    { "Id": "2", "Name": "Mixed" }
+                ], "Ratings": { "Ratings": [] } }),
+            ),
+            _ => (405, json!(null)),
+        })
+        .await;
+        let libraries = names(client.bonfire_list_libraries().await.unwrap());
+        let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+        assert_eq!(libraries, [pair("Films", "movies"), pair("Mixed", "")]);
+    }
+
+    #[tokio::test]
+    async fn an_older_plugin_has_the_libraries_on_their_own() {
+        let client = server(|line| match line {
+            "GET /plugins/profiles/libraries HTTP/1.1" => (
+                200,
+                json!([{ "Id": "1", "Name": "Films", "CollectionType": "movies" }]),
+            ),
+            _ => (404, json!(null)),
+        })
+        .await;
+        assert_eq!(
+            names(client.bonfire_list_libraries().await.unwrap()).len(),
+            1
+        );
+    }
+
+    /// Never "no libraries" when the answer is an error or has none in it.
+    #[tokio::test]
+    async fn a_failed_library_list_is_an_error() {
+        let client = server(|_| (500, json!("oops"))).await;
+        assert!(client.bonfire_list_libraries().await.is_err());
+        let client = server(|_| (200, json!({ "TimeZones": {} }))).await;
+        assert!(client.bonfire_list_libraries().await.is_err());
+    }
+
+    #[test]
+    fn joining_a_group_twice() {
+        let r: BonfireJoinResult =
+            serde_json::from_value(json!({ "Message": "Already a member of this group." }))
+                .unwrap();
+        assert_eq!(r.owner_name, "");
+    }
 }

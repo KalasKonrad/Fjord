@@ -629,6 +629,14 @@ Returns:
 ```
 `End > 0` means the segment was detected. Returns 404 if the plugin is absent or the episode has not been analyzed — handle gracefully.
 
+### Bonfire / JellyProfiles **[used]** (verified 2026-12-23: source 1.0.0–2.1.4, live on 2.1.4)
+`/plugins/profiles/*`, client in `fjord-api/src/bonfire.rs`. The plugin's `docs/developer-api.md` is mostly right, except that keys are PascalCase.
+- `GET /form-options` → `Libraries`, `Ratings`, `Avatars`, `TimeZones`. New in 2.0; it replaces `/libraries`, `/ratings`, `/avatars` and `/timezones`, which are gone (404 or 405).
+- `POST /update`, libraries: `enabledFolders` is that list (`[]` = none), `allLibraries: true` is every library, both together are a 400. Neither: 2.0 (from 1.9.0.1) keeps what the profile has, 1.x gives every library.
+- `POST /update`, devices: `allowedDeviceIds: []` = any device; left out = keep.
+- `GET /list`: `AllLibraries: true` means `EnabledFolders` is out of date and not what applies.
+- `GET /info` needs no sign-in and has the version.
+
 ### Playback Reporting
 Records detailed watch history and generates statistics.
 ```

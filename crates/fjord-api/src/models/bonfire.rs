@@ -4,7 +4,8 @@
 //   CreateProfileRequest    POST /plugins/profiles/create body
 //   CreateProfileResult     POST /plugins/profiles/create response
 //   UpdateProfileRequest    POST /plugins/profiles/update body
-//   BonfireLibrary          GET /plugins/profiles/libraries entry
+//   BonfireLibrary / BonfireFormOptions  GET /plugins/profiles/form-options (its libraries), before
+//                           Bonfire 2.0 the bare list from GET /plugins/profiles/libraries
 //   BonfireDevice           GET /plugins/profiles/devices entry
 //   BonfireGroupMember      shared shape for ownedMembers (status) / members (generate)
 //   BonfireGroupStatus      GET /plugins/profiles/bonfire/status response
@@ -18,7 +19,8 @@
 // Field names follow the plugin's developer-api.md
 // (github.com/AHouseOfBards/Bonfire-JellyProfiles), but the wire format is **PascalCase** like the
 // rest of Jellyfin (the plugin runs in Jellyfin's ASP.NET pipeline) — the docs' camelCase examples
-// are wrong; camelCase made every list call fail to deserialize. Verified live against a real
+// are wrong; camelCase made every list call fail to deserialize. Jellyfin's serializer also leaves
+// nulls out, so a value the plugin can have as null is a missing key here. Verified live against a real
 // server; fields the docs mark required are not always present — those seen missing are
 // #[serde(default)]. Not every endpoint has been exercised live.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -44,6 +46,10 @@ pub struct BonfireProfile {
     pub max_sub_profiles: i64,
     #[serde(default)]
     pub enabled_folders: Vec<String>,
+    // Every library the main account has, also ones added later; `enabled_folders` is then only
+    // the list as it was at that save. Bonfire 1.6.6.1 and later.
+    #[serde(default)]
+    pub all_libraries: bool,
     #[serde(default)]
     pub blocked_tags: Vec<String>,
     #[serde(default)]
@@ -108,10 +114,11 @@ pub struct CreateProfileResult {
     pub profile_name: String,
 }
 
-/// Same shape as `CreateProfileRequest` plus the target `profile_id`, minus
-/// nothing — kept as a distinct type rather than reusing `CreateProfileRequest`
-/// with a bolted-on optional id, since the two requests are semantically
-/// different (create vs. update) even though every other field lines up.
+/// `CreateProfileRequest`'s fields plus the target `profile_id` and `all_libraries`.
+///
+/// Libraries: a list is that list (`[]` = none), `all_libraries: true` without a list is every
+/// library, both together are refused. Neither keeps what the profile has — but in Bonfire 1.x it means
+/// every library, so always send one for a sub-profile.
 #[derive(Serialize, Debug, Clone, Default)]
 #[serde(rename_all = "PascalCase")]
 pub struct UpdateProfileRequest {
@@ -125,6 +132,8 @@ pub struct UpdateProfileRequest {
     pub max_parental_rating: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enabled_folders: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub all_libraries: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blocked_tags: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -146,7 +155,17 @@ pub struct UpdateProfileRequest {
 pub struct BonfireLibrary {
     pub id: String,
     pub name: String,
+    // Missing for a mixed library.
+    #[serde(default)]
     pub collection_type: String,
+}
+
+/// The part of the profile form's options Fjord reads. `libraries` is required: an answer without
+/// it must not pass for "no libraries".
+#[derive(Deserialize, Debug, Clone)]
+#[serde(rename_all = "PascalCase")]
+pub struct BonfireFormOptions {
+    pub libraries: Vec<BonfireLibrary>,
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -206,6 +225,8 @@ pub struct BonfireGroupInfo {
 #[serde(rename_all = "PascalCase")]
 pub struct BonfireJoinResult {
     pub message: String,
+    // Missing when the account already was a member.
+    #[serde(default)]
     pub owner_name: String,
 }
 

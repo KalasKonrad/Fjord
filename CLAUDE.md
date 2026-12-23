@@ -313,6 +313,8 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
 - **Verify every endpoint and field against real source or a live server before modeling it** — the published
   docs/OpenAPI specs have been wrong many times. Record verified caveats in `JELLYFIN.md` / `SEERR.md`.
 - Jellyfin models are `PascalCase`, **including Bonfire** (it runs inside Jellyfin, whatever its docs show).
+  Jellyfin leaves nulls out, plugins' answers included: a value that can be null in C# is a missing key here
+  (`Option` or `#[serde(default)]`), or one item without it fails the whole list.
   Seerr models are `camelCase`.
 - Optional request fields: `#[serde(skip_serializing_if = "Option::is_none")]` — sending `null` has caused
   500s. Seerr user-settings POSTs replace the whole object: GET, mutate, POST.

@@ -10,8 +10,13 @@
 //   open_my_profile_edit_screen  the master editing itself (from the sidebar; no Delete)
 //   open_profile_edit_screen  fills ProfileEditScreen's AppState fields (edit) or blanks (create),
 //                       resets zones/cursors, fetches libraries + devices in parallel for the two
-//                       checklists. The parental rating is write-only in Bonfire: edit mode starts
+//                       checklists (no libraries for the master itself: Bonfire doesn't apply them).
+//                       The parental rating is write-only in Bonfire: edit mode starts
 //                       at UNKNOWN_RATING and sends nothing unless the user picks a value
+//   ProfileEditLists    what the open profile has now + which checklists loaded (FjordState): a save
+//                       sends a checklist only if it loaded, otherwise what the profile has
+//                       (libraries_to_send, devices_to_send; unit-tested). `generation`: a list
+//                       fetched for a profile opened before is dropped
 //   on_profile_edit_pin_key/-master_pin_key  digits into FjordState.profile_edit_pin_buffer /
 //                       -master_pin_buffer (the new PIN vs. the master's authorization PIN; never
 //                       round-tripped through Slint)
@@ -42,6 +47,62 @@ use crate::config::{FjordState, save_config};
 use crate::keys::key;
 use crate::{AppState, MainWindow, ProfileTile, ToggleListItem};
 use slint::Global;
+
+/// What the profile on ProfileEditScreen has now, and whether its checklists loaded. An unticked
+/// checklist and one that never came look the same on the screen; sent as they are, the second takes
+/// every library away (and the device restriction with it).
+#[derive(Default)]
+pub(crate) struct ProfileEditLists {
+    generation: u64,
+    enabled_folders: Vec<String>,
+    all_libraries: bool,
+    allowed_device_ids: Vec<String>,
+    libraries_loaded: bool,
+    devices_loaded: bool,
+}
+
+impl ProfileEditLists {
+    /// A form opens (None = a new profile, or the session ends): forget the one before, also what's
+    /// still on its way for it.
+    pub(crate) fn reopen(&mut self, existing: Option<&BonfireProfile>) -> u64 {
+        *self = Self {
+            generation: self.generation + 1,
+            ..Default::default()
+        };
+        if let Some(p) = existing {
+            self.enabled_folders = p.enabled_folders.clone();
+            self.all_libraries = p.all_libraries;
+            self.allowed_device_ids = p.allowed_device_ids.clone();
+        }
+        self.generation
+    }
+
+    fn library_ticked(&self, id: &str) -> bool {
+        self.all_libraries || self.enabled_folders.iter().any(|f| f == id)
+    }
+
+    /// An existing profile's (enabledFolders, allLibraries). Always one of the two: without either,
+    /// Bonfire 1.x opens every library. "All libraries" stays that while all are ticked.
+    fn libraries_to_send(&self, ticked: Vec<String>, shown: usize) -> LibraryChoice {
+        if self.all_libraries && (!self.libraries_loaded || ticked.len() == shown) {
+            (None, Some(true))
+        } else if self.libraries_loaded {
+            (Some(ticked), None)
+        } else {
+            (Some(self.enabled_folders.clone()), None)
+        }
+    }
+
+    fn devices_to_send(&self, ticked: Vec<String>) -> Vec<String> {
+        if self.devices_loaded {
+            ticked
+        } else {
+            self.allowed_device_ids.clone()
+        }
+    }
+}
+
+type LibraryChoice = (Option<Vec<String>>, Option<bool>);
 
 fn ss(s: &str) -> SharedString {
     SharedString::from(s)
@@ -92,6 +153,8 @@ const PARENTAL_RATING_MODEL: [&str; 13] = [
 // a dropdown option, and is treated like "" (omitted from the save request) wherever
 // parental_rating.is_empty() is checked.
 const UNKNOWN_RATING: &str = "__unknown__";
+const LIBRARIES_MISSING: &str =
+    "The libraries haven't loaded — wait a moment, or go back and try again";
 const LOCKOUT_MODEL: [&str; 6] = ["Never", "5", "15", "30", "60", "120"];
 
 // Same 12-key row-major layout as profile.rs's own PIN entry (the profile
@@ -402,74 +465,72 @@ pub(crate) fn open_profile_edit_screen(
     g.set_show_profile_edit(true);
     window.invoke_grab_keyboard_focus();
 
-    let (client, enabled_folders, allowed_device_ids) = {
-        let s = state.lock().unwrap();
-        (
-            s.client.clone(),
-            existing
-                .as_ref()
-                .map(|p| p.enabled_folders.clone())
-                .unwrap_or_default(),
-            existing
-                .as_ref()
-                .map(|p| p.allowed_device_ids.clone())
-                .unwrap_or_default(),
-        )
+    let (client, generation) = {
+        let mut s = state.lock().unwrap();
+        let generation = s.profile_edit_lists.reopen(existing.as_ref());
+        (s.client.clone(), generation)
     };
     let Some(client) = client else { return };
     let ww = window.as_weak();
     let state2 = Arc::clone(state);
     rt.spawn(async move {
-        let (libs_res, devices_res) = tokio::join!(
-            client.bonfire_list_libraries(),
-            client.bonfire_list_devices()
-        );
+        let libraries = async {
+            if is_self {
+                return Ok(vec![]);
+            }
+            client.bonfire_list_libraries().await
+        };
+        let (libs_res, devices_res) = tokio::join!(libraries, client.bonfire_list_devices());
         if !crate::session_current(&state2, &client) {
             return;
         }
-        let libraries: Vec<ToggleListItem> = match libs_res {
-            Ok(libs) => libs
-                .into_iter()
-                .map(|l| ToggleListItem {
-                    id: ss(&l.id),
-                    name: ss(&l.name),
-                    subtitle: ss(&l.collection_type),
-                    // Create mode: nothing owned yet — default every library
-                    // enabled (opt-out), matching Jellyfin's own new-user
-                    // default of full library access. Edit mode: pre-select
-                    // whatever enabled_folders already lists.
-                    selected: if is_create {
-                        true
-                    } else {
-                        enabled_folders.contains(&l.id)
-                    },
-                })
-                .collect(),
-            Err(e) => {
-                warn!("bonfire_list_libraries: {e:#}");
-                vec![]
-            }
-        };
-        let devices: Vec<ToggleListItem> = match devices_res {
-            Ok(devs) => devs
-                .into_iter()
-                .map(|d| ToggleListItem {
-                    id: ss(&d.device_id),
-                    name: ss(&d.device_name),
-                    subtitle: ss(&format!("{} · last seen {}", d.client, d.last_seen)),
-                    selected: allowed_device_ids.contains(&d.device_id),
-                })
-                .collect(),
-            Err(e) => {
-                warn!("bonfire_list_devices: {e:#}");
-                vec![]
-            }
-        };
         let _ = slint::invoke_from_event_loop(move || {
             let Some(w) = ww.upgrade() else { return };
             let g = AppState::get(&w);
-            g.set_profile_edit_libraries(ModelRc::new(VecModel::from(libraries)));
-            g.set_profile_edit_devices(ModelRc::new(VecModel::from(devices)));
+            let mut s = state2.lock().unwrap();
+            let lists = &mut s.profile_edit_lists;
+            if lists.generation != generation || !g.get_show_profile_edit() {
+                return; // another profile is open by now, or none
+            }
+            let mut failed = None;
+            match libs_res {
+                Ok(libs) => {
+                    lists.libraries_loaded = true;
+                    let rows = libs.into_iter().map(|l| ToggleListItem {
+                        id: ss(&l.id),
+                        name: ss(&l.name),
+                        subtitle: ss(&l.collection_type),
+                        // A new profile: every library ticked, as Jellyfin does for a new user.
+                        selected: is_create || lists.library_ticked(&l.id),
+                    });
+                    g.set_profile_edit_libraries(ModelRc::new(VecModel::from_iter(rows)));
+                }
+                Err(e) => {
+                    warn!("bonfire_list_libraries: {e:#}");
+                    failed = Some(("libraries", e));
+                }
+            }
+            match devices_res {
+                Ok(devs) => {
+                    lists.devices_loaded = true;
+                    let rows = devs.into_iter().map(|d| ToggleListItem {
+                        id: ss(&d.device_id),
+                        name: ss(&d.device_name),
+                        subtitle: ss(&format!("{} · last seen {}", d.client, d.last_seen)),
+                        selected: lists.allowed_device_ids.contains(&d.device_id),
+                    });
+                    g.set_profile_edit_devices(ModelRc::new(VecModel::from_iter(rows)));
+                }
+                Err(e) => {
+                    warn!("bonfire_list_devices: {e:#}");
+                    failed.get_or_insert(("devices", e));
+                }
+            }
+            drop(s);
+            if let Some((what, e)) = failed {
+                let why = crate::short_error(&e);
+                crate::show_toast(w.as_weak(), format!("Couldn't load the {what} — {why}"));
+            }
         });
     });
 }
@@ -605,10 +666,28 @@ pub(crate) fn on_profile_edit_save(
     let parental_rating = g.get_profile_edit_parental_rating().to_string();
     let lockout_minutes: i64 = g.get_profile_edit_lockout_minutes().parse().unwrap_or(0);
     let lan_bypass = g.get_profile_edit_lan_bypass();
-    let enabled_folders = selected_ids(&g.get_profile_edit_libraries());
+    let shown_libraries = g.get_profile_edit_libraries();
+    let enabled_folders = selected_ids(&shown_libraries);
     let allowed_device_ids = selected_ids(&g.get_profile_edit_devices());
     let blocked_tags = split_tags(&blocked_tags_csv);
     let allowed_tags = split_tags(&allowed_tags_csv);
+
+    let (libraries, allowed_device_ids) = {
+        let s = state.lock().unwrap();
+        let lists = &s.profile_edit_lists;
+        if is_create && !lists.libraries_loaded {
+            // Nothing to fall back on: it would get none, or (list left out) every one.
+            g.set_profile_edit_error(ss(LIBRARIES_MISSING));
+            return;
+        }
+        let libraries = if is_self {
+            (None, None)
+        } else {
+            lists.libraries_to_send(enabled_folders, shown_libraries.row_count())
+        };
+        (libraries, lists.devices_to_send(allowed_device_ids))
+    };
+    let (enabled_folders, all_libraries) = libraries;
 
     let (pin, master_pin, client) = {
         let s = state.lock().unwrap();
@@ -651,7 +730,7 @@ pub(crate) fn on_profile_edit_save(
                 max_parental_rating: (!parental_rating.is_empty()
                     && parental_rating != UNKNOWN_RATING)
                     .then_some(parental_rating),
-                enabled_folders: Some(enabled_folders),
+                enabled_folders,
                 blocked_tags: Some(blocked_tags),
                 allowed_tags: Some(allowed_tags),
                 lockout_minutes: Some(lockout_minutes),
@@ -676,7 +755,8 @@ pub(crate) fn on_profile_edit_save(
                 max_parental_rating: (!parental_rating.is_empty()
                     && parental_rating != UNKNOWN_RATING)
                     .then_some(parental_rating),
-                enabled_folders: Some(enabled_folders),
+                enabled_folders,
+                all_libraries,
                 blocked_tags: Some(blocked_tags),
                 allowed_tags: Some(allowed_tags),
                 lockout_minutes: Some(lockout_minutes),
@@ -1327,6 +1407,68 @@ pub(crate) fn wire_profile_edit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn lists(folders: &[&str], all: bool, loaded: bool) -> ProfileEditLists {
+        ProfileEditLists {
+            enabled_folders: ids(folders),
+            all_libraries: all,
+            allowed_device_ids: ids(&["tv"]),
+            libraries_loaded: loaded,
+            devices_loaded: loaded,
+            ..Default::default()
+        }
+    }
+
+    fn ids(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// A list that didn't load must not take the libraries or the device restriction away.
+    #[test]
+    fn a_save_without_the_lists_keeps_what_the_profile_has() {
+        let p = lists(&["a", "b"], false, false);
+        assert_eq!(
+            p.libraries_to_send(vec![], 0),
+            (Some(ids(&["a", "b"])), None)
+        );
+        assert_eq!(p.devices_to_send(vec![]), ids(&["tv"]));
+        let p = lists(&["a"], true, false);
+        assert_eq!(p.libraries_to_send(vec![], 0), (None, Some(true)));
+    }
+
+    #[test]
+    fn a_save_sends_the_ticked_libraries() {
+        let p = lists(&["a", "b"], false, true);
+        assert!(p.library_ticked("a") && !p.library_ticked("c"));
+        assert_eq!(
+            p.libraries_to_send(ids(&["c"]), 3),
+            (Some(ids(&["c"])), None)
+        );
+        assert_eq!(p.libraries_to_send(vec![], 3), (Some(vec![]), None));
+        // All ticked by hand is still that list.
+        let all = ids(&["a", "b", "c"]);
+        assert_eq!(p.libraries_to_send(all.clone(), 3), (Some(all), None));
+        assert!(p.devices_to_send(vec![]).is_empty());
+    }
+
+    #[test]
+    fn all_libraries_stays_until_one_is_unticked() {
+        let p = lists(&["a"], true, true);
+        assert!(p.library_ticked("added later"));
+        assert_eq!(p.libraries_to_send(ids(&["a", "b"]), 2), (None, Some(true)));
+        assert_eq!(
+            p.libraries_to_send(ids(&["a"]), 2),
+            (Some(ids(&["a"])), None)
+        );
+    }
+
+    #[test]
+    fn a_reopened_form_forgets_the_profile_before() {
+        let mut p = lists(&["a"], true, true);
+        let first = p.reopen(None);
+        assert!(!p.libraries_loaded && !p.library_ticked("a"));
+        assert!(p.reopen(None) > first);
+    }
 
     /// The checklist zones exist exactly when profile_edit.slint shows the checklists.
     #[test]
