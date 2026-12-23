@@ -3751,6 +3751,12 @@ Tests: `a_late_play_starts_nothing_in_the_next_profile` (music.rs), `fetched_son
 
 Reading the mappers next to our structs turned up one difference. `mapVideos` links a video through `siteUrlCreator`, a table with one entry, YouTube; for any other site it returns `undefined`, and `JSON.stringify` leaves the key out. The TypeScript type says `site: 'YouTube'`, but TMDB lists Vimeo videos too. `Video.url` was required, so one such video failed the whole `MovieDetails`/`TvDetails`: the title's page, its watchlist and Requested card, the calendar entry, the missing seasons. It's optional now ("" → `trailer_url_allowed` passes it over). Not seen in the kept logs of either machine.
 
+### Saved logins under test (2026-12-23, branch `release-0.5.3`)
+
+A wrong change in `secrets.rs` signs every profile out with the next update, and had no test. `a_config_from_an_earlier_version_still_opens` holds one stored value made with another HKDF/AES-GCM implementation (Python): a changed salt, key derivation or layout fails it. The others: a round trip, secrets from before the encryption, another device's id.
+
+`load_config` and `save_config` each had their own list of the encrypted fields; `config::map_secrets` is the one list now, so a new secret can't be encrypted without being decrypted again. `saved_logins_survive_a_save_and_a_load` takes a two-profile config through it and the JSON (in memory: `save_config` does nothing in test builds).
+
 ### Two error texts (2026-12-23, branch `release-0.5.3`)
 
 Settings' "Remember this login" said "Incorrect password" for every failure; only a 401 means that, the rest goes through the pickers' `switch_error_message`. The Bonfire group screen showed `{e:#}`, i.e. the request URL for a request that got no answer; it uses `short_error` like the toasts.

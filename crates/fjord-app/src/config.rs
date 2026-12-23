@@ -64,6 +64,7 @@
 //   safe_cache_name server-provided id → cache file/folder name only if it's 32 hex; the cache
 //                   path helpers return None otherwise (unit-tested)
 //   write_private   owner-only (0600) file write from the first byte (config.json's temp file)
+//   map_secrets     the one list of the secrets encrypted on disk (unit-tested with secrets.rs)
 //   config I/O      load_config, save_config (one save at a time), ensure_device_id — every failure
 //                   is logged, including a config.json that matches neither shape
 //   keybindings I/O load_keybindings (+ migrate_player_volume_keys, saved back when it changed),
@@ -1746,6 +1747,24 @@ fn log_level_in(json: &str) -> String {
         .to_string()
 }
 
+/// Runs `f` (`secrets::encrypt` or `decrypt_field`) over every secret in the config: the one list
+/// of what is encrypted on disk. The key comes from the device id; without one nothing changes.
+fn map_secrets(cfg: &mut Config, f: fn(&str, &[u8; 32]) -> String) {
+    if cfg.device.device_id.is_empty() {
+        return;
+    }
+    let key = crate::secrets::derive_key(&cfg.device.device_id);
+    for p in cfg.profiles.iter_mut() {
+        for secret in [
+            &mut p.token,
+            &mut p.seerr_api_key,
+            &mut p.seerr_session_cookie,
+        ] {
+            *secret = f(secret, &key);
+        }
+    }
+}
+
 pub(crate) fn load_config() -> Option<Config> {
     let data = std::fs::read_to_string(config_path()).ok()?;
     let (mut cfg, migrated) = match serde_json::from_str::<Config>(&data) {
@@ -1763,14 +1782,7 @@ pub(crate) fn load_config() -> Option<Config> {
             }
         },
     };
-    if !cfg.device.device_id.is_empty() {
-        let key = crate::secrets::derive_key(&cfg.device.device_id);
-        for p in cfg.profiles.iter_mut() {
-            p.token = crate::secrets::decrypt_field(&p.token, &key);
-            p.seerr_api_key = crate::secrets::decrypt_field(&p.seerr_api_key, &key);
-            p.seerr_session_cookie = crate::secrets::decrypt_field(&p.seerr_session_cookie, &key);
-        }
-    }
+    map_secrets(&mut cfg, crate::secrets::decrypt_field);
     let repaired = repair_bonfire_profile_corruption(&mut cfg.profiles);
     let moved = move_device_settings_to_profiles(&mut cfg);
     if moved {
@@ -1811,14 +1823,7 @@ pub(crate) fn save_config(cfg: &Config) {
     // Encrypt a copy for the on-disk form — `cfg` itself (and every other
     // reader of it in memory) stays plaintext.
     let mut on_disk = cfg.clone();
-    if !on_disk.device.device_id.is_empty() {
-        let key = crate::secrets::derive_key(&on_disk.device.device_id);
-        for p in on_disk.profiles.iter_mut() {
-            p.token = crate::secrets::encrypt(&p.token, &key);
-            p.seerr_api_key = crate::secrets::encrypt(&p.seerr_api_key, &key);
-            p.seerr_session_cookie = crate::secrets::encrypt(&p.seerr_session_cookie, &key);
-        }
-    }
+    map_secrets(&mut on_disk, crate::secrets::encrypt);
     // Every failure below is logged: this is the one persistence path (settings,
     // sign-out, profile switch) — a silent failure looks like settings resetting.
     match serde_json::to_string_pretty(&on_disk) {
@@ -3054,6 +3059,38 @@ mod tests {
             .expect("a freshly-serialized new-shape Config must parse back as Config directly, no migration needed");
         assert_eq!(reparsed.active_profile_id, cfg.active_profile_id);
         assert_eq!(reparsed.profiles.len(), cfg.profiles.len());
+    }
+
+    /// What save_config writes and load_config reads back: no secret is readable in the file, and
+    /// every profile still has its sign-in afterwards.
+    #[test]
+    fn saved_logins_survive_a_save_and_a_load() {
+        let profile = |id: &str, seerr: &str| ProfileSettings {
+            user_id: id.into(),
+            token: format!("login of {id}"),
+            seerr_api_key: seerr.into(),
+            seerr_session_cookie: format!("connect.sid={id}"),
+            ..Default::default()
+        };
+        let mut cfg = Config::default();
+        cfg.device.device_id = "device-xyz".into();
+        cfg.profiles = vec![profile("a", "seerr key"), profile("b", "")];
+
+        let mut on_disk = cfg.clone();
+        map_secrets(&mut on_disk, crate::secrets::encrypt);
+        let json = serde_json::to_string(&on_disk).unwrap();
+        for secret in ["login of", "seerr key", "connect.sid"] {
+            assert!(!json.contains(secret), "{secret:?} is readable in the file");
+        }
+
+        let mut loaded: Config = serde_json::from_str(&json).unwrap();
+        map_secrets(&mut loaded, crate::secrets::decrypt_field);
+        for (was, is) in cfg.profiles.iter().zip(&loaded.profiles) {
+            assert_eq!(is.token, was.token);
+            assert_eq!(is.seerr_api_key, was.seerr_api_key);
+            assert_eq!(is.seerr_session_cookie, was.seerr_session_cookie);
+        }
+        assert_eq!(loaded.profiles.len(), 2);
     }
 
     #[test]

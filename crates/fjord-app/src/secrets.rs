@@ -4,6 +4,7 @@
 //   decrypt_field       base64(nonce||ciphertext) -> plaintext; on any failure,
 //                       falls back to treating the stored value AS the plaintext
 //                       (pre-encryption migration path — see doc comment below)
+//   Unit tests hold a stored value of today's format: it has to open for good
 // ─────────────────────────────────────────────────────────────────────────────
 //
 // Threat model: protects config.json's secrets (Jellyfin token, Seerr API
@@ -89,4 +90,60 @@ pub(crate) fn decrypt_field(stored: &str, key: &[u8; 32]) -> String {
         return String::new();
     }
     try_decrypt(stored, key).unwrap_or_else(|| stored.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn secrets_come_back_and_are_not_readable() {
+        let key = derive_key("device-xyz");
+        for secret in [
+            "0123456789abcdef",
+            "connect.sid=s%3Aåäö ♥",
+            &"x".repeat(5000),
+        ] {
+            let stored = encrypt(secret, &key);
+            assert!(!stored.contains(secret));
+            assert_eq!(decrypt_field(&stored, &key), secret);
+            // A new nonce each time: equal secrets don't look equal in the file.
+            assert_ne!(encrypt(secret, &key), stored);
+        }
+        assert_eq!(encrypt("", &key), "");
+        assert_eq!(decrypt_field("", &key), "");
+    }
+
+    /// A value as today's version stores it, made with another HKDF/AES-GCM implementation. If this
+    /// fails, the format or the key changed: an update would sign every profile out.
+    #[test]
+    fn a_config_from_an_earlier_version_still_opens() {
+        let stored = "AAECAwQFBgcICQoLaaeZZ4OjTh9j9nIaFBGDUk0PlSPT41IoJnDn3ks=";
+        assert_eq!(
+            decrypt_field(stored, &derive_key("device-xyz")),
+            "a saved token"
+        );
+    }
+
+    /// Before the encryption the file held the secrets as they are, some of them valid base64.
+    #[test]
+    fn a_config_from_before_the_encryption_still_opens() {
+        let key = derive_key("device-xyz");
+        for plain in [
+            "0123456789abcdef0123456789abcdef",
+            "MTIzNDU2Nzg5MGFiY2RlZjEyMzQ1Njc4OTBhYmNkZWY=",
+            "connect.sid=s%3Aabc.def",
+            "short",
+        ] {
+            assert_eq!(decrypt_field(plain, &key), plain);
+        }
+    }
+
+    /// With another device's id the secret stays closed; the stored text comes back, which the
+    /// server refuses like any wrong token.
+    #[test]
+    fn another_devices_key_opens_nothing() {
+        let stored = encrypt("a saved token", &derive_key("device-xyz"));
+        assert_eq!(decrypt_field(&stored, &derive_key("device-abc")), stored);
+    }
 }
