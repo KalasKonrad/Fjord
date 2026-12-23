@@ -156,8 +156,10 @@ used by the **Watch Trailer** feature (Discover only). Confirmed from
 Seerr's real source (`server/models/common.ts`'s `mapVideos`/
 `siteUrlCreator`) that `url` is already a fully-formed
 `https://www.youtube.com/watch?v={key}` link — no URL construction needed
-client-side — and that `site` is always `"YouTube"` in practice (the
-mapper's own type signature only ever maps that one site). `fjord_seerr::
+client-side — **but only for YouTube**: for any other `site` (TMDB lists
+Vimeo too, though the mapper's type signature says `'YouTube'`)
+`siteUrlCreator` returns `undefined` and the JSON has no `url` at all, so it
+must stay optional (2026-12-23). `fjord_seerr::
 Video` only models `type` (renamed `kind`, `type` being a Rust keyword) and
 `url` — `site`/`key`/`name`/`size` are unused, same "only what's consumed"
 style as `NextEpisode`. `discover::find_trailer_url` prefers a `"Trailer"`,

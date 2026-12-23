@@ -3745,6 +3745,12 @@ Found by the local model for the four music and queue sites, and by a search for
 
 Tests: `a_late_play_starts_nothing_in_the_next_profile` (music.rs), `fetched_songs_join_only_their_own_profiles_queue` (context_menu.rs).
 
+### Seerr's answers under test, and a video without a link (2026-12-23, branch `release-0.5.3`)
+
+`fjord-seerr` had no tests. Its models now read answers written after Seerr's own mappers (`server/models/*.ts`, `server/entity/*.ts`, branch `develop`), nulls included, with made-up titles. The client runs against a stand-in on 127.0.0.1 that records what it sends: a search's spaces as `%20`, the base path, a new request's body against an edit's, the Requested row's filter per quality, a refusal's message.
+
+Reading the mappers next to our structs turned up one difference. `mapVideos` links a video through `siteUrlCreator`, a table with one entry, YouTube; for any other site it returns `undefined`, and `JSON.stringify` leaves the key out. The TypeScript type says `site: 'YouTube'`, but TMDB lists Vimeo videos too. `Video.url` was required, so one such video failed the whole `MovieDetails`/`TvDetails`: the title's page, its watchlist and Requested card, the calendar entry, the missing seasons. It's optional now ("" → `trailer_url_allowed` passes it over). Not seen in the kept logs of either machine.
+
 ### Two error texts (2026-12-23, branch `release-0.5.3`)
 
 Settings' "Remember this login" said "Incorrect password" for every failure; only a 401 means that, the rest goes through the pickers' `switch_error_message`. The Bonfire group screen showed `{e:#}`, i.e. the request URL for a request that got no answer; it uses `short_error` like the toasts.

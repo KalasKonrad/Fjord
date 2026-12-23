@@ -32,6 +32,7 @@
 //                      available_request_options_both_tiers fetches both tiers' tags + quality
 //                      profiles in one round (one detail fetch when they share a server), so the
 //                      Quality toggle needs no re-fetch; ([], []) per tier without a default server
+//   Unit tests run the client against a stand-in on 127.0.0.1 that records what it sends
 // ─────────────────────────────────────────────────────────────────────────────
 use anyhow::{Result, anyhow};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
@@ -1016,5 +1017,189 @@ impl SeerrClient {
             SeerrAuth::ApiKey(k) => k,
             SeerrAuth::Session(c) => c,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use serde_json::Value;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    use super::*;
+
+    /// What the client sent: request line, headers and body as they came.
+    type Sent = Arc<Mutex<Vec<String>>>;
+
+    /// A stand-in for Seerr on this machine, under the base path /seerr. `answer` gets the request
+    /// line and returns the status and the body.
+    async fn seerr(answer: fn(&str) -> (u16, Value)) -> (SeerrClient, Sent) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/seerr", listener.local_addr().unwrap());
+        let sent = Sent::default();
+        let log = Arc::clone(&sent);
+        tokio::spawn(async move {
+            while let Ok((mut conn, _)) = listener.accept().await {
+                let (mut raw, mut buf) = (Vec::new(), [0u8; 4096]);
+                let request = loop {
+                    let n = conn.read(&mut buf).await.unwrap();
+                    raw.extend_from_slice(&buf[..n]);
+                    let text = String::from_utf8_lossy(&raw).into_owned();
+                    let whole = text.split_once("\r\n\r\n").is_some_and(|(head, body)| {
+                        let len = head
+                            .lines()
+                            .find_map(|l| l.strip_prefix("content-length: "));
+                        body.len() >= len.map_or(0, |l| l.parse().unwrap())
+                    });
+                    if whole || n == 0 {
+                        break text;
+                    }
+                };
+                let (status, body) = answer(request.lines().next().unwrap_or_default());
+                log.lock().unwrap().push(request);
+                let body = body.to_string();
+                let head = format!(
+                    "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\n\
+                     content-length: {}\r\nconnection: close\r\n\r\n",
+                    body.len()
+                );
+                conn.write_all((head + &body).as_bytes()).await.unwrap();
+            }
+        });
+        let auth = SeerrAuth::ApiKey("the-key".into());
+        (SeerrClient::new(url.parse().unwrap(), auth).unwrap(), sent)
+    }
+
+    fn body_of(request: &str) -> Value {
+        serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap()
+    }
+
+    /// Spaces as %20: Seerr hands the text to TMDB as it is, which refuses a `+`.
+    #[tokio::test]
+    async fn a_search_with_spaces() {
+        let (client, sent) = seerr(|_| {
+            let body = json!({ "page": 2, "totalPages": 2, "totalResults": 20, "results": [] });
+            (200, body)
+        })
+        .await;
+        assert_eq!(client.search("a film & more", 2).await.unwrap().page, 2);
+        let request = sent.lock().unwrap()[0].clone();
+        let line = "GET /seerr/api/v1/search?query=a%20film%20%26%20more&page=2 HTTP/1.1\r\n";
+        assert!(request.starts_with(line), "{request}");
+        assert!(
+            request
+                .to_lowercase()
+                .contains("\r\nx-api-key: the-key\r\n")
+        );
+    }
+
+    /// The Requested row: declined requests and what has arrived (or was deleted) are left out,
+    /// judged by the quality the request is for.
+    #[tokio::test]
+    async fn requests_still_on_the_way() {
+        let (client, _) = seerr(|line| {
+            let request = |id: i64, status: u8, is4k: bool, normal: u8, uhd: u8| {
+                json!({ "id": id, "status": status, "is4k": is4k,
+                        "media": { "tmdbId": id, "status": normal, "status4k": uhd } })
+            };
+            let results = if line.contains("mediaType=movie") {
+                json!([
+                    request(1, 2, false, 3, 1), // on its way
+                    request(2, 3, false, 2, 1), // declined
+                    request(3, 2, false, 5, 1), // here
+                    request(4, 2, true, 1, 5),  // here in 4K
+                    request(5, 2, true, 5, 3),  // here, but not the 4K one asked for
+                    request(6, 2, false, 7, 1), // deleted
+                ])
+            } else {
+                json!([request(7, 1, false, 4, 1), { "id": 8, "status": 1 }])
+            };
+            (200, json!({ "pageInfo": {}, "results": results }))
+        })
+        .await;
+        let (movies, tv) = client.requested_not_available(20).await.unwrap();
+        let ids = |list: Vec<MediaRequest>| list.iter().map(|r| r.id).collect::<Vec<_>>();
+        assert_eq!(ids(movies), [1, 5]);
+        assert_eq!(ids(tv), [7, 8]);
+    }
+
+    /// A new request names only what was chosen; an edit always names all of it (the server
+    /// writes what's in the body over the request).
+    #[tokio::test]
+    async fn what_a_request_sends() {
+        let (client, sent) = seerr(|_| (201, json!({ "id": 7, "status": 1 }))).await;
+        let new = client.create_request("movie", 11, None, false, vec![], None);
+        assert!(new.await.unwrap().is_pending());
+        let all = Some(SeasonsSelector::all());
+        let new = client.create_request("tv", 12, all, true, vec![4], Some(6));
+        new.await.unwrap();
+        let first = Some(SeasonsSelector::Numbers(vec![1]));
+        let edit = client.update_request(7, "tv", first, vec![], None);
+        edit.await.unwrap();
+        let sent = sent.lock().unwrap();
+        assert_eq!(
+            body_of(&sent[0]),
+            json!({ "mediaType": "movie", "mediaId": 11, "is4k": false })
+        );
+        assert_eq!(
+            body_of(&sent[1]),
+            json!({ "mediaType": "tv", "mediaId": 12, "is4k": true, "seasons": "all",
+                    "tags": [4], "profileId": 6 })
+        );
+        assert!(sent[2].starts_with("PUT /seerr/api/v1/request/7 "));
+        assert_eq!(
+            body_of(&sent[2]),
+            json!({ "mediaType": "tv", "seasons": [1], "tags": [], "profileId": null })
+        );
+    }
+
+    /// A refused change carries the server's own message.
+    #[tokio::test]
+    async fn a_refused_change_says_why() {
+        let (client, _) = seerr(|_| (403, json!({ "message": "Not your request." }))).await;
+        let error = client.delete_request(7).await.unwrap_err().to_string();
+        assert!(
+            error.contains("403") && error.contains("Not your request."),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn the_session_cookie_among_others() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(extract_session_cookie(&headers), None);
+        headers.append(SET_COOKIE, "XSRF-TOKEN=x; Path=/".parse().unwrap());
+        let session = "connect.sid=s%3Aabc.def; Path=/; HttpOnly; SameSite=Lax";
+        headers.append(SET_COOKIE, session.parse().unwrap());
+        assert_eq!(
+            extract_session_cookie(&headers).as_deref(),
+            Some("connect.sid=s%3Aabc.def")
+        );
+    }
+
+    /// Which Radarr/Sonarr a request goes to: the default of its quality, else any of its quality,
+    /// else the one default for both.
+    #[test]
+    fn the_server_for_each_quality() {
+        let server = |id, is_default, is4k| ServiceServer {
+            id,
+            is_default,
+            is4k,
+        };
+        let pick = |servers: &[ServiceServer]| {
+            [false, true].map(|uhd| SeerrClient::pick_default_server(servers, uhd))
+        };
+        let both = [
+            server(0, false, false),
+            server(1, true, false),
+            server(2, true, true),
+        ];
+        assert_eq!(pick(&both), [Some(1), Some(2)]);
+        // A lone 4K server not marked as the default is still the 4K one.
+        let lone_4k = [server(0, true, false), server(1, false, true)];
+        assert_eq!(pick(&lone_4k), [Some(0), Some(1)]);
+        assert_eq!(pick(&[server(3, true, false)]), [Some(3), Some(3)]);
+        assert_eq!(pick(&[]), [None, None]);
     }
 }

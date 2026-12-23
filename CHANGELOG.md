@@ -94,6 +94,10 @@ are bumped together as one step, not separately.
   bring the hidden titles back. With a narrow filter Fjord looks through up to
   ten more pages of results by itself. Clearing the search with filters on
   shows the filtered titles again instead of an empty page.
+- **Fixed: titles in Discover that couldn't be opened.** A film or show with a
+  video from another site than YouTube couldn't be read at all: its page didn't
+  open, and it was missing from the Requested and Watchlist rows and the
+  calendar.
 - **Fixed: Play from the previous profile.** Pressing Play, Play All, Add to
   Queue or Play Next and then switching profile while the server was still
   answering could start the film or music in the new profile, or put it in its

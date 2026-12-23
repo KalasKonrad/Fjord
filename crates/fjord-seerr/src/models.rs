@@ -24,7 +24,9 @@
 //   UserGeneralSettings  GET/POST /user/{id}/settings/main (own profile or admin; POST replaces the object)
 //
 // Every Deserialize struct carries #[serde(rename_all = "camelCase")]: Seerr's JSON is camelCase, and
-// without it a required field fails while Option fields silently stay None.
+// without it a required field fails while Option fields silently stay None. A field Seerr may leave
+// out is Option or #[serde(default)] — one missing key fails the whole answer. The unit tests hold
+// answers built like Seerr's own mappers build them.
 // ─────────────────────────────────────────────────────────────────────────────
 use serde::{Deserialize, Serialize};
 
@@ -391,16 +393,18 @@ pub struct WatchProviderDetail {
 /// `MovieDetails`/`TvDetails.relatedVideos` entry — YouTube trailer/teaser/
 /// clip links. Confirmed from Seerr's real source (`server/models/
 /// common.ts`'s `mapVideos`/`siteUrlCreator`) that `url` is already a
-/// fully-formed `https://www.youtube.com/watch?v={key}` link, and `site`
-/// is always `"YouTube"` in practice (the mapper's own type signature only
-/// ever maps that one site) — so only `kind`/`url` are modeled, same
-/// "only what's consumed" style as `NextEpisode`. `kind` distinguishes
+/// fully-formed `https://www.youtube.com/watch?v={key}` link — for YouTube
+/// only: a video on another site (TMDB lists Vimeo too) comes without `url`,
+/// read as "" here and passed over by fjord-app's `trailer_url_allowed`. Only
+/// `kind`/`url` are modeled, same "only what's consumed" style as
+/// `NextEpisode`. `kind` distinguishes
 /// `"Trailer"`/`"Teaser"`/`"Clip"`/`"Featurette"`/etc; `#[serde(rename)]`
 /// since `type` is a Rust keyword.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Video {
     #[serde(rename = "type")]
     pub kind: String,
+    #[serde(default)]
     pub url: String,
 }
 
@@ -849,4 +853,227 @@ pub struct ServiceServerDetails {
     pub tags: Vec<Tag>,
     #[serde(default)]
     pub profiles: Vec<Profile>,
+}
+
+/// Seerr's answers as its own mappers build them (server/models/*.ts, server/entity/*.ts), with the
+/// nulls TMDB really sends. Titles and names are made up.
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_movies_details() {
+        let d: MovieDetails = serde_json::from_value(json!({
+            "id": 11, "adult": false, "title": "A Film", "originalTitle": "A Film",
+            "overview": "Something happens.", "posterPath": "/p.jpg", "backdropPath": null,
+            "releaseDate": "2020-03-04", "genres": [{ "id": 18, "name": "Drama" }],
+            "voteAverage": 7.25, "status": "Released", "originalLanguage": "en",
+            "productionCountries": [{ "iso_3166_1": "SE", "name": "Sweden" }],
+            "credits": {
+                "cast": [{ "id": 1, "castId": 5, "character": "Someone", "creditId": "c",
+                           "name": "An Actor", "order": 0, "profilePath": null }],
+                "crew": [{ "id": 2, "creditId": "d", "department": "Directing",
+                           "job": "Director", "name": "A Director", "profilePath": "/d.jpg" }]
+            },
+            "releases": { "results": [{ "iso_3166_1": "SE", "release_dates": [
+                { "certification": "", "iso_639_1": "", "note": "", "type": 4,
+                  "release_date": "2020-06-01T00:00:00.000Z" }] }] },
+            "collection": { "id": 9, "name": "A Collection", "posterPath": null },
+            "watchProviders": [{ "iso_3166_1": "SE", "link": "l", "buy": [], "flatrate": [
+                { "displayPriority": 1, "logoPath": "/l.jpg", "id": 8, "name": "A Service" }] }],
+            "mediaInfo": {
+                "id": 3, "tmdbId": 11, "status": 1, "status4k": 5,
+                "requests": [{ "id": 7, "status": 2, "is4k": true, "requestedBy": { "id": 1 },
+                               "profileId": null, "tags": null, "seasons": [] }]
+            },
+            "onUserWatchlist": true
+        }))
+        .unwrap();
+        assert_eq!((d.title.as_str(), d.backdrop_path), ("A Film", None));
+        assert_eq!(d.vote_average, Some(7.25));
+        assert_eq!(d.production_countries[0].iso_3166_1, "SE");
+        let credits = d.credits.unwrap();
+        assert_eq!(credits.cast[0].character.as_deref(), Some("Someone"));
+        assert_eq!(credits.crew[0].job.as_deref(), Some("Director"));
+        assert_eq!(
+            d.releases.unwrap().results[0].release_dates[0].release_type,
+            4
+        );
+        assert_eq!(d.collection.unwrap().id, 9);
+        assert_eq!(d.watch_providers[0].flatrate[0].name, "A Service");
+        assert!(d.on_user_watchlist);
+        // The two quality tiers are separate: here only the 4K one is there.
+        let info = d.media_info.unwrap();
+        assert_eq!(info.status(), Some(MediaStatus::Unknown));
+        assert_eq!(info.status4k(), Some(MediaStatus::Available));
+        assert!(info.requests[0].is4k && !info.requests[0].is_pending());
+    }
+
+    /// Seerr builds a link for YouTube videos only (mapVideos → siteUrlCreator) and sends any other
+    /// without `url`: that one video has no link, the film still opens.
+    #[test]
+    fn a_video_without_a_link_doesnt_cost_the_film() {
+        let d: MovieDetails = serde_json::from_value(json!({
+            "id": 11, "title": "A Film", "relatedVideos": [
+                { "site": "Vimeo", "key": "1", "name": "Trailer", "size": 1080, "type": "Trailer" },
+                { "site": "YouTube", "key": "k", "name": "Trailer", "size": 1080, "type": "Trailer",
+                  "url": "https://www.youtube.com/watch?v=k" }
+            ]
+        }))
+        .unwrap();
+        let links: Vec<&str> = d.related_videos.iter().map(|v| v.url.as_str()).collect();
+        assert_eq!(links, ["", "https://www.youtube.com/watch?v=k"]);
+    }
+
+    #[test]
+    fn a_shows_details() {
+        let d: TvDetails = serde_json::from_value(json!({
+            "id": 12, "name": "A Show", "overview": "", "posterPath": null, "backdropPath": null,
+            "firstAirDate": "2019-01-02", "status": "Returning Series", "originalLanguage": "sv",
+            "genres": [], "productionCountries": [], "voteAverage": 0,
+            "networks": [{ "id": 4, "name": "A Channel", "logoPath": null }],
+            "seasons": [
+                { "id": 1, "seasonNumber": 0, "name": "Specials", "episodeCount": 2,
+                  "airDate": null, "overview": "", "posterPath": null },
+                { "id": 2, "seasonNumber": 1, "name": "Season 1", "episodeCount": 10,
+                  "airDate": "2019-01-02", "overview": "", "posterPath": "/s.jpg" }
+            ],
+            "nextEpisodeToAir": { "id": 5, "airDate": null, "episodeNumber": 3, "name": "",
+                                  "seasonNumber": 2, "stillPath": null },
+            "credits": { "cast": [], "crew": [] }
+        }))
+        .unwrap();
+        let seasons: Vec<_> = d
+            .seasons
+            .iter()
+            .map(|s| (s.season_number, s.episode_count))
+            .collect();
+        assert_eq!(seasons, [(0, 2), (1, 10)]);
+        assert_eq!(d.networks[0].name, "A Channel");
+        let next = d.next_episode_to_air.unwrap();
+        assert_eq!((next.air_date, next.episode_number), (None, Some(3)));
+        assert!(d.media_info.is_none() && !d.on_user_watchlist);
+    }
+
+    /// One search answer mixes films, shows, people and collections, each with its own fields.
+    #[test]
+    fn a_search_with_every_kind_of_result() {
+        let r: SearchResponse = serde_json::from_value(json!({
+            "page": 1, "totalPages": 3, "totalResults": 44, "results": [
+                { "id": 11, "mediaType": "movie", "title": "A Film", "releaseDate": "2020-03-04",
+                  "genreIds": [18, 35], "voteAverage": 7.2, "popularity": 12.5, "posterPath": null,
+                  "mediaInfo": { "id": 3, "tmdbId": 11, "status": 3, "status4k": 1 } },
+                { "id": 12, "mediaType": "tv", "name": "A Show", "firstAirDate": "",
+                  "genreIds": [], "voteAverage": 0, "popularity": 1, "posterPath": "/p.jpg" },
+                { "id": 13, "mediaType": "person", "name": "An Actor", "popularity": 2.5,
+                  "adult": false, "profilePath": null, "knownFor": [] },
+                { "id": 14, "mediaType": "collection", "title": "A Collection", "adult": false,
+                  "originalLanguage": "en", "overview": "" }
+            ]
+        }))
+        .unwrap();
+        assert_eq!((r.total_pages, r.total_results), (3, 44));
+        let shown: Vec<_> = r
+            .results
+            .iter()
+            .map(|r| (r.media_type.as_str(), r.display_title(), r.year()))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("movie", "A Film", Some("2020")),
+                ("tv", "A Show", None),
+                ("person", "An Actor", None),
+                ("collection", "A Collection", None),
+            ]
+        );
+        assert_eq!(r.results[0].genre_ids, [18, 35]);
+        let info = r.results[0].media_info.as_ref().unwrap();
+        assert_eq!(info.status(), Some(MediaStatus::Processing));
+        assert!(info.requests.is_empty());
+    }
+
+    #[test]
+    fn the_watchlist_and_the_blocklist() {
+        let w: WatchlistResponse = serde_json::from_value(json!({
+            "page": 1, "totalPages": 1, "totalResults": 1, "results": [
+                { "id": 1, "ratingKey": "", "tmdbId": 11, "mediaType": "movie", "title": "A Film" }]
+        }))
+        .unwrap();
+        assert_eq!(w.results[0].tmdb_id, 11);
+        let b: BlocklistResponse = serde_json::from_value(json!({
+            "pageInfo": { "pages": 2, "pageSize": 20, "results": 21, "page": 1 }, "results": [
+                { "id": 1, "tmdbId": 12, "mediaType": "tv", "title": null, "blocklistedTags": null,
+                  "createdAt": "2026-01-02T03:04:05.000Z",
+                  "user": { "id": 1, "displayName": "Someone", "permissions": 2 } }]
+        }))
+        .unwrap();
+        assert_eq!((b.page_info.page_size, b.page_info.results), (20, 21));
+        assert_eq!(b.results[0].user.as_ref().unwrap().label(), "Someone");
+    }
+
+    /// The numbers from Seerr's server/constants/media.ts: a shifted one once kept deleted titles
+    /// in the Requested row.
+    #[test]
+    fn status_numbers_are_seerrs() {
+        use MediaStatus::*;
+        let all = [
+            Unknown,
+            Pending,
+            Processing,
+            PartiallyAvailable,
+            Available,
+            Blocklisted,
+            Deleted,
+        ];
+        for (code, status) in (1..).zip(all) {
+            assert_eq!(MediaStatus::from_code(code), Some(status));
+            assert_eq!(status as u8, code);
+        }
+        assert_eq!(MediaStatus::from_code(0), None);
+        assert_eq!(MediaStatus::from_code(8), None);
+    }
+
+    /// The bits from Seerr's server/lib/permissions.ts. An admin may do everything.
+    #[test]
+    fn who_may_approve_and_block() {
+        let user = |permissions: u32| -> User {
+            serde_json::from_value(json!({ "id": 1, "permissions": permissions })).unwrap()
+        };
+        let may = |p| {
+            (
+                user(p).can_manage_requests(),
+                user(p).can_manage_blocklist(),
+            )
+        };
+        assert_eq!(may(2), (true, true)); // ADMIN
+        assert_eq!(may(16), (true, false)); // MANAGE_REQUESTS
+        assert_eq!(may(268_435_456), (false, true)); // MANAGE_BLOCKLIST
+        assert_eq!(may(32 | 1_073_741_824), (false, false)); // REQUEST + VIEW_BLOCKLIST
+        assert_eq!(user(0).label(), "user #1");
+    }
+
+    /// Settings are read, changed and sent back whole. A key Seerr left out must stay out: as `null`
+    /// it breaks the save (locale is NOT NULL in its database).
+    #[test]
+    fn unset_user_settings_stay_unset() {
+        let mut s: UserGeneralSettings = serde_json::from_value(json!({
+            "username": null, "email": "someone@example.com", "movieQuotaLimit": null
+        }))
+        .unwrap();
+        s.streaming_region = Some("SE".into());
+        assert_eq!(
+            serde_json::to_value(&s).unwrap(),
+            json!({ "email": "someone@example.com", "streamingRegion": "SE" })
+        );
+    }
+
+    #[test]
+    fn seasons_go_out_as_all_or_a_list() {
+        let sent = |s: SeasonsSelector| serde_json::to_value(s).unwrap();
+        assert_eq!(sent(SeasonsSelector::all()), json!("all"));
+        assert_eq!(sent(SeasonsSelector::Numbers(vec![1, 3])), json!([1, 3]));
+    }
 }
