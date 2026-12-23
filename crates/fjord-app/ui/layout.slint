@@ -6,9 +6,10 @@
 //             (nav 5, the Browse screen); Discover (nav 6, hidden
 //             unless settings-seerr-enabled); Profile (nav 7 — avatar + name row, opens the sidebar
 //             quick-menu); Settings; Quit. Clicks go through AppState.sidebar-open-nav /
-//             sidebar-open-grid, the same functions the keys use. Two small gaps shrink when the
-//             window is too short for every row (fits 720 px). + the content slot, which ends
-//             above the key-hint strip (AppState.hint-bar-h); the sidebar goes on beside it
+//             sidebar-open-grid, the same functions the keys use. Home … Discover (`groups`) scroll with
+//             the cursor when the window is too short for every row; the logo, Profile, Settings
+//             and Quit stay. + the content slot, which ends above the key-hint strip
+//             (AppState.hint-bar-h); the sidebar goes on beside it
 // ─────────────────────────────────────────────────────────────────────────────
 import { Theme } from "theme.slint";
 import { AppState } from "app_state.slint";
@@ -55,91 +56,120 @@ export component AppShell inherits HorizontalLayout {
                 }
             }
 
-            // The two small gaps (this one and the one above Profile) give way when the window is
-            // too short for every row (1280x720: Quit would lose its bottom edge); never grow.
-            Rectangle {
-                min-height: 0px;
-                preferred-height: Theme.sp;
-                max-height: Theme.sp;
-            }
-
-            NavItem {
-                label: "Home";
-                active: AppState.active-nav == 0;
-                clicked => {
-                    AppState.sidebar-open-nav(0);
-                }
-            }
-
-            // Home's dashboards — always shown (they used to open only while the cursor was in
-            // Home's group, which made the list jump about); lit only while no grid is showing.
-            VerticalLayout {
-                spacing: Theme.sp-xs;
-                for label[i] in ["TV Shows", "Movies", "Collections", "Music"]: NavItem {
-                    label: label;
-                    indented: true;
-                    active: !AppState.show-library && AppState.active-nav == i + 1;
-                    clicked => {
-                        AppState.sidebar-open-nav(i + 1);
-                    }
-                }
-            }
-
-            // Library is a group heading, not an entry of its own: a click opens its first grid,
-            // the keys pass it by (browse.rs's NavStop: Music's dashboard ↔ the TV Shows grid).
-            NavItem {
-                label: "Library";
-                active: false;
-                clicked => {
-                    AppState.sidebar-open-grid(0);
-                }
-            }
-
-            // Library's entries (AppState.library-entries: Fjord's four type grids, or the server's
-            // own libraries), always shown; lit only while that entry's grid is showing.
-            VerticalLayout {
-                spacing: Theme.sp-xs;
-                for entry[i] in AppState.library-entries: NavItem {
-                    label: entry.name;
-                    indented: true;
-                    active: AppState.show-library && AppState.library-entry == i;
-                    clicked => {
-                        AppState.sidebar-open-grid(i);
-                    }
-                }
-            }
-
-            NavItem {
-                label: "Search";
-                active: AppState.active-nav == 5;
-                clicked => {
-                    AppState.show-library = false;
-                    AppState.library-sidebar-focused = false;
-                    AppState.show-browse = true;
-                    AppState.active-nav = 5;
-                    AppState.nav-selected(5);
-                    AppState.focused-section = -1;
-                    AppState.browse-search-clear();
-                }
-            }
-            // Discover (Seerr): hidden entirely, not just skipped in cycling,
-            // when the integration isn't enabled — Settings → Integrations.
-            if AppState.settings-seerr-enabled: NavItem {
-                label: "Discover";
-                active: AppState.active-nav == 6;
-                clicked => {
-                    AppState.sidebar-open-nav(6);
-                }
-            }
-
-            Rectangle {
+            // Home … Discover: scrolls when the window is too short for every row (a 720px window with
+            // the music bar, a server with many libraries), so Profile, Settings and Quit below it
+            // are always in the window. A Flickable clips, so it reaches past the rows by the focus
+            // glow's reach: to the sides always, up and down only while nothing scrolls (scrolled
+            // rows would show behind the logo and Profile).
+            groups := Rectangle {
                 vertical-stretch: 1;
-            }
-
-            Rectangle {
                 min-height: 0px;
-                preferred-height: 4px;
-                max-height: 4px;
+                preferred-height: rows.preferred-height;
+
+                property <length> room: max(Theme.sp, ceil(AppState.glow-reach / 1px) * 1px);
+                property <bool> fits: rows.preferred-height - Theme.sp <= self.height;
+                property <length> above: fits ? room - Theme.sp : 0px;
+
+                // The row the cursor is on (Profile, Settings and Quit: the list's end).
+                property <length> row-step: 36px + Theme.sp-xs;
+                property <length> at: AppState.show-library ? library-list.y + max(0, AppState.library-entry) * row-step
+                    : AppState.active-nav == 0 ? 0px
+                    : AppState.active-nav <= 4 ? dash-list.y + (AppState.active-nav - 1) * row-step
+                    : AppState.active-nav == 5 ? search-item.y
+                    : rows.preferred-height - 40px;
+                property <length> kb-y: fits ? 0px : AppState.scroll-to(self.height, at, at + 40px, rows.preferred-height);
+                changed kb-y => { fl.content-y = kb-y; }
+
+                fl := Flickable {
+                    x: -Theme.sp;
+                    y: -groups.above;
+                    width: groups.width + Theme.sp + groups.room;
+                    height: groups.height + groups.above + (groups.fits ? groups.room : 0px);
+                    content-width: self.width;
+                    content-height: groups.fits ? self.height : rows.preferred-height;
+                    animate content-y {
+                        duration: 150ms * AppState.settings-scroll-speed;
+                        easing: ease-out-expo;
+                    }
+
+                    rows := VerticalLayout {
+                        x: 0;
+                        y: groups.above;
+                        width: groups.width + 2 * Theme.sp;
+                        height: self.preferred-height;
+                        padding: Theme.sp;
+                        spacing: Theme.sp-xs;
+
+                        NavItem {
+                            label: "Home";
+                            active: AppState.active-nav == 0;
+                            clicked => {
+                                AppState.sidebar-open-nav(0);
+                            }
+                        }
+
+                        // Home's dashboards — always shown (they used to open only while the cursor was in
+                        // Home's group, which made the list jump about); lit only while no grid is showing.
+                        dash-list := VerticalLayout {
+                            spacing: Theme.sp-xs;
+                            for label[i] in ["TV Shows", "Movies", "Collections", "Music"]: NavItem {
+                                label: label;
+                                indented: true;
+                                active: !AppState.show-library && AppState.active-nav == i + 1;
+                                clicked => {
+                                    AppState.sidebar-open-nav(i + 1);
+                                }
+                            }
+                        }
+
+                        // Library is a group heading, not an entry of its own: a click opens its first grid,
+                        // the keys pass it by (browse.rs's NavStop: Music's dashboard ↔ the TV Shows grid).
+                        NavItem {
+                            label: "Library";
+                            active: false;
+                            clicked => {
+                                AppState.sidebar-open-grid(0);
+                            }
+                        }
+
+                        // Library's entries (AppState.library-entries: Fjord's four type grids, or the server's
+                        // own libraries), always shown; lit only while that entry's grid is showing.
+                        library-list := VerticalLayout {
+                            spacing: Theme.sp-xs;
+                            for entry[i] in AppState.library-entries: NavItem {
+                                label: entry.name;
+                                indented: true;
+                                active: AppState.show-library && AppState.library-entry == i;
+                                clicked => {
+                                    AppState.sidebar-open-grid(i);
+                                }
+                            }
+                        }
+
+                        search-item := NavItem {
+                            label: "Search";
+                            active: AppState.active-nav == 5;
+                            clicked => {
+                                AppState.show-library = false;
+                                AppState.library-sidebar-focused = false;
+                                AppState.show-browse = true;
+                                AppState.active-nav = 5;
+                                AppState.nav-selected(5);
+                                AppState.focused-section = -1;
+                                AppState.browse-search-clear();
+                            }
+                        }
+                        // Discover (Seerr): hidden entirely, not just skipped in cycling,
+                        // when the integration isn't enabled — Settings → Integrations.
+                        if AppState.settings-seerr-enabled: NavItem {
+                            label: "Discover";
+                            active: AppState.active-nav == 6;
+                            clicked => {
+                                AppState.sidebar-open-nav(6);
+                            }
+                        }
+                    }
+                }
             }
 
             // Sidebar profile row (active-nav 7, right before Settings in browse.rs's sidebar_nav): not

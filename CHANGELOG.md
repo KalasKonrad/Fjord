@@ -45,7 +45,8 @@ are bumped together as one step, not separately.
   cursor lands on its entry (when you scroll past quickly, only the one you stop
   on is loaded); Right or OK goes in, Back or Left at the edge comes back to the
   sidebar. OK on a dashboard's entry now goes into its rows. Browse All is now
-  called Search.
+  called Search. When the window is too short for the whole list, it scrolls;
+  your profile, Settings and Quit stay at the bottom.
 - **New: the server's own libraries under Library.** Settings → Interface →
   Library shows can list the libraries as they're set up on the server — their
   names, in the server's order — instead of Fjord's four (TV Shows, Movies,
