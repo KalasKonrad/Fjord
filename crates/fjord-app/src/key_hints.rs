@@ -11,7 +11,8 @@
 //   Place           what the cursor's place offers: Sidebar, Content (with or without Options),
 //                   Popup, Select, or nothing (video, the on-screen keyboard, start-up, rebinding)
 //                   — place_now from the raw-key tiers (tier_place: every tier named, tested) and
-//                   active_mode
+//                   active_mode; page_has_options: where on a page the Menu key does something
+//                   (checked against the pages' own key handling)
 //   hints           (Place, InputKind, Keybindings) → [(key, label)] — the keyboard's and pad's
 //                   names come from the bindings — unit-tested
 //   refresh / wire_key_hints  AppState.key-hints: after every key, and every 250 ms for what the
@@ -161,7 +162,8 @@ pub(crate) fn place_now(g: &AppState) -> Place {
         return Place::Select;
     }
     let sidebar = g.get_sidebar_kb_active();
-    match active_mode(g) {
+    let mode = active_mode(g);
+    match &mode {
         AppMode::Player => Place::Nothing,
         AppMode::ContextMenu
         | AppMode::QueuePanel
@@ -185,6 +187,8 @@ pub(crate) fn place_now(g: &AppState) -> Place {
         AppMode::Browse => Place::Content {
             options: g.get_current_item() >= 0,
         },
+        // A filter's list over Discover.
+        AppMode::Discover if !g.get_discover_popup_open().is_empty() => Place::Popup,
         AppMode::Dashboard
         | AppMode::Discover
         | AppMode::Person
@@ -193,13 +197,40 @@ pub(crate) fn place_now(g: &AppState) -> Place {
         | AppMode::Detail
         | AppMode::Artist
         | AppMode::Collection
-        | AppMode::Album => Place::Content { options: true },
+        | AppMode::Album => Place::Content {
+            options: page_has_options(g, &mode),
+        },
         AppMode::Settings
         | AppMode::RequestOptions
         | AppMode::RequestDetail
         | AppMode::Calendar
         | AppMode::Blocklist
         | AppMode::BonfireAdmin => Place::Content { options: false },
+    }
+}
+
+/// Whether the Menu key does something where the cursor is on a page: on its cards and lists, not
+/// on its buttons or people. Each page's handle_key decides that for the key itself; a test presses
+/// Menu in every place and compares.
+fn page_has_options(g: &AppState, mode: &AppMode) -> bool {
+    match mode {
+        AppMode::Dashboard => g.get_focused_section() >= 0,
+        AppMode::Discover => crate::discover::focused_card(g).is_some(),
+        // 0 the buttons, 1 the cast.
+        AppMode::Detail => g.get_detail_focused_row() >= 2,
+        AppMode::Series => {
+            g.get_series_focused_btn() < 0
+                && g.get_series_missing_seasons_focused() < 0
+                && g.get_series_cast_focused() < 0
+        }
+        AppMode::Season => g.get_season_focused_btn() < 0 && g.get_season_cast_focused() < 0,
+        AppMode::Person => g.get_person_in_film_row() || g.get_person_in_other_work_row(),
+        AppMode::Artist => !g.get_artist_back_focused() && g.get_artist_btn_focused() < 0,
+        AppMode::Album => !g.get_album_back_focused() && g.get_album_btn_focused() < 0,
+        AppMode::Collection => {
+            !g.get_collection_back_focused() && g.get_collection_btn_focused() < 0
+        }
+        _ => false,
     }
 }
 
@@ -482,6 +513,222 @@ mod tests {
         g.set_show_onscreen_keyboard(false);
         g.set_settings_key_hints(false);
         assert_eq!(place_now(&g), Place::Nothing);
+    }
+
+    /// "Options" is promised exactly where Menu opens a menu: every place on the pages, with the key
+    /// really pressed there.
+    #[test]
+    fn options_only_where_menu_opens_one() {
+        use crate::keys::{StackScreen, open_screen};
+        use crate::{CardItem, SeasonEntry, TrackItem};
+        use std::rc::Rc;
+        type Set = fn(&AppState);
+        type Press = fn(&Action, &AppState) -> bool;
+        type Page<'a> = (StackScreen, Press, &'a [(&'a str, Set)]);
+        let cards = || {
+            ModelRc::new(VecModel::from(vec![
+                CardItem {
+                    id: "x".into(),
+                    ..Default::default()
+                };
+                2
+            ]))
+        };
+        let pages: &[Page] = &[
+            (
+                StackScreen::Detail,
+                crate::detail::handle_key,
+                &[
+                    ("buttons", |g| g.set_detail_focused_row(0)),
+                    ("cast", |g| g.set_detail_focused_row(1)),
+                    ("collection", |g| {
+                        g.set_detail_focused_row(2);
+                        g.set_detail_collection_focused(0);
+                    }),
+                    ("similar", |g| {
+                        g.set_detail_focused_row(3);
+                        g.set_detail_similar_focused(0);
+                    }),
+                    ("recommended", |g| {
+                        g.set_detail_focused_row(4);
+                        g.set_detail_recommended_focused(0);
+                    }),
+                ],
+            ),
+            (
+                StackScreen::Series,
+                crate::series::handle_key,
+                &[
+                    ("buttons", |g| g.set_series_focused_btn(1)),
+                    ("episodes", |g| g.set_series_focused_btn(-1)),
+                    ("next up", |g| g.set_series_next_up_focused(true)),
+                    ("seasons", |g| {
+                        g.set_series_next_up_focused(false);
+                        g.set_series_in_season_row(true);
+                    }),
+                    ("missing seasons", |g| {
+                        g.set_series_in_season_row(false);
+                        g.set_series_missing_seasons_focused(0);
+                    }),
+                    ("cast", |g| {
+                        g.set_series_missing_seasons_focused(-1);
+                        g.set_series_cast_focused(0);
+                    }),
+                    ("similar", |g| {
+                        g.set_series_cast_focused(-1);
+                        g.set_series_similar_focused(0);
+                    }),
+                    ("recommended", |g| {
+                        g.set_series_similar_focused(-1);
+                        g.set_series_recommended_focused(0);
+                    }),
+                ],
+            ),
+            (
+                StackScreen::Season,
+                crate::season::handle_key,
+                &[
+                    ("back", |g| g.set_season_focused_btn(0)),
+                    ("cast", |g| {
+                        g.set_season_focused_btn(-1);
+                        g.set_season_cast_focused(0);
+                    }),
+                    ("episodes", |g| g.set_season_cast_focused(-1)),
+                ],
+            ),
+            (
+                StackScreen::Person,
+                crate::person::handle_key,
+                &[
+                    ("header", |_| {}),
+                    ("films", |g| g.set_person_in_film_row(true)),
+                    ("other work", |g| {
+                        g.set_person_in_film_row(false);
+                        g.set_person_in_other_work_row(true);
+                    }),
+                ],
+            ),
+            (
+                StackScreen::Artist,
+                crate::artist::handle_key,
+                &[
+                    ("back", |g| g.set_artist_back_focused(true)),
+                    ("buttons", |g| {
+                        g.set_artist_back_focused(false);
+                        g.set_artist_btn_focused(0);
+                    }),
+                    ("albums", |g| g.set_artist_btn_focused(-1)),
+                    ("tracks", |g| g.set_artist_in_tracks(true)),
+                ],
+            ),
+            (
+                StackScreen::Album,
+                crate::album::handle_key,
+                &[
+                    ("back", |g| g.set_album_back_focused(true)),
+                    ("buttons", |g| {
+                        g.set_album_back_focused(false);
+                        g.set_album_btn_focused(0);
+                    }),
+                    ("tracks", |g| g.set_album_btn_focused(-1)),
+                ],
+            ),
+            (
+                StackScreen::Collection,
+                crate::collection::handle_key,
+                &[
+                    ("back", |g| g.set_collection_back_focused(true)),
+                    ("buttons", |g| {
+                        g.set_collection_back_focused(false);
+                        g.set_collection_btn_focused(0);
+                    }),
+                    ("films", |g| g.set_collection_btn_focused(-1)),
+                    ("missing", |g| g.set_collection_missing_focused(0)),
+                ],
+            ),
+        ];
+
+        i_slint_backend_testing::init_no_event_loop();
+        let w = crate::MainWindow::new().unwrap();
+        let g = AppState::get(&w);
+        g.set_show_login(false);
+        let opened = Rc::new(Cell::new(0));
+        let o = Rc::clone(&opened);
+        g.on_open_context_menu(move |_, _, _, _, _, _| o.set(o.get() + 1));
+        let o = Rc::clone(&opened);
+        g.on_open_context_menu_discover(move |_| o.set(o.get() + 1));
+        g.set_detail_collection(cards());
+        g.set_detail_similar(cards());
+        g.set_detail_recommended(cards());
+        g.set_series_next_up_cards(cards());
+        g.set_series_seasons(ModelRc::new(VecModel::from(vec![SeasonEntry::default()])));
+        g.set_series_episode_cards(cards());
+        g.set_series_similar(cards());
+        g.set_series_recommended(cards());
+        g.set_series_missing_seasons(cards());
+        g.set_person_filmography(cards());
+        g.set_person_other_work(cards());
+        g.set_artist_albums(cards());
+        let tracks = || ModelRc::new(VecModel::from(vec![TrackItem::default()]));
+        g.set_artist_tracks(tracks());
+        g.set_album_tracks(tracks());
+        g.set_collection_items(cards());
+        g.set_collection_missing(cards());
+        let check = |place: &str, press: &dyn Fn(&AppState)| {
+            let before = opened.get();
+            press(&g);
+            let opens = opened.get() > before;
+            let shown = matches!(place_now(&g), Place::Content { options: true });
+            assert_eq!(shown, opens, "{place}: hint {shown}, menu {opens}");
+        };
+        for (screen, press, places) in pages {
+            open_screen(&g, *screen);
+            for (name, set) in *places {
+                set(&g);
+                check(&format!("{screen:?} {name}"), &|g| {
+                    press(&Action::OpenContextMenu, g);
+                });
+            }
+        }
+        // Every page closed again.
+        g.set_show_detail(false);
+        g.set_show_series(false);
+        g.set_show_season(false);
+        g.set_show_person(false);
+        g.set_show_artist(false);
+        g.set_show_album(false);
+        g.set_show_collection(false);
+
+        // Discover: a landing row's cards, not its Coming Up row's last one (it opens the
+        // calendar), and not the filter bar; the results.
+        g.invoke_sidebar_open_nav(6);
+        g.set_discover_coming_up(cards());
+        g.set_discover_trending(cards());
+        g.set_discover_results(cards());
+        let press = |g: &AppState| {
+            crate::discover::handle_key(&Action::OpenContextMenu, g);
+        };
+        let coming_up = crate::discover::LANDING_ROW_COMING_UP as i32;
+        for (row, card, filter_bar) in [
+            (0, 0, false),
+            (0, 0, true),
+            (coming_up, 0, false),
+            (coming_up, 1, false),
+        ] {
+            g.set_focused_section(row);
+            g.set_discover_landing_card(card);
+            g.set_discover_filter_bar_active(filter_bar);
+            check(
+                &format!("Discover row {row} card {card} bar {filter_bar}"),
+                &press,
+            );
+        }
+        g.set_discover_filter_bar_active(false);
+        g.set_discover_query("x".into());
+        g.set_focused_section(0);
+        check("Discover results", &press);
+        g.set_discover_popup_open("year".into());
+        assert_eq!(place_now(&g), Place::Popup);
     }
 
     /// The hints' own strip: there while they're on, gone with the switch and during video.

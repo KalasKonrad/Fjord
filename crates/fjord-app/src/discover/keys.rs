@@ -8,6 +8,7 @@
 //   handle_key                 Discover grid: the Retry button while discover-retry-focused and shown
 //                              (Enter retries, Left/Back → sidebar, Up → search; unit-tested); fs<0 sidebar (Up/Down tabs, Right enters), fs>=0 grid with
 //                              LibraryGrid's 2D math; Left at col 0 / Back → sidebar; C → context menu
+//   focused_card               the title under the cursor (Menu key + its key hint)
 //   handle_key_landing         landing rows; the Coming Up sentinel opens the calendar
 //   existing_zones / zone_focus_reset / handle_key_request_detail  RequestDetailScreen: back → button row
 //                              → storyline → cast (existing zones only — AppState.request-detail-zones);
@@ -222,6 +223,30 @@ pub(crate) fn handle_key_discover_filter_bar(action: &Action, g: &AppState) -> b
 // < 0 = sidebar, >= 0 = content. Discover has its own AppMode (a flat grid, not
 // dispatch_dashboard's SectionRows), so it keeps that contract itself — including
 // with zero results (every first visit), where it's the only way out.
+/// The title card under the cursor — what the Menu key (and its key hint) is about: none on the
+/// filter bar, a filter popup, Retry, the search field, the sidebar, or the Coming Up row's last
+/// card (it only opens the calendar).
+pub(crate) fn focused_card(g: &AppState) -> Option<CardItem> {
+    let fs = usize::try_from(g.get_focused_section()).ok()?;
+    if !g.get_discover_popup_open().is_empty()
+        || g.get_discover_filter_bar_active()
+        || g.get_discover_retry_focused()
+        || g.get_discover_header_focused()
+    {
+        return None;
+    }
+    if !g.get_discover_query().is_empty() || g.get_discover_filters_active() {
+        let f = usize::try_from(g.get_discover_focused()).ok()?;
+        return g.get_discover_results().row_data(f);
+    }
+    let c = g.get_discover_landing_card().max(0) as usize;
+    let count = landing_row_lens(g).get(fs).copied().unwrap_or(0).max(0) as usize;
+    if c >= count || (fs == LANDING_ROW_COMING_UP && c == count - 1) {
+        return None;
+    }
+    landing_row_get(g, fs).row_data(c)
+}
+
 pub(crate) fn handle_key(action: &Action, g: &AppState) -> bool {
     if !g.get_discover_popup_open().as_str().is_empty() {
         return handle_key_discover_popup(action, g);
@@ -383,10 +408,7 @@ pub(crate) fn handle_key(action: &Action, g: &AppState) -> bool {
             true
         }
         Action::OpenContextMenu => {
-            let f = g.get_discover_focused();
-            if f < count
-                && let Some(card) = g.get_discover_results().row_data(f as usize)
-            {
+            if let Some(card) = focused_card(g) {
                 g.invoke_open_context_menu_discover(card);
             }
             true
@@ -474,16 +496,7 @@ fn handle_key_landing(action: &Action, g: &AppState, fs: i32) -> bool {
             true
         }
         Action::OpenContextMenu => {
-            let c = g.get_discover_landing_card().max(0);
-            // Same sentinel special-case as Confirm above — right-click/`C`
-            // on the fake last card must be inert, not open a context menu
-            // for nothing.
-            if fs as usize == LANDING_ROW_COMING_UP && c == count - 1 && count > 0 {
-                return true;
-            }
-            if c < count
-                && let Some(card) = landing_row_get(g, fs as usize).row_data(c as usize)
-            {
+            if let Some(card) = focused_card(g) {
                 g.invoke_open_context_menu_discover(card);
             }
             true

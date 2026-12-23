@@ -81,6 +81,7 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
 - `ui_watch.rs` — debug log of UI-thread stalls and slow frames (`ui: event loop busy …`, `ui: slow frame …`), and a
   2 s frame trace after every screen change (`ui: trace → …`, `ui: frame #n …`, `ui: trace done …`).
 - `key_hints.rs` — the key-hint pill's text (`AppState.key-hints`; its strip: `hint-bar-h`): the place from the raw tiers + `active_mode()`
+  + `page_has_options` (a page's new row or button: say there whether Menu does something, and add it to the test)
   (a new raw tier needs a `tier_place` — tested), the names from the last input device and the bindings.
 - `screensaver.rs` — black overlay while music plays after N minutes without real input (`ActivityClock::input_idle_for`;
   playback only refreshes the idle lock's `idle_for`). Never turns the screen off; playback keeps the inhibits.

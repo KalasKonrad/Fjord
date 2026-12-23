@@ -72,6 +72,8 @@ are bumped together as one step, not separately.
   story text, Play stayed lit when you went down to More Like This.
 - **Fixed: the next episode's countdown was invisible with a minimized video.**
   "Up Next in 10s" with its Cancel button now shows above the page you're on.
+- **Fixed: Menu did nothing on a show's More Like This row.** It opens the
+  options there too, as on a film's page.
 - **Fixed: an empty library showed the posters of the one before it.**
 - **Fixed: the queue panel ran off the screen's right edge** with Text size
   Large or bigger, cutting off Clear All and the ✕ buttons.

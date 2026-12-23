@@ -3640,6 +3640,8 @@ A read-through of the whole diff `v0.5.2..HEAD` before the release (the HTPC's a
 - **Playlists turned into Music.** `apply_entries` found the shown entry again by grid and library id, which Music and the server's Playlists library share, so a changed list moved the cursor to Music. It looks for the same `music_view` first.
 - **Mixed libraries.** The server's only film (or show) library wasn't narrowed, since "the whole type is that library" — not true next to a mixed library, whose films and shows are in the whole-type lists. Films and shows are now narrowed when there's a view without a CollectionType.
 - **Tab on a Library entry** in the sidebar lit the grid's sort bar while the sidebar kept the keys. The Tab tier now needs the grid to have been entered.
+- **"Menu Options" where Menu does nothing.** `place_now` promised it for every place on an item page, a dashboard and Discover. `page_has_options` now says where a page's cards and lists have the focus; Discover's own key handler and the hint share `discover::focused_card` (no menu on the filter bar, Retry or the Coming Up row's calendar card; an open filter list is a Popup). The test `options_only_where_menu_opens_one` puts the cursor on every place of the seven item pages and on Discover, presses Menu there and compares with the hint.
+- **More Like This on a show's page** had no Menu key at all, only the right click — the film page had both. Older than 0.5.3; found while listing the places above.
 <!-- bugcheck -->
 
 ### The key hints get their own strip (2026-12-22, branch `release-0.5.3`)

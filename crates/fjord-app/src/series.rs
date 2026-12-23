@@ -1692,6 +1692,21 @@ pub(crate) fn handle_key(action: &crate::keys::Action, g: &crate::AppState) -> b
                 }
                 true
             }
+            Action::OpenContextMenu => {
+                let idx = g.get_series_similar_focused() as usize;
+                if let Some(card) = g.get_series_similar().row_data(idx) {
+                    g.set_context_menu_title(card.title.clone());
+                    g.invoke_open_context_menu(
+                        card.id,
+                        card.has_played,
+                        card.is_favorite,
+                        card.resume_pct,
+                        card.item_type,
+                        card.series_id,
+                    );
+                }
+                true
+            }
             Action::Fullscreen => {
                 g.invoke_toggle_fullscreen();
                 true
