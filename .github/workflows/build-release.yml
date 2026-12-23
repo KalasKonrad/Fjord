@@ -1,8 +1,9 @@
 name: Build release
 
-# Builds Fjord on a self-hosted runner on the dev machine (Arch, like the
-# install targets; toolchain, ~/.cargo and target/ stay warm between runs, so
-# no container, cache actions or pacman). The runner is a `systemctl --user`
+# Checks and builds Fjord on a self-hosted runner on the dev machine (Arch, like
+# the install targets; toolchain, ~/.cargo and the checks' build folder stay warm
+# between runs, so no container, cache actions or pacman — the checkout with its
+# target/ is emptied before each run). The runner is a `systemctl --user`
 # service: it needs a login session (or `loginctl enable-linger`). Actions are
 # pinned to commit SHAs. History: DEVLOG.md → Distribution.
 #
@@ -40,6 +41,15 @@ jobs:
         id: ver
         run: |
           echo "version=r$(git rev-list --count HEAD).$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Checks (formatting, clippy, tests)
+        # When one fails nothing is published. The build folder is next to the
+        # checkout, which actions/checkout empties before every run; it can be
+        # deleted at any time (the next run takes ~3 minutes longer).
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/../checks-target
+          CARGO_PROFILE_DEV_DEBUG: 0   # no debug info: faster, and nobody debugs these
+        run: scripts/check.sh
 
       - name: Build (release, locked)
         # Rust embeds source paths (panic locations); keep the runner's home

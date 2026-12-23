@@ -3757,6 +3757,17 @@ A wrong change in `secrets.rs` signs every profile out with the next update, and
 
 `load_config` and `save_config` each had their own list of the encrypted fields; `config::map_secrets` is the one list now, so a new secret can't be encrypted without being decrypted again. `saved_logins_survive_a_save_and_a_load` takes a two-profile config through it and the JSON (in memory: `save_config` does nothing in test builds).
 
+### Checks before a nightly is published (2026-12-23, branch `release-0.5.3`)
+
+The formatters, clippy and the tests ran only when someone remembered to; the workflow built and published whatever was pushed. `scripts/check.sh` runs all four at the same time and is the workflow's first step, for nightlies and release tags alike: when one fails, the run stops before the build and the last nightly stays up.
+
+- clippy gets `-D warnings`. A new Rust version can bring new lints, so a run can fail without a change of ours; the log names the line.
+- `slint-lsp format` prints to stdout and is compared with the file, so the check changes nothing.
+- The tests get empty `XDG_CONFIG_HOME`/`XDG_CACHE_HOME`: the runner works in the same home folder as the user.
+- The workflow's comment said `target/` stays warm between runs. It doesn't: `actions/checkout` runs `git clean -ffdx`, and every release build compiles all crates (5.5 min). The release build stays that way. The checks build in `checks-target` next to the checkout, which survives (8 GB; may be deleted). Without debug info and with cargo's incremental files a run takes 51 s there instead of 163 s.
+
+Tried in a fresh clone with the runner's `PATH`, no desktop session and an empty build folder: about 3.5 minutes the first time, just under a minute after that. Four planted mistakes, one per check, were all reported and the script ended with an error. (`slint-lsp` doesn't re-indent a line right after a comment, so that one mistake passes.)
+
 ### Two error texts (2026-12-23, branch `release-0.5.3`)
 
 Settings' "Remember this login" said "Incorrect password" for every failure; only a 401 means that, the rest goes through the pickers' `switch_error_message`. The Bonfire group screen showed `{e:#}`, i.e. the request URL for a request that got no answer; it uses `short_error` like the toasts.

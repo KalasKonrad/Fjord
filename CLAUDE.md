@@ -16,6 +16,7 @@ cargo run -p fjord-app                  # run the app
 cargo build                             # debug build (cargo build --release for release)
 cargo clippy --workspace --all-targets  # must be clean before committing
 cargo test --workspace                  # must pass before committing
+scripts/check.sh                        # all checks at once: both formatters, clippy, tests (changes nothing)
 cargo fmt                               # format Rust (rustfmt defaults, width 100)
 slint-lsp format -i crates/fjord-app/ui/*.slint   # format Slint
 ```
@@ -32,7 +33,7 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
 |---|---|
 | `PLAN.md` | Roadmap: **Live-test checklist**, Pending (open work only), Issues, Deferred |
 | `CHANGELOG.md` | User-facing changes (`[Unreleased]` on top) |
-| `DEVLOG.md` | ~1.3 MB archive of dated design write-ups and bug investigations. Not auto-loaded: `grep -n '^### ' DEVLOG.md`, then read the section you need. Code comments that say "see CLAUDE.md's X section" mean **DEVLOG.md**. |
+| `DEVLOG.md` | ~3 MB archive of dated design write-ups and bug investigations. Not auto-loaded: `grep -n '^### ' DEVLOG.md`, then read the section you need. Code comments that say "see CLAUDE.md's X section" mean **DEVLOG.md**. |
 | `SLINT.md` | Slint patterns + full write-ups of every Slint gotcha below |
 | `JELLYFIN.md`, `SEERR.md` | Verified API references (endpoints, params, caveats) |
 | TOC header of each `.rs`/`.slint` file | What that file owns — read it before editing the file |
@@ -343,7 +344,8 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
      short; no dated narratives here.
 5. Commit each change on its own; push only when the user is ready to test (they say so, or confirm when asked at
    the end of a piece of work) — each push that touches `crates/`/`Cargo.*`/`assets/` builds the nightly that
-   `fjord-bin-nightly` installs (~8 min on the dev machine). Push to the current `release-X.Y.Z` branch, never to
+   `fjord-bin-nightly` installs (~8 min on the dev machine; `scripts/check.sh` runs first, and nothing is published
+   when it fails). Push to the current `release-X.Y.Z` branch, never to
    `main`. Large/risky work: a feature branch off the release branch.
 
 **No personal data in the repo or its history** — it's public, and a commit can't be taken back without rewriting
