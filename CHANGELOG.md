@@ -72,6 +72,7 @@ are bumped together as one step, not separately.
   story text, Play stayed lit when you went down to More Like This.
 - **Fixed: the next episode's countdown was invisible with a minimized video.**
   "Up Next in 10s" with its Cancel button now shows above the page you're on.
+- **Fixed: an empty library showed the posters of the one before it.**
 - **Fixed: the queue panel ran off the screen's right edge** with Text size
   Large or bigger, cutting off Clear All and the ✕ buttons.
 - **Fixed: Jellyfin saw every Fjord as version 0.1.0.** Fjord now tells the

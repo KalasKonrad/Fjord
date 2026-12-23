@@ -3635,6 +3635,11 @@ A read-through of the whole diff `v0.5.2..HEAD` before the release (the HTPC's a
 
 - **Quick Connect on a fresh install.** `on_login_quickconnect_start` read `device_id` straight from the config; the password login makes one first (`ensure_device_id`), and main.rs only does so when a config.json exists. The very first sign-in would have sent an empty DeviceId. It's now made under the state lock before the code is asked for.
 - **Quick Connect after leaving Add Account.** `close_login_screen` clears the code and busy, but the poll's answer was only checked against the attempt counter and `wait`. A check in flight while Add Account was closed could come back "approved", and with `login-append-mode` already off the sign-in would have replaced the active profile's login. The answer is dropped when there's no code on the screen any more.
+- **An empty grid showed the grid before it.** `refresh_library_display` returned early for a type without items and left `library-display` alone. Now it empties it.
+- **A late /UserViews answer.** `refresh_entries` checked the session but not the setting: switching back to Fjord's four while the server was still answering (disks spinning up) put the server's libraries back. The push now checks `library_source` too.
+- **Playlists turned into Music.** `apply_entries` found the shown entry again by grid and library id, which Music and the server's Playlists library share, so a changed list moved the cursor to Music. It looks for the same `music_view` first.
+- **Mixed libraries.** The server's only film (or show) library wasn't narrowed, since "the whole type is that library" — not true next to a mixed library, whose films and shows are in the whole-type lists. Films and shows are now narrowed when there's a view without a CollectionType.
+- **Tab on a Library entry** in the sidebar lit the grid's sort bar while the sidebar kept the keys. The Tab tier now needs the grid to have been entered.
 <!-- bugcheck -->
 
 ### The key hints get their own strip (2026-12-22, branch `release-0.5.3`)

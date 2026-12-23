@@ -179,7 +179,12 @@ pub(crate) const RAW_TIERS: &[RawTier] = &[
     ),
     (
         "library sort-bar Tab",
-        |g, k| k.key == "\t" && g.get_show_library() && !g.get_library_header_focused(),
+        |g, k| {
+            k.key == "\t"
+                && g.get_show_library()
+                && !g.get_library_header_focused()
+                && !g.get_library_sidebar_focused()
+        },
         |g, _, _, _| library_tab_keys(g),
     ),
 ];
@@ -316,7 +321,8 @@ fn rebind_keys(
     true
 }
 
-/// Tab in the library grid: toggle the sort bar's focus.
+/// Tab in the library grid: toggle the sort bar's focus (on its sidebar entry Tab does nothing —
+/// the grid isn't entered yet).
 fn library_tab_keys(g: &crate::AppState<'_>) -> bool {
     let focused = g.get_library_sort_focused();
     g.set_library_sort_focused(!focused);

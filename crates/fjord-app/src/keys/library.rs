@@ -398,6 +398,49 @@ mod tests {
         assert!(!g.get_library_sidebar_focused());
     }
 
+    /// Tab lights the sort bar only once the grid has the keys, not from its sidebar entry.
+    #[test]
+    fn tab_waits_for_the_grid() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = crate::MainWindow::new().unwrap();
+        w.show().unwrap();
+        let g = crate::AppState::get(&w);
+        g.set_show_login(false);
+        g.invoke_sidebar_select_grid(0);
+        let tab = crate::keys::RawKey {
+            key: "\t",
+            shift: false,
+            ctrl: false,
+        };
+        let tier =
+            |g: &crate::AppState| crate::keys::open_raw_tier(g, &tab).map(|(name, ..)| *name);
+        assert!(g.get_library_sidebar_focused());
+        assert_eq!(tier(&g), None);
+        g.set_library_sidebar_focused(false);
+        assert_eq!(tier(&g), Some("library sort-bar Tab"));
+    }
+
+    /// A grid the server has nothing for is empty, not the grid shown before it.
+    #[test]
+    fn an_empty_grid_shows_no_old_cards() {
+        use crate::CardItem;
+        use slint::{ModelRc, VecModel};
+        i_slint_backend_testing::init_no_event_loop();
+        let w = crate::MainWindow::new().unwrap();
+        let g = crate::AppState::get(&w);
+        let card = CardItem {
+            title: "a film".into(),
+            ..Default::default()
+        };
+        g.set_all_movies(ModelRc::new(VecModel::from(vec![card])));
+        g.invoke_sidebar_select_grid(1);
+        crate::browse::refresh_library_display(&w);
+        assert_eq!(g.get_library_display().row_count(), 1);
+        g.invoke_sidebar_select_grid(2);
+        crate::browse::refresh_library_display(&w);
+        assert_eq!(g.get_library_display().row_count(), 0);
+    }
+
     /// Quick steps over the Library's entries don't build each grid: the cursor's last stop is
     /// built once it rests there (or at once on Right), and stepping off the grids drops the wait.
     #[test]

@@ -1,7 +1,8 @@
 // ── fjord-app · browse.rs ────────────────────────────────────────────────────
 //   refresh_library_display  the type's list narrowed to one server library (libraries.rs's
 //                            view_filter) + current sort + filter + query → library-display
-//                            (preserving identity) + alpha-offsets; #[track_caller] logs the caller
+//                            (preserving identity; empty when the type has nothing) +
+//                            alpha-offsets; #[track_caller] logs the caller
 //   build_alpha_offsets      [i32; 27] first flat index for A–Z + # in the display model
 //   pseudo_shuffle / SHUFFLE_SEED / reseed_shuffle  deterministic Fisher-Yates; the Shuffle
 //                            sort's seed changes only when a sort is applied or a grid opens
@@ -113,8 +114,12 @@ pub(crate) fn refresh_library_display(w: &MainWindow) {
         _ => g.get_all_series(),
     };
     if source.row_count() == 0 {
-        // Nothing loaded yet — set empty alpha offsets and bail.
+        // Nothing loaded yet, or the server has none: an empty grid — never the cards of the grid
+        // shown before.
         g.set_library_alpha_offsets(ModelRc::new(VecModel::from(vec![-1i32; 27])));
+        if g.get_library_display().row_count() > 0 {
+            g.set_library_display(ModelRc::default());
+        }
         return;
     }
 

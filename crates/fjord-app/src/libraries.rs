@@ -5,10 +5,12 @@
 //   Entry / type_entries / server_entries  the two lists (pure, unit-tested; type_entries matches
 //                   AppState's default — tested): a server library opens its type's grid (tvshows →
 //                   1, movies → 2, boxsets → 3, music → 4, playlists → 4 in the Playlists view),
-//                   narrowed to its own items only when the server has more than one library of
-//                   that kind (view_id); other kinds (books, photos, mixed…) are left out
+//                   narrowed to its own items only when the type's whole list holds more: another
+//                   library of that kind, or a mixed one (view_id); other kinds (books, photos,
+//                   mixed…) are left out
 //   refresh_entries  the active profile's list → AppState.library-entries: types at once; server:
-//                   the cached list (library_views.json), then /UserViews (saved; session-guarded).
+//                   the cached list (library_views.json), then /UserViews (saved; dropped if the
+//                   session or the setting changed meanwhile). apply_entries keeps the shown entry.
 //                   Session start (auth.rs, startup.rs) and the Settings change call it
 //   view ids        one library's item ids per kind (VIEW_IDS, UI thread): view_filter (what
 //                   browse::refresh_library_display narrows the grid to; an empty set while they
@@ -89,22 +91,30 @@ fn grid_for(collection_type: &str) -> Option<(i32, i32)> {
 }
 
 /// The server's libraries (/UserViews, in its order) as entries. Narrowed to the library's own
-/// items only where the kind can be (films, shows, music) and the server has more than one library
-/// of it — with one, the type's whole list is that library. Collections and playlists aren't
-/// narrowed: the Collections library holds every collection, and inside the Playlists library the
-/// server ignores the type filter (JELLYFIN.md).
+/// items only where the kind can be (films, shows, music) and the type's whole list holds more than
+/// that library: the server has another library of the kind, or a mixed one (no CollectionType —
+/// it has films and shows but no entry of its own). Collections and playlists aren't narrowed: the
+/// Collections library holds every collection, and inside the Playlists library the server ignores
+/// the type filter (JELLYFIN.md).
 pub(crate) fn server_entries(views: &[MediaItem]) -> Vec<Entry> {
     let kind = |v: &MediaItem| v.collection_type.clone().unwrap_or_default();
     let mut count: HashMap<String, usize> = HashMap::new();
     for v in views {
         *count.entry(kind(v)).or_default() += 1;
     }
+    let mixed = views
+        .iter()
+        .any(|v| matches!(kind(v).as_str(), "" | "unknown" | "mixed"));
     views
         .iter()
         .filter_map(|v| {
             let k = kind(v);
             let (nav, music_view) = grid_for(&k)?;
-            let narrowed = matches!(k.as_str(), "tvshows" | "movies" | "music") && count[&k] > 1;
+            let narrowed = match k.as_str() {
+                "tvshows" | "movies" => mixed || count[&k] > 1,
+                "music" => count[&k] > 1,
+                _ => false,
+            };
             Some(Entry {
                 name: v.name.clone(),
                 title: v.name.clone(),
@@ -121,8 +131,8 @@ pub(crate) fn server_entries(views: &[MediaItem]) -> Vec<Entry> {
 }
 
 /// Puts `entries` into the sidebar. A grid that's showing keeps its entry if the new list has it
-/// (same grid, same library); otherwise it's no longer narrowed to a library that's gone from the
-/// list, and is redrawn.
+/// (same grid, same library — Playlists stays Playlists, not Music's own entry); otherwise it's no
+/// longer narrowed to a library that's gone from the list, and is redrawn.
 fn set_entries(w: &MainWindow, entries: &[Entry]) {
     if apply_entries(&AppState::get(w), entries) {
         crate::browse::refresh_library_display(w);
@@ -142,14 +152,21 @@ fn apply_entries(g: &AppState, entries: &[Entry]) -> bool {
     }
     let shown =
         (g.get_show_library()).then(|| (g.get_active_nav(), g.get_library_view_id().to_string()));
+    // Two entries can share a grid (Music and the server's Playlists), so the one selected decides.
+    let selected_view = usize::try_from(g.get_library_entry())
+        .ok()
+        .and_then(|i| current.row_data(i))
+        .map(|e| e.music_view);
     let rows: Vec<LibraryEntry> = entries.iter().map(Entry::to_slint).collect();
     g.set_library_entries(ModelRc::new(VecModel::from(rows)));
     let entry = shown
         .as_ref()
         .and_then(|(nav, view)| {
+            let same_grid = |e: &Entry| e.nav == *nav && e.view_id == *view;
             entries
                 .iter()
-                .position(|e| e.nav == *nav && e.view_id == *view)
+                .position(|e| same_grid(e) && Some(e.music_view) == selected_view)
+                .or_else(|| entries.iter().position(same_grid))
         })
         .map_or(-1, |i| i as i32);
     g.set_library_entry(entry);
@@ -197,6 +214,12 @@ pub(crate) fn refresh_entries(
             let client = Arc::clone(&client);
             let _ = slint::invoke_from_event_loop(move || {
                 if !crate::session_current(&state, &client) {
+                    return;
+                }
+                // The setting went back to Fjord's own list while the server answered.
+                let wanted = state.lock().unwrap().config.active().library_source == SOURCE_SERVER;
+                if !wanted {
+                    debug!("library entries: dropped the server's libraries — no longer chosen");
                     return;
                 }
                 if let Some(w) = ww.upgrade() {
@@ -376,8 +399,8 @@ mod tests {
         .unwrap()
     }
 
-    /// The server's order and names; narrowed only where the server has two libraries of a kind;
-    /// kinds without a grid left out; Playlists in the Music grid's Playlists view.
+    /// The server's order and names; narrowed only where the server has more of a kind (a second
+    /// library, or a mixed one: Shows here); kinds without a grid left out; Playlists in the Music grid's Playlists view.
     #[test]
     fn server_libraries_become_entries() {
         let views = [
@@ -398,7 +421,7 @@ mod tests {
         assert_eq!(
             got,
             [
-                ("Shows", 1, "", -1),
+                ("Shows", 1, "a", -1),
                 ("Films", 2, "b", -1),
                 ("Music", 4, "", -1),
                 ("Collections", 3, "", -1),
@@ -407,6 +430,23 @@ mod tests {
             ]
         );
         assert!(entries.iter().all(|e| e.title == e.name));
+    }
+
+    /// A mixed library's films and shows are in the whole-type lists, so the server's only film and
+    /// show libraries are narrowed beside one; music isn't in it.
+    #[test]
+    fn a_mixed_library_narrows_films_and_shows() {
+        let views = [
+            view("a", "Shows", Some("tvshows")),
+            view("b", "Films", Some("movies")),
+            view("c", "Music", Some("music")),
+            view("g", "Mixed", None),
+        ];
+        let ids: Vec<String> = server_entries(&views)
+            .into_iter()
+            .map(|e| e.view_id)
+            .collect();
+        assert_eq!(ids, ["a", "b", ""]);
     }
 
     /// Narrowed kinds per grid: shows, films, artists, albums — not collections or playlists.
@@ -450,6 +490,21 @@ mod tests {
             0,
             "Films is the Movies grid, now first"
         );
+
+        // Music and the server's Playlists share the Music grid: Playlists stays selected.
+        let views = [
+            view("c", "Music", Some("music")),
+            view("h", "Playlists", Some("playlists")),
+        ];
+        apply_entries(&g, &server_entries(&views));
+        g.invoke_sidebar_select_grid(1);
+        let views = [
+            view("b", "Films", Some("movies")),
+            view("c", "Music", Some("music")),
+            view("h", "Playlists", Some("playlists")),
+        ];
+        assert!(!apply_entries(&g, &server_entries(&views)));
+        assert_eq!(g.get_library_entry(), 2, "Playlists, not Music");
 
         // Two film libraries: the second one's grid is narrowed to it…
         let views = [
