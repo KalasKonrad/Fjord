@@ -109,6 +109,17 @@ are bumped together as one step, not separately.
   Fjord then began at 0:00, and stopping early erased the real position. It now
   reads the position where that list does — for playing from a poster or a
   show's page, and for the Resume button.
+- **Improved: Fjord keeps up with what you watch in other Jellyfin apps.** When
+  you stop something in another app, its progress bar moves on every poster in
+  Fjord and it goes to the front of Continue Watching; a page that's open shows
+  the new Resume time. Finish an episode there, and Next Up goes on to the next
+  one, on Home and on the show's page. When the connection to the server was
+  gone for a while, Fjord fetches what it missed once it's back. And a row on
+  Home that can't be loaded keeps what it showed instead of going empty.
+- **Fixed: episodes that vanished from Home for a while.** Taking the ♥ off a
+  show took all its episodes out of Continue Watching and Next Up until Home
+  loaded again, and so did starting a Next Up episode in another app for that
+  episode.
 - **Fixed: an episode that stood still because the sound was taken.** With
   audio passthrough, another program that wants the sound output (a video in a
   browser tab is enough) could take it between two episodes; the next one then

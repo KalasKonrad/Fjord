@@ -1,7 +1,9 @@
 // ── fjord-app · context_menu.rs ──────────────────────────────────────────────
-//   Model patchers (every CardItem model must be listed in update_card_in_all_models):
+//   Model patchers (every CardItem model must be listed in card_models):
+//   card_models / patch_card_everywhere  the one list of those models; change an item's card in each
 //   update_card_in_all_models       patch has-played / is-favorite everywhere (incl. series next-up
-//                                   cards, season tabs and the album-tracks TrackItem model)
+//                                   cards, season tabs and the album-tracks TrackItem model);
+//                                   update_user_data_in_all_models: the poster's progress bar too
 //   patch_watchlist_on_jellyfin_models  in-library watchlist star by Jellyfin id (exact value, so
 //                                   external removals clear it); from discover_toggle_watchlist and
 //                                   discover's resync_jellyfin_watchlist_stars
@@ -9,7 +11,7 @@
 //                                   purge_deleted_item); clamps library/series/season focus
 //   remove_from_dynamic_rows        Next Up/Continue Watching/Not Watched, by item id or series id
 //                                   (not series-next-up-cards — refresh_series_next_up does those)
-//   remove_from_continue_watching   in-progress rows only (position reset without played)
+//   remove_from_continue_watching   Continue Watching only, by item id (position 0, not played)
 //   remove_from_favorites           the three favorite rows (WS IsFavorite=false)
 //   reanchor_focus                  an item's new index by id after a model change
 //   upsert_cards_in_model           WS delta merge by id; keeps posters and on_watchlist
@@ -63,32 +65,78 @@ use crate::series::open_series_screen;
 use crate::{AppState, CardItem, MainWindow, MenuRow};
 use fjord_api::JellyfinClient;
 
-// Patch every dashboard row, library grid, and episode list; called after a successful API toggle.
-// Uses set_row_data to mutate rows in place — preserves poster images and fires per-row
-// change notifications without rebuilding the whole model.
+/// Every model that holds CardItems of Jellyfin items — the one list the patchers below walk; a
+/// new model goes in here.
+fn card_models(g: &AppState) -> [ModelRc<CardItem>; 27] {
+    [
+        g.get_continue_watching(),
+        g.get_next_up(),
+        g.get_recently_added(),
+        g.get_recently_added_movies(),
+        g.get_continue_watching_movies(),
+        g.get_not_watched_movies(),
+        g.get_continue_watching_tv(),
+        g.get_recently_added_tv(),
+        g.get_not_watched_tv(),
+        g.get_recently_added_collections(),
+        g.get_unwatched_collections(),
+        g.get_recently_added_albums(),
+        g.get_recently_played_albums(),
+        g.get_favorite_movies(),
+        g.get_favorite_series(),
+        g.get_favorite_albums(),
+        g.get_music_playlists(),
+        g.get_all_movies(),
+        g.get_all_series(),
+        g.get_library_display(),
+        g.get_series_episode_cards(),
+        g.get_series_next_up_cards(),
+        g.get_collection_items(),
+        g.get_detail_similar(),
+        g.get_detail_collection(),
+        g.get_series_similar(),
+        g.get_person_filmography(),
+    ]
+}
+
+/// Change the card with this id in every model that has it, in place: the poster stays, and only
+/// rows that really change are written (no rebuilt model, no flash).
+fn patch_card_everywhere(g: &AppState, id: &str, patch: impl Fn(&mut CardItem)) {
+    for model in card_models(g) {
+        let row = (0..model.row_count()).find_map(|i| {
+            let card = model.row_data(i)?;
+            (card.id.as_str() == id).then_some((i, card))
+        });
+        if let Some((i, old)) = row {
+            let mut card = old.clone();
+            patch(&mut card);
+            if card != old {
+                model.set_row_data(i, card);
+            }
+        }
+    }
+}
+
+/// Played / favorite of an item everywhere it's shown (None = unchanged); called after a
+/// successful toggle.
 pub(crate) fn update_card_in_all_models(
     w: &MainWindow,
     id: &str,
     played: Option<bool>,
     fav: Option<bool>,
 ) {
-    let patch_cards = |model: ModelRc<CardItem>| {
-        for i in 0..model.row_count() {
-            if let Some(mut c) = model.row_data(i)
-                && c.id.as_str() == id
-            {
-                if let Some(p) = played {
-                    c.has_played = p;
-                }
-                if let Some(f) = fav {
-                    c.is_favorite = f;
-                }
-                model.set_row_data(i, c);
-                break;
-            }
-        }
-    };
+    update_user_data_in_all_models(w, id, played, fav, None);
+}
 
+/// The same with how far in it is (`resume_pct` 0–1, the poster's bar): what the server reports
+/// after something was watched, also in another app (ws.rs's UserDataChanged).
+pub(crate) fn update_user_data_in_all_models(
+    w: &MainWindow,
+    id: &str,
+    played: Option<bool>,
+    fav: Option<bool>,
+    resume_pct: Option<f32>,
+) {
     let g = AppState::get(w);
     // The album/playlist tracklist is TrackItem, not CardItem — patch it too so
     // the row's ♥ indicator / played dimming update without reopening the screen.
@@ -128,83 +176,37 @@ pub(crate) fn update_card_in_all_models(
             }
         }
     }
-    patch_cards(g.get_continue_watching());
-    patch_cards(g.get_next_up());
-    patch_cards(g.get_recently_added());
-    patch_cards(g.get_recently_added_movies());
-    patch_cards(g.get_continue_watching_movies());
-    patch_cards(g.get_not_watched_movies());
-    patch_cards(g.get_continue_watching_tv());
-    patch_cards(g.get_recently_added_tv());
-    patch_cards(g.get_not_watched_tv());
-    patch_cards(g.get_recently_added_collections());
-    patch_cards(g.get_unwatched_collections());
-    patch_cards(g.get_recently_added_albums());
-    patch_cards(g.get_recently_played_albums());
-    patch_cards(g.get_favorite_movies());
-    patch_cards(g.get_favorite_series());
-    patch_cards(g.get_favorite_albums());
-    patch_cards(g.get_music_playlists());
-    patch_cards(g.get_all_movies());
-    patch_cards(g.get_all_series());
-    patch_cards(g.get_library_display());
-    patch_cards(g.get_series_episode_cards());
-    patch_cards(g.get_series_next_up_cards());
-    patch_cards(g.get_collection_items());
-    patch_cards(g.get_detail_similar());
-    patch_cards(g.get_detail_collection());
-    patch_cards(g.get_series_similar());
-    patch_cards(g.get_person_filmography());
+    // The show page's Next Up keeps its episode's state beside the card, for its menu.
+    if g.get_series_next_up_id().as_str() == id {
+        if let Some(p) = played {
+            g.set_series_next_up_has_played(p);
+        }
+        if let Some(pct) = resume_pct {
+            g.set_series_next_up_resume_pct(pct);
+        }
+    }
+    patch_card_everywhere(&g, id, |c| {
+        if let Some(p) = played {
+            c.has_played = p;
+        }
+        if let Some(f) = fav {
+            c.is_favorite = f;
+        }
+        if let Some(pct) = resume_pct {
+            c.resume_pct = pct;
+        }
+    });
 }
 
 /// Sets the watchlist star on NATIVE Jellyfin cards by Jellyfin item id — the counterpart
-/// to discover's patch_watchlist_on_all_models (tmdb id, Discover models). Same model list as
-/// this file's other patchers minus album_tracks (music has no TMDB id). Sets the exact value
+/// to discover's patch_watchlist_on_all_models (tmdb id, Discover models). Sets the exact value
 /// (not add-only), so an external removal (e.g. Seerr's web UI) clears a stale star.
 pub(crate) fn patch_watchlist_on_jellyfin_models(
     g: &AppState,
     jellyfin_id: &str,
     on_watchlist: bool,
 ) {
-    let patch_cards = |model: ModelRc<CardItem>| {
-        for i in 0..model.row_count() {
-            if let Some(mut c) = model.row_data(i)
-                && c.id.as_str() == jellyfin_id
-                && c.on_watchlist != on_watchlist
-            {
-                c.on_watchlist = on_watchlist;
-                model.set_row_data(i, c);
-                break;
-            }
-        }
-    };
-    patch_cards(g.get_continue_watching());
-    patch_cards(g.get_next_up());
-    patch_cards(g.get_recently_added());
-    patch_cards(g.get_recently_added_movies());
-    patch_cards(g.get_continue_watching_movies());
-    patch_cards(g.get_not_watched_movies());
-    patch_cards(g.get_continue_watching_tv());
-    patch_cards(g.get_recently_added_tv());
-    patch_cards(g.get_not_watched_tv());
-    patch_cards(g.get_recently_added_collections());
-    patch_cards(g.get_unwatched_collections());
-    patch_cards(g.get_recently_added_albums());
-    patch_cards(g.get_recently_played_albums());
-    patch_cards(g.get_favorite_movies());
-    patch_cards(g.get_favorite_series());
-    patch_cards(g.get_favorite_albums());
-    patch_cards(g.get_music_playlists());
-    patch_cards(g.get_all_movies());
-    patch_cards(g.get_all_series());
-    patch_cards(g.get_library_display());
-    patch_cards(g.get_series_episode_cards());
-    patch_cards(g.get_series_next_up_cards());
-    patch_cards(g.get_collection_items());
-    patch_cards(g.get_detail_similar());
-    patch_cards(g.get_detail_collection());
-    patch_cards(g.get_series_similar());
-    patch_cards(g.get_person_filmography());
+    patch_card_everywhere(g, jellyfin_id, |c| c.on_watchlist = on_watchlist);
 }
 
 // Remove an item from EVERY visible CardItem model — used when the server
@@ -311,20 +313,22 @@ pub(crate) fn remove_from_dynamic_rows(w: &MainWindow, id: &str) {
     // the row (and redirect focus) once the server response arrives.
 }
 
-/// Remove an id from the in-progress rows (Next Up/Continue Watching) only — for a position
-/// reset to 0 without being marked played. Not remove_from_dynamic_rows: Not Watched has the
-/// opposite membership rule (position 0), and that shared condition dropped never-watched
-/// items from it.
+/// Take an item out of Continue Watching: its position is 0 and it isn't played. Only there: an
+/// episode nobody has started still belongs in Next Up, a film in Not Watched. Only the item itself:
+/// a show always has position 0, so its own message (e.g. its ♥ taken off) says nothing about its
+/// episodes.
 pub(crate) fn remove_from_continue_watching(w: &MainWindow, id: &str) {
     let filter = |model: ModelRc<CardItem>| -> ModelRc<CardItem> {
+        if !(0..model.row_count()).any(|i| model.row_data(i).is_some_and(|c| c.id.as_str() == id)) {
+            return model;
+        }
         let kept: Vec<CardItem> = (0..model.row_count())
             .filter_map(|i| model.row_data(i))
-            .filter(|c| c.id.as_str() != id && c.series_id.as_str() != id)
+            .filter(|c| c.id.as_str() != id)
             .collect();
         ModelRc::new(VecModel::from(kept))
     };
     let g = AppState::get(w);
-    g.set_next_up(filter(g.get_next_up()));
     g.set_continue_watching(filter(g.get_continue_watching()));
     g.set_continue_watching_movies(filter(g.get_continue_watching_movies()));
     g.set_continue_watching_tv(filter(g.get_continue_watching_tv()));

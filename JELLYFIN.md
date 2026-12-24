@@ -687,8 +687,12 @@ live UI:
 | `ServerShuttingDown` | Server is about to stop |
 | `ServerRestarting` | Server is about to restart |
 
-`UserDataChanged` is particularly useful for keeping progress bars accurate
-when the user is watching on another device simultaneously.
+`UserDataChanged` **[used]** (12.4 source, `UserDataChangeNotifier`): sent to all of the user's
+sessions, Fjord's own changes included, when playback starts and stops and when played/favorite is
+set — **not** for the progress saves in between, so another device's position arrives when it stops.
+Batched for 500 ms; each changed item comes with its parent. An entry has `PlayedPercentage` beside
+`PlaybackPositionTicks`: position / length × 100 for a film or episode (missing at position 0), the
+share of items played for a series or folder.
 
 ### WebSocket reliability caveats
 
@@ -704,10 +708,11 @@ much you should rely on it:
 **Recommendation:** Don't build the data model around WebSocket push. Use it
 as a lightweight enhancement on top of polling/manual refresh. The reliable
 baseline for Fjord is:
-1. Fresh `GET /Items/{itemId}?userId=` immediately before `start_playback`
-   for accurate `PlaybackPositionTicks`.
+1. Fresh `GET /Items?Ids={itemId}` (`get_item_with_position`, not `/Items/{itemId}`) immediately
+   before `start_playback` for accurate `PlaybackPositionTicks`.
 2. Manual `fetch_home_data` after `on_stop_playback` to refresh Continue Watching.
 3. Polling timer for Not Watched rows.
+4. Home and the open film/episode page fetched again after a reconnect (`ws.rs`'s `catch_up`).
 
 ---
 

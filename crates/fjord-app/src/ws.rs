@@ -5,7 +5,12 @@
 //                    (LibraryChanged added/updated ids + UserDataChanged favorite/resume
 //                    candidates); the token goes in the upgrade request's Authorization header
 //                    (Jellyfin 12 answers 403 to api_key= in the URL)
+//   catch_up         after a lost (or late) connection: the open film/episode page and Home's rows
+//                    fetched again (Home not during a video), the grids and season lists on their
+//                    next open
+//   WsUserItem       one item of a UserDataChanged message; resume_pct = its poster's progress bar
 //   row_has_id       found-by-id check on a CardItem model (transition gate)
+//   home_refresh_reason  why a change needs Home's rows again (adds or moves a card), or None
 //   sync_open_episodes  an added/updated episode of the series+season on screen: upsert + re-sort
 //                    series_episode_items, rebuild series-episode-cards, re-anchor focus by id
 //   upsert_library_bucket  upsert a delta batch into one all_X list + library-display in place
@@ -22,11 +27,11 @@
 //                    per-library ids — mark_stale; the delta refresh fetches the shown
 //                    library's again), purge removed ids from
 //                    state/models/poster cache/screen caches, queue added/updated ids → delta
-//                    refresh. UserDataChanged: patch played/favorite in place; immediate removal
-//                    (played → every dynamic row; position reset → Continue Watching only;
-//                    unfavorited → Favorites); invalidate item_detail_cache; a new
-//                    favorite/resume, or a watched movie (collections), wakes the delta refresh;
-//                    a watched watchlisted item leaves the Seerr watchlist — except a Continuing
+//                    refresh. UserDataChanged: patch played/favorite/progress in place; immediate
+//                    removal (played → every dynamic row; position 0 → Continue Watching only;
+//                    unfavorited → Favorites); invalidate item_detail_cache; refresh the open
+//                    film/episode page and a finished episode's show page (Next Up); wake the delta
+//                    refresh for a home_refresh_reason; a watched watchlisted item leaves the Seerr watchlist — except a Continuing
 //                    series (see maybe_spawn_delta_refresh). KeepAlive.
 // ─────────────────────────────────────────────────────────────────────────────
 use std::collections::HashSet;
@@ -49,7 +54,7 @@ use slint::{Global, Model, ModelRc};
 use crate::CardItem;
 use crate::MainWindow;
 use crate::config::{FjordState, upsert_media_item};
-use crate::context_menu::{reanchor_focus, update_card_in_all_models, upsert_cards_in_model};
+use crate::context_menu::{reanchor_focus, update_user_data_in_all_models, upsert_cards_in_model};
 use crate::home::{
     fetch_home_data, home_data_sections, push_home_data_preserving_posters, save_albums_cache,
     save_artists_cache, save_collections_cache, save_home_cache, save_movies_cache,
@@ -93,6 +98,27 @@ struct WsUserItem {
     is_favorite: bool,
     #[serde(rename = "PlaybackPositionTicks", default)]
     playback_position_ticks: i64,
+    /// A film's or episode's position as 0–100 of its length (left out at position 0 or without a
+    /// known length); a series' or folder's is the share of its items played.
+    #[serde(rename = "PlayedPercentage", default)]
+    played_percentage: Option<f64>,
+}
+
+impl WsUserItem {
+    /// Started and not finished: belongs in Continue Watching.
+    fn in_progress(&self) -> bool {
+        self.playback_position_ticks > 0 && !self.played
+    }
+
+    /// The poster's progress bar (0–1), as MediaItem::resume_pct gives it; None when the message
+    /// doesn't say. A folder has no position, so its share played never becomes a bar.
+    fn resume_pct(&self) -> Option<f32> {
+        if self.playback_position_ticks <= 0 {
+            return Some(0.0);
+        }
+        self.played_percentage
+            .map(|pct| (pct / 100.0).clamp(0.0, 1.0) as f32)
+    }
 }
 
 // ── public API ────────────────────────────────────────────────────────────────
@@ -137,6 +163,8 @@ async fn ws_loop(
     // date_created path would just be immediately overwritten by push_home_data.
     let pending_upsert_ids: Arc<Mutex<HashSet<String>>> = Arc::new(Mutex::new(HashSet::new()));
     let mut backoff = Duration::from_secs(1);
+    // A connection was lost or didn't come: whatever changed until the next one was never told.
+    let mut missed = false;
 
     loop {
         // The token goes in the Authorization header, not the URL: Jellyfin 12.2 answers 403 to
@@ -165,6 +193,16 @@ async fn ws_loop(
                 // healthy one (e.g. a spinning-up server disk).
                 state.lock().unwrap().ws_connected = true;
                 backoff = Duration::from_secs(1);
+                if missed {
+                    catch_up(
+                        &refresh_pending,
+                        &pending_upsert_ids,
+                        &client,
+                        &state,
+                        &ww,
+                        &rt,
+                    );
+                }
                 run_session(
                     ws,
                     &client,
@@ -185,9 +223,48 @@ async fn ws_loop(
                 warn!("ws: connect error: {e} — retrying in {:?}", backoff);
             }
         }
+        missed = true;
         tokio::time::sleep(backoff).await;
         backoff = (backoff * 2).min(Duration::from_secs(60));
     }
+}
+
+/// Connected again: what was watched, added or removed in between never reached Fjord. An open
+/// film/episode page and Home's rows (the debounced refresh) are fetched again, the grids and a
+/// show's other seasons on their next open. While a video fills the screen Home waits: its end
+/// fetches the rows anyway.
+fn catch_up(
+    refresh_pending: &Arc<AtomicBool>,
+    pending_upsert_ids: &Arc<Mutex<HashSet<String>>>,
+    client: &Arc<JellyfinClient>,
+    state: &Arc<Mutex<FjordState>>,
+    ww: &slint::Weak<MainWindow>,
+    rt: &tokio::runtime::Handle,
+) {
+    info!("ws: connected again — catching up on what was missed");
+    crate::libraries::mark_stale();
+    {
+        let mut s = state.lock().unwrap();
+        s.forget_fetched_lists();
+        s.series_episode_cache.clear();
+    }
+    crate::detail::refresh_open_page(
+        Arc::clone(client),
+        Arc::clone(state),
+        ww.clone(),
+        rt.clone(),
+    );
+    let (pending, ids) = (Arc::clone(refresh_pending), Arc::clone(pending_upsert_ids));
+    let (client, state) = (Arc::clone(client), Arc::clone(state));
+    let (ww, rt) = (ww.clone(), rt.clone());
+    let _ = slint::invoke_from_event_loop(move || {
+        let Some(w) = ww.upgrade() else { return };
+        if crate::AppState::get(&w).get_is_playing() {
+            debug!("ws: a video is playing — Home is fetched when it ends");
+            return;
+        }
+        maybe_spawn_delta_refresh(&pending, &ids, &client, &state, &ww, &rt);
+    });
 }
 
 // If any of `episodes` belongs to the series+season on screen (series episode row or season
@@ -333,10 +410,57 @@ fn upsert_library_bucket(
 }
 
 // True if `id` is present in `model` — used to detect a genuine favorite/resumable
-// *transition* (Phase 3) so a full home refresh is only triggered on the first
-// UserDataChanged report of a new state, not on every playback-position tick.
+// *transition* (home_refresh_reason) so a full home refresh is only triggered on the first
+// UserDataChanged report of a new state.
 fn row_has_id(model: &ModelRc<CardItem>, id: &str) -> bool {
     (0..model.row_count()).any(|i| model.row_data(i).is_some_and(|c| c.id.as_str() == id))
+}
+
+/// Why Home's rows are fetched again after this change: it adds or moves a card, which patching
+/// the shown ones can't do. None when it doesn't. Call it before the rows are patched.
+fn home_refresh_reason(
+    g: &crate::AppState,
+    u: &WsUserItem,
+    in_known_collection: bool,
+) -> Option<&'static str> {
+    let id = u.item_id.as_str();
+    if u.is_favorite
+        && !row_has_id(&g.get_favorite_movies(), id)
+        && !row_has_id(&g.get_favorite_series(), id)
+        && !row_has_id(&g.get_favorite_albums(), id)
+    {
+        return Some("a new favorite");
+    }
+    let watching = g.get_continue_watching();
+    if u.in_progress() && !row_has_id(&watching, id) {
+        return Some("started");
+    }
+    // A watched movie may complete a collection, but a BoxSet's id never matches a member's, so
+    // remove_from_dynamic_rows can't drop it locally: fetch_home_data asks for the unwatched
+    // collections again (harmless when this one isn't complete yet).
+    if in_known_collection {
+        return Some("a collection may be complete");
+    }
+    // What follows happens with Fjord's own playback too. During a video nobody sees the rows, and
+    // its end fetches them; after it they're usually up to date before this message comes.
+    if g.get_is_playing() {
+        return None;
+    }
+    if u.played && (row_has_id(&watching, id) || row_has_id(&g.get_next_up(), id)) {
+        return Some("finished, the next episode comes in");
+    }
+    // Last watched first. A card whose progress stays was only marked a favorite, or started.
+    let moved = (1..watching.row_count())
+        .filter_map(|i| watching.row_data(i))
+        .find(|c| c.id.as_str() == id)
+        .is_some_and(|c| {
+            u.resume_pct()
+                .is_none_or(|pct| (pct - c.resume_pct).abs() > 0.001)
+        });
+    if u.in_progress() && moved {
+        return Some("watched on, moves to the front of Continue Watching");
+    }
+    None
 }
 
 // Debounce (5 s) + spawn the shared delta refresh: fetch_home_data for the ranked home rows,
@@ -657,13 +781,7 @@ async fn run_session(
                 crate::libraries::mark_stale();
                 {
                     let mut s = state.lock().unwrap();
-                    s.movies_fetched = false;
-                    s.movie_posters_loaded = false;
-                    s.collections_fetched = false;
-                    s.artists_fetched = false;
-                    s.albums_fetched = false;
-                    s.playlists_fetched = false;
-                    s.browse_populated = false;
+                    s.forget_fetched_lists();
                     for id in &removed {
                         s.all_movies.retain(|i| &i.id != id);
                         s.all_series.retain(|i| &i.id != id);
@@ -740,25 +858,15 @@ async fn run_session(
                 let Ok(payload) = serde_json::from_value::<UserDataChangedPayload>(msg.data) else {
                     continue;
                 };
-                let items: Vec<(String, bool, bool, i64)> = payload
-                    .user_data_list
-                    .into_iter()
-                    .map(|u| {
-                        (
-                            u.item_id,
-                            u.played,
-                            u.is_favorite,
-                            u.playback_position_ticks,
-                        )
-                    })
-                    .collect();
+                let items = payload.user_data_list;
                 if items.is_empty() {
                     continue;
                 }
                 info!("ws: UserDataChanged — {} item(s)", items.len());
-                for (id, played, fav, pos_ticks) in &items {
+                for u in &items {
                     info!(
-                        "ws: UserDataChanged item id={id} played={played} favorite={fav} position_ticks={pos_ticks}"
+                        "ws: UserDataChanged item id={} played={} favorite={} position_ticks={}",
+                        u.item_id, u.played, u.is_favorite, u.playback_position_ticks
                     );
                 }
                 // A watchlisted item marked watched leaves the Seerr watchlist (one hook covers
@@ -769,13 +877,18 @@ async fn run_session(
                 let mut newly_watched_on_watchlist: Vec<(i64, String)> = Vec::new();
                 {
                     let mut s = state.lock().unwrap();
-                    for (id, played, fav, _) in &items {
-                        s.update_item_user_state(id, Some(*played), Some(*fav));
-                        // Played/favorite state also lives in the cached MediaItem: invalidate (the
+                    for u in &items {
+                        let id = &u.item_id;
+                        s.patch_user_data(id, |d| {
+                            d.played = u.played;
+                            d.is_favorite = u.is_favorite;
+                            d.playback_position_ticks = u.playback_position_ticks;
+                        });
+                        // The same state also lives in the cached MediaItem: invalidate (the
                         // next open fetches). UserDataChanged never changes list membership, so the
                         // relationship caches stay.
                         s.item_detail_cache.remove(id);
-                        if *played {
+                        if u.played {
                             // jellyfin_watchlist_ids only ever holds Movie/Series
                             // ids (Seerr's watchlist has no Episode/BoxSet
                             // concept — see resolve_tmdb_for_jellyfin_item's own
@@ -837,48 +950,56 @@ async fn run_session(
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(w) = ww2.upgrade() else { return };
                     let g = crate::AppState::get(&w);
-                    // Removal is immediate (no fetch). A NEW favorite/resumable item instead waits
-                    // for the debounced refresh, whose fetch_home_data re-fetches every home row
-                    // anyway — so this only decides whether a transition happened that's worth
-                    // waking it.
+                    // Changes to shown cards and removals are immediate (no fetch); whatever adds or
+                    // moves a card waits for the debounced refresh (home_refresh_reason).
                     let mut needs_refresh = false;
-                    for (id, played, fav, pos_ticks) in &items {
-                        update_card_in_all_models(&w, id, Some(*played), Some(*fav));
-                        // Not Watched rows have the OPPOSITE membership rule from Continue
-                        // Watching (untouched = position 0 vs in-progress = position > 0), so
-                        // a single played-or-position==0 condition can't correctly gate removal
-                        // from both: played==true leaves both correctly, but position==0 alone
-                        // (e.g. from a plain favorite toggle on a never-watched item, which
-                        // naturally has position 0 regardless of what changed) must only drop
-                        // it from Continue Watching, not Not Watched — otherwise a favorite
-                        // toggle spuriously vanishes the item from Not Watched.
-                        if *played {
+                    for u in &items {
+                        let id = u.item_id.as_str();
+                        // Before the patches below: what the rows show now decides.
+                        let in_known_collection =
+                            u.played && state2.lock().unwrap().movie_collections.contains_key(id);
+                        if let Some(reason) = home_refresh_reason(&g, u, in_known_collection) {
+                            info!("ws: UserDataChanged item id={id} — Home is fetched: {reason}");
+                            needs_refresh = true;
+                        }
+                        let finished_next_up = u.played
+                            && g.get_series_next_up_id().as_str() == id
+                            && (g.get_show_series() || g.get_playback_from_series());
+                        update_user_data_in_all_models(
+                            &w,
+                            id,
+                            Some(u.played),
+                            Some(u.is_favorite),
+                            u.resume_pct(),
+                        );
+                        // Position 0 alone only ends Continue Watching: Next Up and Not Watched are
+                        // where items nobody has started belong, and a plain favorite toggle on
+                        // one says position 0 too.
+                        if u.played {
                             crate::context_menu::remove_from_dynamic_rows(&w, id);
-                        } else if *pos_ticks == 0 {
+                        } else if u.playback_position_ticks == 0 {
                             crate::context_menu::remove_from_continue_watching(&w, id);
                         }
-                        if !*fav {
+                        if !u.is_favorite {
                             crate::context_menu::remove_from_favorites(&w, id);
                         }
-                        let new_favorite = *fav
-                            && !row_has_id(&g.get_favorite_movies(), id)
-                            && !row_has_id(&g.get_favorite_series(), id)
-                            && !row_has_id(&g.get_favorite_albums(), id);
-                        let new_resumable = *pos_ticks > 0
-                            && !*played
-                            && !row_has_id(&g.get_continue_watching(), id);
-                        // A watched movie may complete a collection, but a BoxSet's id never
-                        // matches a member's, so remove_from_dynamic_rows can't drop it locally.
-                        // Wake the debounced refresh instead: fetch_home_data re-derives unwatched
-                        // collections from the server (harmless when the collection isn't complete
-                        // yet).
-                        let in_known_collection =
-                            *played && state2.lock().unwrap().movie_collections.contains_key(id);
-                        info!(
-                            "ws: UserDataChanged item id={id} new_favorite={new_favorite} new_resumable={new_resumable} in_known_collection={in_known_collection}"
-                        );
-                        if new_favorite || new_resumable || in_known_collection {
-                            needs_refresh = true;
+                        // The open page of this item: its resume position and buttons.
+                        if g.get_detail_id().as_str() == id {
+                            crate::detail::refresh_open_page(
+                                Arc::clone(&client2),
+                                Arc::clone(&state2),
+                                ww2.clone(),
+                                rt2.clone(),
+                            );
+                        }
+                        // The show page's Next Up was finished: what comes after it.
+                        if finished_next_up {
+                            crate::series::refresh_series_next_up(
+                                g.get_series_id().to_string(),
+                                Arc::clone(&client2),
+                                ww2.clone(),
+                                rt2.clone(),
+                            );
                         }
                     }
                     info!("ws: UserDataChanged batch processed, needs_refresh={needs_refresh}");
@@ -899,5 +1020,155 @@ async fn run_session(
                 debug!("ws: unhandled message type: {}", other);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slint::VecModel;
+
+    fn change(json: serde_json::Value) -> WsUserItem {
+        serde_json::from_value(json).unwrap()
+    }
+
+    fn row(cards: &[(&str, f32)]) -> ModelRc<CardItem> {
+        let cards: Vec<CardItem> = cards
+            .iter()
+            .map(|(id, resume_pct)| CardItem {
+                id: (*id).into(),
+                resume_pct: *resume_pct,
+                ..Default::default()
+            })
+            .collect();
+        ModelRc::new(VecModel::from(cards))
+    }
+
+    /// The progress bar from a message: a position's share of the length, none at the start — and
+    /// never a series' share of watched episodes.
+    #[test]
+    fn a_change_says_how_far_in_an_item_is() {
+        let pct = |json| change(json).resume_pct();
+        let half = json!({"ItemId": "a", "PlaybackPositionTicks": 50, "PlayedPercentage": 50.0});
+        assert_eq!(pct(half), Some(0.5));
+        assert_eq!(pct(json!({"ItemId": "a", "Played": true})), Some(0.0));
+        assert_eq!(
+            pct(json!({"ItemId": "s", "PlayedPercentage": 40.0})),
+            Some(0.0)
+        );
+        assert_eq!(
+            pct(json!({"ItemId": "a", "PlaybackPositionTicks": 50})),
+            None
+        );
+    }
+
+    /// Watched in another app: the bar moves on every card of the item, in place, and Home is only
+    /// fetched for what adds or moves a card.
+    #[test]
+    fn home_follows_what_is_watched_elsewhere() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = MainWindow::new().unwrap();
+        let g = crate::AppState::get(&w);
+        g.set_continue_watching(row(&[("a", 0.2), ("b", 0.3)]));
+        g.set_all_movies(row(&[("x", 0.0), ("b", 0.3)]));
+        g.set_next_up(row(&[("n", 0.0)]));
+        let at = |id: &str, pct: f64| {
+            change(json!({"ItemId": id, "PlaybackPositionTicks": 1, "PlayedPercentage": pct}))
+        };
+        let played = |id: &str| change(json!({"ItemId": id, "Played": true}));
+        let fetches = |u: &WsUserItem| home_refresh_reason(&g, u, false).is_some();
+
+        assert!(fetches(&at("new", 10.0)), "started: not in the row yet");
+        assert!(fetches(&at("b", 60.0)), "goes to the front");
+        assert!(!fetches(&at("b", 30.0)), "nothing was watched");
+        assert!(!fetches(&at("a", 60.0)), "in front already");
+        assert!(
+            fetches(&played("a")) && fetches(&played("n")),
+            "the next one comes"
+        );
+        assert!(!fetches(&played("x")), "only its check mark changes");
+        assert!(home_refresh_reason(&g, &played("x"), true).is_some());
+        g.set_is_playing(true);
+        assert!(!fetches(&at("b", 60.0)) && !fetches(&played("n")));
+        assert!(fetches(&at("new", 10.0)));
+
+        let before = g.get_continue_watching();
+        let b = at("b", 60.0);
+        update_user_data_in_all_models(&w, "b", Some(false), Some(false), b.resume_pct());
+        assert_eq!(
+            g.get_continue_watching(),
+            before,
+            "the same model, not a new one"
+        );
+        assert_eq!(before.row_data(1).unwrap().resume_pct, 0.6);
+        assert_eq!(before.row_data(0).unwrap().resume_pct, 0.2);
+        assert_eq!(g.get_all_movies().row_data(1).unwrap().resume_pct, 0.6);
+    }
+
+    /// Position 0 and not played: out of Continue Watching — not out of Next Up (an episode that has
+    /// just been started elsewhere), and never a whole show's episodes (its ♥ was taken off).
+    #[test]
+    fn an_episode_nobody_started_stays_in_next_up() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = MainWindow::new().unwrap();
+        let g = crate::AppState::get(&w);
+        let episodes = |ids: &[&str]| -> ModelRc<CardItem> {
+            let cards = ids.iter().map(|id| CardItem {
+                id: (*id).into(),
+                series_id: "show".into(),
+                ..Default::default()
+            });
+            ModelRc::new(VecModel::from(cards.collect::<Vec<_>>()))
+        };
+        g.set_continue_watching(episodes(&["a", "b"]));
+        g.set_next_up(episodes(&["n"]));
+        for id in ["show", "n", "a"] {
+            crate::context_menu::remove_from_continue_watching(&w, id);
+        }
+        let ids = |m: ModelRc<CardItem>| -> Vec<String> { m.iter().map(|c| c.id.into()).collect() };
+        assert_eq!(ids(g.get_continue_watching()), ["b"]);
+        assert_eq!(ids(g.get_next_up()), ["n"]);
+    }
+
+    /// After a lost connection the grids are fetched again on their next open; after the first
+    /// one nothing is, there was nothing to miss.
+    #[tokio::test]
+    async fn a_lost_connection_is_caught_up_on() {
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", server.local_addr().unwrap());
+        let text = String::from;
+        let client = JellyfinClient::new(url.parse().unwrap(), text("u"), text("t"), text("d"));
+        let client = Arc::new(client.unwrap());
+        let state = Arc::new(Mutex::new(FjordState::new()));
+        {
+            let mut s = state.lock().unwrap();
+            s.client = Some(Arc::clone(&client));
+            s.movies_fetched = true;
+        }
+        let rt = tokio::runtime::Handle::current();
+        start_websocket(client, Arc::clone(&state), Default::default(), rt);
+        let until = async |done: fn(&FjordState) -> bool| {
+            let wait = async {
+                while !done(&state.lock().unwrap()) {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            };
+            tokio::time::timeout(Duration::from_secs(10), wait)
+                .await
+                .unwrap()
+        };
+        let accept = async || {
+            let (conn, _) = server.accept().await.unwrap();
+            tokio_tungstenite::accept_async(conn).await.unwrap()
+        };
+
+        let first = accept().await;
+        until(|s| s.ws_connected).await;
+        assert!(state.lock().unwrap().movies_fetched);
+        drop(first);
+        until(|s| !s.ws_connected).await;
+        assert!(state.lock().unwrap().movies_fetched);
+        let _second = accept().await;
+        until(|s| s.ws_connected && !s.movies_fetched).await;
     }
 }

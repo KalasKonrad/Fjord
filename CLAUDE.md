@@ -190,7 +190,7 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
   A fresh `ModelRc` recreates every delegate → visible flash.
 - Reuse an existing row's `poster` handle; carry every `CardItem` field (poster, `on_watchlist`, counts…)
   through every code path that writes the same model.
-- Every model holding `CardItem`s must be listed in `context_menu::update_card_in_all_models`.
+- Every model holding `CardItem`s must be listed in `context_menu::card_models`.
 - Which buttons/sections/rows exist is decided once, in app_state.slint, and both sides read it: a page's D-pad
   list is an `out property <[ZoneSlot]>` (`detail-buttons`, `request-detail-zones`…) built from named conditions
   (`detail-btn-resume`…) — the page mounts its elements by those names, Rust's `existing_*` is `keys::stops(…)`;

@@ -876,7 +876,7 @@ pub(crate) fn do_stop_playback(
             }
             // The Detail page shown again (playback started there) reads its resume position at
             // open: refresh it now that the server has the new one.
-            crate::detail::refresh_after_playback(
+            crate::detail::refresh_open_page(
                 Arc::clone(&cli),
                 Arc::clone(&state),
                 ww.clone(),

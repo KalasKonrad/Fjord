@@ -17,7 +17,8 @@
 //   fetch_home_data async: every home row in parallel (Recently Added via /Items/Latest — grouped,
 //                   played included, like the web home); Not Watched rows only with Some(state)
 //                   (Movies: server query, TV: not_watched_tv) — None for finish_session_setup's
-//                   login join (auth.rs's spawn_not_watched_rows fills them afterwards)
+//                   login join (auth.rs's spawn_not_watched_rows fills them afterwards); a row whose
+//                   request failed keeps its saved content (row_or_saved)
 //   push_home_data  HomeData → AppState (UI thread); takes the watchlist id snapshot (a fresh build
 //                   has no old row to carry on_watchlist from)
 //   push_home_data_preserving_posters / refresh_row_preserving_posters  merge fresh items against
@@ -381,64 +382,68 @@ pub(crate) async fn fetch_home_data(
     } else {
         (Ok(vec![]), Ok(vec![]))
     };
+    // home.json is only read when a request failed.
+    let failed = [
+        &cw, &nu, &ra, &ram, &nwm, &nwt, &rac, &uwc, &raa, &rpa, &fam, &fas, &fal, &pls,
+    ]
+    .iter()
+    .any(|row| row.is_err());
+    let saved = failed
+        .then(|| load_home_cache(&client.user_id))
+        .flatten()
+        .unwrap_or_default();
     HomeData {
-        continue_watching: cw.unwrap_or_else(|e| {
-            warn!("continue_watching: {:#}", e);
-            vec![]
-        }),
-        next_up: nu.unwrap_or_else(|e| {
-            warn!("next_up: {:#}", e);
-            vec![]
-        }),
-        recently_added_tv: ra.unwrap_or_else(|e| {
-            warn!("recently_added_tv: {:#}", e);
-            vec![]
-        }),
-        recently_added_movies: ram.unwrap_or_else(|e| {
-            warn!("recently_added_movies: {:#}", e);
-            vec![]
-        }),
-        not_watched_movies: nwm.unwrap_or_else(|e| {
-            warn!("not_watched_movies: {:#}", e);
-            vec![]
-        }),
-        not_watched_tv: nwt.unwrap_or_else(|e| {
-            warn!("not_watched_tv: {:#}", e);
-            vec![]
-        }),
-        recently_added_collections: rac.unwrap_or_else(|e| {
-            warn!("recently_added_collections: {:#}", e);
-            vec![]
-        }),
-        unwatched_collections: uwc.unwrap_or_else(|e| {
-            warn!("unwatched_collections: {:#}", e);
-            vec![]
-        }),
-        recently_added_albums: raa.unwrap_or_else(|e| {
-            warn!("recently_added_albums: {:#}", e);
-            vec![]
-        }),
-        recently_played_albums: rpa.unwrap_or_else(|e| {
-            warn!("recently_played_albums: {:#}", e);
-            vec![]
-        }),
-        favorite_movies: fam.unwrap_or_else(|e| {
-            warn!("favorite_movies: {:#}", e);
-            vec![]
-        }),
-        favorite_series: fas.unwrap_or_else(|e| {
-            warn!("favorite_series: {:#}", e);
-            vec![]
-        }),
-        favorite_albums: fal.unwrap_or_else(|e| {
-            warn!("favorite_albums: {:#}", e);
-            vec![]
-        }),
-        playlists: pls.unwrap_or_else(|e| {
-            warn!("playlists: {:#}", e);
-            vec![]
-        }),
+        continue_watching: row_or_saved("continue_watching", cw, saved.continue_watching),
+        next_up: row_or_saved("next_up", nu, saved.next_up),
+        recently_added_tv: row_or_saved("recently_added_tv", ra, saved.recently_added_tv),
+        recently_added_movies: row_or_saved(
+            "recently_added_movies",
+            ram,
+            saved.recently_added_movies,
+        ),
+        not_watched_movies: row_or_saved("not_watched_movies", nwm, saved.not_watched_movies),
+        not_watched_tv: row_or_saved("not_watched_tv", nwt, saved.not_watched_tv),
+        recently_added_collections: row_or_saved(
+            "recently_added_collections",
+            rac,
+            saved.recently_added_collections,
+        ),
+        unwatched_collections: row_or_saved(
+            "unwatched_collections",
+            uwc,
+            saved.unwatched_collections,
+        ),
+        recently_added_albums: row_or_saved(
+            "recently_added_albums",
+            raa,
+            saved.recently_added_albums,
+        ),
+        recently_played_albums: row_or_saved(
+            "recently_played_albums",
+            rpa,
+            saved.recently_played_albums,
+        ),
+        favorite_movies: row_or_saved("favorite_movies", fam, saved.favorite_movies),
+        favorite_series: row_or_saved("favorite_series", fas, saved.favorite_series),
+        favorite_albums: row_or_saved("favorite_albums", fal, saved.favorite_albums),
+        playlists: row_or_saved("playlists", pls, saved.playlists),
     }
+}
+
+/// A row's answer, or the row as it was last saved when its request failed: an empty one would
+/// blank it on the screen and in home.json (the server or the network was away for a moment).
+fn row_or_saved(
+    name: &str,
+    answer: anyhow::Result<Vec<MediaItem>>,
+    saved: Vec<MediaItem>,
+) -> Vec<MediaItem> {
+    answer.unwrap_or_else(|e| {
+        warn!(
+            "{name}: {e:#} — keeping the saved row ({} item(s))",
+            saved.len()
+        );
+        saved
+    })
 }
 
 /// `watchlist` (FjordState.jellyfin_watchlist_ids snapshot): a fresh build has no previous
@@ -1211,5 +1216,26 @@ mod not_watched_tests {
         let mut v: Vec<String> = got.into_iter().collect();
         v.sort();
         assert_eq!(v, vec!["s1", "s2", "s3"]);
+    }
+}
+
+#[cfg(test)]
+mod row_tests {
+    use super::*;
+
+    /// A row whose request failed shows what was saved, one that came back empty is empty.
+    #[test]
+    fn a_failed_row_keeps_what_was_saved() {
+        let film = |id: &str| -> Vec<MediaItem> {
+            let film = serde_json::json!({ "Id": id, "Name": id, "Type": "Movie" });
+            vec![serde_json::from_value(film).unwrap()]
+        };
+        let ids = |answer| -> Vec<String> {
+            let row = row_or_saved("a row", answer, film("saved"));
+            row.into_iter().map(|i| i.id).collect()
+        };
+        assert_eq!(ids(Ok(film("new"))), ["new"]);
+        assert_eq!(ids(Err(anyhow::anyhow!("no connection"))), ["saved"]);
+        assert!(ids(Ok(vec![])).is_empty());
     }
 }

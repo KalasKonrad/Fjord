@@ -53,7 +53,7 @@
 //                           fallback; duration guard: an EOF far short of the duration is never a
 //                           real end); the song/playlist/queue step is queue.rs's peek + commit,
 //                           the same as the gapless path; after the stop report the Detail page is
-//                           refreshed if it's shown again (detail::refresh_after_playback)
+//                           refreshed if it's shown again (detail::refresh_open_page)
 //   loaded_since/loaded_ok  time since mpv's FileLoaded — chapters, tracks, Branch B and the skip-segment
 //                           check key off it, not play_start (before FileLoaded time-pos reads a fake 0)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2287,7 +2287,7 @@ fn on_natural_end(t: &Tick) {
                 warn!("report_playback_stopped (natural end) failed: {e}");
             }
             // A film watched to the end from its page: the page comes back — Resume gone, played.
-            crate::detail::refresh_after_playback(
+            crate::detail::refresh_open_page(
                 Arc::clone(&cli),
                 Arc::clone(&state_home),
                 ww_home.clone(),

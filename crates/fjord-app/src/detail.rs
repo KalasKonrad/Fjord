@@ -18,13 +18,14 @@
 //                       Resume, Series →, Trailer when "ok", ♥, ✓) — read from AppState.detail-buttons,
 //                       the list detail.slint mounts them by; a focused button that went away
 //                       moves to the one before it (keys::settle)
-//   refresh_after_playback  after a stop report (do_stop_playback and the natural end): runs
-//                       refresh_user_data when the Detail page is shown again
+//   refresh_open_page   runs refresh_user_data when the Detail page is open: after a stop report
+//                       (do_stop_playback and the natural end), and from ws.rs when the item
+//                       changed on the server
 //   DetailUserData      the page's progress (resume point/label/bar, end time, played, favorite) from
 //                       an item's detail — one place for open_detail and refresh_user_data
-//   refresh_user_data   after playback (refresh_after_playback, once the stop is reported): resume
-//                       position/label/progress, end time, played, favorite from the server, so
-//                       the page shown again doesn't resume from where it was opened
+//   refresh_user_data   (refresh_open_page) resume position/label/progress, end time, played,
+//                       favorite from the server, so the page doesn't resume from where the item
+//                       was when it opened
 //   handle_key          rows: 0 header, 1 cast, 2 collection, 3 similar, 4 recommended (only
 //                       which row has focus — detail.slint scrolls to it from its real position);
 //                       Left from the first header button → Back (-1), Right from Back → the first
@@ -742,10 +743,11 @@ pub(crate) fn fix_trailer_focus(g: &AppState) {
     ));
 }
 
-/// After a playback's stop report — a stop (do_stop_playback) or the end of the file
-/// (on_natural_end): refresh_user_data for the Detail page if it's the one shown again. From a
-/// Tokio task; the page check runs on the UI thread.
-pub(crate) fn refresh_after_playback(
+/// refresh_user_data for the Detail page if it's open: after a playback's stop report — a stop
+/// (do_stop_playback) or the end of the file (on_natural_end) — and when the item changed on the
+/// server, or may have while the WebSocket was away (ws.rs). From any thread; the page check runs
+/// on the UI thread.
+pub(crate) fn refresh_open_page(
     client: Arc<fjord_api::JellyfinClient>,
     state: Arc<Mutex<FjordState>>,
     ww: slint::Weak<MainWindow>,
@@ -761,10 +763,10 @@ pub(crate) fn refresh_after_playback(
     });
 }
 
-/// After playback: the Detail page's resume position, played/favorite and end time again from the
-/// server. They're read when the page opens, so a page shown again after playback offered "Resume
-/// from" the old position — and Resume started there (2026-11-13). From refresh_after_playback, once
-/// the stop is reported; only while that page still shows `id`. Session-guarded.
+/// The Detail page's resume position, played/favorite and end time again from the server. They're
+/// read when the page opens, so a page shown again after playback, or open while the item was
+/// watched in another app, offered "Resume from" the old position. From refresh_open_page; only
+/// while that page still shows `id`. Session-guarded.
 pub(crate) async fn refresh_user_data(
     client: Arc<fjord_api::JellyfinClient>,
     state: Arc<Mutex<FjordState>>,
@@ -774,7 +776,7 @@ pub(crate) async fn refresh_user_data(
     let detail = match client.get_item_with_position(&id).await {
         Ok(d) => d,
         Err(e) => {
-            warn!("detail: couldn't refresh {id} after playback: {e:#}");
+            warn!("detail: couldn't refresh {id}: {e:#}");
             return;
         }
     };
@@ -796,7 +798,7 @@ pub(crate) async fn refresh_user_data(
         user_data.apply(&g);
         fix_trailer_focus(&g);
         debug!(
-            "detail: refreshed {id} after playback — resume {:.0}s, played={}, focus {}",
+            "detail: refreshed {id} — resume {:.0}s, played={}, focus {}",
             user_data.resume_secs,
             user_data.played,
             g.get_detail_focused_btn()

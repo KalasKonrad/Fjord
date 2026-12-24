@@ -58,7 +58,9 @@
 //                   local_trailers,
 //                   display_sync_current_mode.
 //                   Idle tracking lives in activity::ActivityClock, not here. Every transient field
-//                   is reset in reset_session_state (session.rs)
+//                   is reset in reset_session_state (session.rs). patch_user_data /
+//                   update_item_user_state change an item's played/favorite/position in every kept
+//                   list; forget_fetched_lists makes the grids fetch again on their next open
 //   path helpers    xdg_config_base, xdg_cache_base, config_path, poster/backdrop cache dir/path,
 //                   discover_poster_cache_dir/path (TMDB posters, separate dir), keybindings_path
 //   safe_cache_name server-provided id → cache file/folder name only if it's 32 hex; the cache
@@ -75,7 +77,10 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use fjord_api::{JellyfinClient, models::MediaItem};
+use fjord_api::{
+    JellyfinClient,
+    models::{MediaItem, UserData},
+};
 use fjord_player::PlayerConfig;
 use serde::{Deserialize, Serialize};
 
@@ -2614,14 +2619,22 @@ impl FjordState {
         played: Option<bool>,
         fav: Option<bool>,
     ) {
+        self.patch_user_data(id, |d| {
+            if let Some(p) = played {
+                d.played = p;
+            }
+            if let Some(f) = fav {
+                d.is_favorite = f;
+            }
+        });
+    }
+
+    /// Change the viewer's data (played, favorite, position) of the item with this id in every
+    /// list kept in memory: cards built from them later show it too.
+    pub(crate) fn patch_user_data(&mut self, id: &str, patch: impl Fn(&mut UserData)) {
         let patch = |item: &mut MediaItem| {
             if item.id == id {
-                if let Some(p) = played {
-                    item.user_data.played = p;
-                }
-                if let Some(f) = fav {
-                    item.user_data.is_favorite = f;
-                }
+                patch(&mut item.user_data);
             }
         };
         for list in [
@@ -2643,6 +2656,18 @@ impl FjordState {
                 patch(item);
             }
         }
+    }
+
+    /// The lists fetched once per session (the grids, Search) are fetched again on their next open:
+    /// the library changed, or may have while the WebSocket was away.
+    pub(crate) fn forget_fetched_lists(&mut self) {
+        self.movies_fetched = false;
+        self.movie_posters_loaded = false;
+        self.collections_fetched = false;
+        self.artists_fetched = false;
+        self.albums_fetched = false;
+        self.playlists_fetched = false;
+        self.browse_populated = false;
     }
 }
 

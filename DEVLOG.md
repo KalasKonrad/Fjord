@@ -3154,6 +3154,22 @@ Report: "why did Fjord not save the playback progress?" It had. HTPC log and ser
 
 Two unit tests with the stand-in server (now `fjord-api/src/test_server.rs`, shared with Bonfire's). The fault itself isn't reproduced; live test in PLAN.
 
+### Watched in another app (2026-12-24, branch `release-0.5.3`)
+
+Follow-up question to the section above: does Fjord notice when something is watched in another Jellyfin app? Starting playback was right (it asks the server each time), and an item new to Continue Watching came in. Three things were missing, found by reading `ws.rs` against the server's `UserDataChangeNotifier`:
+
+1. **An open film/episode page** kept the Resume position it was opened with: `refresh_user_data` only ran after Fjord's own playback. Now `UserDataChanged` for the page's item runs it too (`detail::refresh_open_page`, the old `refresh_after_playback`). For a show's page, a finished Next Up episode fetches the next one. That helps after Fjord's own playback as well: the page kept offering the episode just watched.
+2. **A poster's progress bar.** The message was used for played/favorite only. Its entries also have `PlayedPercentage`, for a film or episode its position as a share of the length, so the bar is patched in every card model without asking the server (`WsUserItem::resume_pct`; a series' value there is its share of watched episodes and never becomes a bar: such an entry has no position). The kept lists get the position too, so a card built from them later agrees. The *order* of Continue Watching can't be patched in: the debounced Home refresh is woken when a card behind the first one has moved on, or when an episode in Continue Watching or Next Up is finished (`home_refresh_reason`, called before the rows are patched). Not while a video fills the screen: Fjord hears its own start and stop here as well, and its stop fetches Home anyway.
+3. **After a lost connection** nothing was fetched: `ws_loop` just connected again, and what happened in between is never sent again. `catch_up` does what `LibraryChanged` does (the once-per-session lists are fetched again on their next open), forgets the show page's cached seasons, and refreshes the open page and Home. It also runs when the first attempt fails and a later one connects. The logs at hand show one to seven connections a day, so it costs next to nothing. An open grid isn't fetched again until it's reopened.
+
+**Found on the way: a failed request emptied its row.** `fetch_home_data` turned an error into an empty list, which was shown and, in the refresh, saved to `home.json`. A stop because the server was gone could empty Home that way. A failed row now keeps what `home.json` has (`row_or_saved`); the file is read only then.
+
+**And cards that vanished.** A message with position 0 and not played took the item out of Continue Watching *and* Next Up, matching a card's own id or its show's. But Next Up is where an episode with position 0 belongs: starting one in another app (the server saves at the start, still at 0) removed it there until something fetched Home again. And a show's own entry always has position 0: taking its ♥ off removed all its episodes from both rows, with nothing to bring them back. `remove_from_continue_watching` now only touches Continue Watching, and only the item itself; marking a whole show unwatched sends one entry per episode.
+
+The card patchers (played/favorite, watchlist star) each had their own copy of the 27 models; both now walk `card_models` and write only cards that change.
+
+Four tests in ws.rs (progress from a message; what wakes the Home refresh, and the bar patched in the same model; Next Up keeps an episode nobody started; a stand-in WebSocket server that drops the first connection), one in home.rs. The page refresh itself runs in the event loop, which the tests don't have. Not live-tested.
+
 ### The light theme's text over pictures (2026-12-24, branch `release-0.5.3`)
 
 Seen in the light screenshots made for the night blue look, but there since the light theme came (0.5.2): what lies on a picture stays on a dark ground in every theme (the poster's fade, the pages' dimmed backdrop), while its text used the general tokens, which are dark in the light theme. The audit back then looked for white text on light ground, not for the opposite.
