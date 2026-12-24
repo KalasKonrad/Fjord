@@ -4,8 +4,8 @@
 //                       album: artist • year; collection/playlist: item count) (unit-tested)
 //   discover_text       Seerr movie/TV details → HeroText (year, ★ vote, seasons) (unit-tested)
 //   Art                 the hero's picture: a backdrop, or (Music) an album cover + its blur
-//   load_jellyfin       text from item_detail_cache or get_item_detail (fills that cache, so the
-//                       detail page opens instantly afterwards) + backdrop (an episode's: its
+//   load_jellyfin       text from item_detail_cache or get_item_with_position (fills that cache, so
+//                       the detail page, Resume included, opens instantly afterwards) + backdrop (an episode's: its
 //                       series'; albums/playlists: the cover)
 //   load_discover       Seerr get_movie/get_tv (hero_discover_cache) + the TMDB backdrop (the
 //                       request page's disk cache key)
@@ -136,7 +136,7 @@ async fn load_jellyfin(
     let cached = state.lock().unwrap().item_detail_cache.get(id);
     let item = match cached {
         Some(item) => item,
-        None => match client.get_item_detail(id).await {
+        None => match client.get_item_with_position(id).await {
             Ok(item) => {
                 if crate::session_current(state, client) {
                     state

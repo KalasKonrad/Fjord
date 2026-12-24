@@ -2,7 +2,7 @@
 //   DetailCtx           shared context for the detail fetch tasks; cached_detail = a screen-open
 //                       cache hit; revalidate = the background re-fetch after a hit (patches in
 //                       place)
-//     spawn_main        metadata + poster in parallel (no get_item_detail call on a cache hit),
+//     spawn_main        metadata + poster in parallel (get_item_with_position; no call on a cache hit),
 //                       backdrop, cast portraits; one commit shows the page fully loaded; caches
 //                       the detail in item_detail_cache; starts the Trailer check for a movie.
 //                       Session-guarded; not shown after a cancel (page_open.rs), a failure ends
@@ -178,14 +178,14 @@ impl DetailCtx {
                 if let Some(d) = cached {
                     return Ok(d);
                 }
-                client.get_item_detail(&id).await
+                client.get_item_with_position(&id).await
             };
             let (detail_res, poster_bytes) =
                 tokio::join!(detail_fut, fetch_poster_cached(&client, &id),);
             let detail = match detail_res {
                 Ok(d) => d,
                 Err(e) => {
-                    warn!("get_item_detail {}: {:#}", id, e);
+                    warn!("get_item_with_position {}: {:#}", id, e);
                     if !revalidate {
                         let ww_err = ww.clone();
                         let id_err = id.clone();
@@ -651,7 +651,7 @@ pub(crate) fn open_detail(
         return;
     }
     // Screen-open cache (Part 2): if this item's detail was fetched recently in
-    // this session, spawn_main skips the get_item_detail network call — and the
+    // this session, spawn_main skips the get_item_with_position network call — and the
     // loading spinner is skipped entirely here, since the remaining work (poster/
     // backdrop/cast-portrait fetch) is disk-cached and fast enough to feel instant.
     let cached_detail = s.item_detail_cache.get(&id);
@@ -771,7 +771,7 @@ pub(crate) async fn refresh_user_data(
     ww: slint::Weak<MainWindow>,
     id: String,
 ) {
-    let detail = match client.get_item_detail(&id).await {
+    let detail = match client.get_item_with_position(&id).await {
         Ok(d) => d,
         Err(e) => {
             warn!("detail: couldn't refresh {id} after playback: {e:#}");

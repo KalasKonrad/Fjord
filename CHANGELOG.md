@@ -103,6 +103,12 @@ are bumped together as one step, not separately.
   profile's limit whenever anything about it is saved, even a new name, so with
   an old Bonfire Fjord now asks you to update it instead of saving. Adding a
   profile still works there.
+- **Fixed: an episode began at the start again although it was half watched.**
+  Now and then the Jellyfin server doesn't have the saved position when it's
+  asked about one episode or film, although its Continue Watching list does.
+  Fjord then began at 0:00, and stopping early erased the real position. It now
+  reads the position where that list does — for playing from a poster or a
+  show's page, and for the Resume button.
 - **Fixed: an episode that stood still because the sound was taken.** With
   audio passthrough, another program that wants the sound output (a video in a
   browser tab is enough) could take it between two episodes; the next one then

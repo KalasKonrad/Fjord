@@ -2032,7 +2032,7 @@ pub(crate) fn wire_series(
             let state_pe2 = Arc::clone(&state_pe);
             info!("play_series_episode: {}", id);
             rth_pe.spawn(async move {
-                let detail = client.get_item_detail(&id).await.ok();
+                let detail = client.get_item_with_position(&id).await.ok();
                 let video_info = detail
                     .as_ref()
                     .and_then(|i| i.video_stream_info())

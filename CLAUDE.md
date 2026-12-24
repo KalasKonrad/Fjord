@@ -324,6 +324,8 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
 - Optional request fields: `#[serde(skip_serializing_if = "Option::is_none")]` — sending `null` has caused
   500s. Seerr user-settings POSTs replace the whole object: GET, mutate, POST.
 - On a non-2xx, read the response body into the error so logs/toasts show the server's message.
+- A resume position comes from `get_item_with_position` (a list request), never `get_item_detail`: `/Items/{id}` can
+  have an old one (JELLYFIN.md).
 - One-off live diagnostics: a temporary `#[tokio::test]` using the saved config/token — run once, then delete.
   What it finds goes into the repo only without personal data (Development workflow).
 - Jellyfin auth uses the `Authorization: MediaBrowser … Token="…"` header (not legacy `X-Emby-*`).

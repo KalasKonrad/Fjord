@@ -169,6 +169,13 @@ GET /Items/{itemId}?userId={userId}
 ```
 Returns full item including `UserData`, `People[]`, `Chapters[]`, `MediaStreams[]`.
 
+**Its `UserData` can be old (12.4, seen live 2026-12-24).** The server answers this route from the copy
+of the item it keeps in memory (`UserDataManager.GetUserData` reads `item.UserData`), while lists read
+the database; saving a position updates only the copy it was saved through. An episode was in
+`Filters=IsResumable` and had no position here. Read a resume position from a list: `/Items?Ids={itemId}`
+with the same `Fields` (`get_item_with_position`). With `Fields=…` both have the same fields, except
+`Trickplay` (its own request) and an artist's `ChildCount`. The list leaves out alternate versions.
+
 ### Trailers **[used]** (verified live 2026-10-13, server 10.11.11)
 - `RemoteTrailers`: `[{ "Url", "Name" }]` — list queries return it only with
   `Fields=RemoteTrailers`; the single-item detail sends it anyway. On the verified server 586 of

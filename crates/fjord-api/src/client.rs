@@ -4,7 +4,9 @@
 //                   the user-scoped routes (/Items, /Items/{id}, /Items/Latest, /UserViews,
 //                   /UserPlayedItems, /UserFavoriteItems — Jellyfin 10.9+; no /Users/{id}/… aliases)
 //     library       get_all_items, get_all_movies, get_all_series (paginated), get_item_detail,
-//                   search_items, get_similar_items, get_all_boxsets, get_boxset_items,
+//                   get_item_with_position (the same from a list request: /Items/{id} can have an
+//                   old resume position — for playing and Resume), search_items,
+//                   get_similar_items, get_all_boxsets, get_boxset_items,
 //                   get_person_filmography, search_persons_by_name (GET /Persons),
 //                   get_items_by_ids (chunked Ids= batches, light Fields — WS delta merge),
 //                   get_items_by_ids_detailed (same, get_item_detail's Fields — detail cache)
@@ -326,6 +328,21 @@ impl JellyfinClient {
             .error_for_status()?
             .json::<MediaItem>()
             .await?)
+    }
+
+    /// `get_item_detail` for whatever plays the item or shows where to resume it, asked the way the
+    /// lists are. Jellyfin answers `/Items/{id}` from the copy of the item it keeps in memory, and
+    /// that copy's position can be old (seen on 12.4: saved, still in Continue Watching, missing
+    /// here — so playback began at 0:00 and that was saved over it). A list comes from its database.
+    /// An item no list has (deleted, or another version of a film) is asked for alone.
+    pub async fn get_item_with_position(&self, item_id: &str) -> Result<MediaItem> {
+        let listed = self
+            .get_items_by_ids_detailed_page(&[item_id.to_string()])
+            .await?;
+        match listed.into_iter().next() {
+            Some(item) => Ok(item),
+            None => self.get_item_detail(item_id).await,
+        }
     }
 
     /// Raw bytes of the first backdrop image (index 0), scaled to 1280 px wide.
@@ -1626,5 +1643,61 @@ impl JellyfinClient {
             "{}://{}/socket?deviceId={}",
             scheme, host_path, self.device_id
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::Value;
+
+    use super::*;
+    use crate::test_server::server;
+
+    fn item(position: i64) -> Value {
+        json!({ "Id": "1", "Name": "An episode", "Type": "Episode",
+                "UserData": { "PlaybackPositionTicks": position } })
+    }
+
+    /// The server's own copy of the item can be older than its lists.
+    #[tokio::test]
+    async fn the_position_comes_from_the_list() {
+        let client = server(|line| {
+            if line.starts_with("GET /Items/1?") {
+                (200, item(0))
+            } else if line.starts_with("GET /Items?") && line.contains("&Ids=1&") {
+                (
+                    200,
+                    json!({ "Items": [item(9_010_000_000)], "TotalRecordCount": 1 }),
+                )
+            } else {
+                (404, json!(null))
+            }
+        })
+        .await;
+        let position = |i: MediaItem| i.resume_position_secs();
+        let alone = client.get_item_detail("1").await.unwrap();
+        assert_eq!(position(alone), None);
+        let listed = client.get_item_with_position("1").await.unwrap();
+        assert_eq!(position(listed), Some(901.0));
+    }
+
+    /// Another version of a film is in no list; a deleted item stays a 404 (its card is removed).
+    #[tokio::test]
+    async fn an_item_no_list_has_is_asked_for_alone() {
+        let client = server(|line| {
+            if line.starts_with("GET /Items/1?") {
+                (200, item(50_000_000))
+            } else if line.starts_with("GET /Items?") {
+                (200, json!({ "Items": [], "TotalRecordCount": 0 }))
+            } else {
+                (404, json!(null))
+            }
+        })
+        .await;
+        let found = client.get_item_with_position("1").await.unwrap();
+        assert_eq!(found.resume_position_secs(), Some(5.0));
+        let gone = client.get_item_with_position("2").await.unwrap_err();
+        let status = gone.downcast_ref::<reqwest::Error>().unwrap().status();
+        assert_eq!(status, Some(StatusCode::NOT_FOUND));
     }
 }

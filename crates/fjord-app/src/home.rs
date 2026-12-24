@@ -32,8 +32,8 @@
 //   fetch_movie_collections  background: movie_id → (boxset_id, boxset_name) map
 //   run_poster_cache_cleanup  delete orphaned posters/ + backdrops/ files (24 h guard; known ids =
 //                   the six library lists + detail cache keys + credited person ids)
-//   wire_item_play  callbacks moved from main() (0.5.0 step 3): play from home / library rows; a
-//                   collection and every type without a stream (album, playlist, artist, person)
+//   wire_item_play  callbacks moved from main() (0.5.0 step 3): play from home / library rows,
+//                   from the position get_item_with_position gives; a collection and every type without a stream (album, playlist, artist, person)
 //                   open their page through open_item::open_item
 // ─────────────────────────────────────────────────────────────────────────────
 use std::collections::{HashMap, HashSet};
@@ -1059,7 +1059,7 @@ pub(crate) fn wire_item_play(
             let ww3 = window_weak.clone();
             let rth3 = rt_handle.clone();
             rt_handle.spawn(async move {
-                let answer = client.get_item_detail(&item_id).await;
+                let answer = client.get_item_with_position(&item_id).await;
                 if !crate::session_current(&state_play, &client) {
                     return; // another profile by now
                 }
@@ -1072,7 +1072,7 @@ pub(crate) fn wire_item_play(
                         return;
                     }
                     Err(e) => {
-                        warn!("item_play get_item_detail({item_id}): {e:#}");
+                        warn!("item_play get_item_with_position({item_id}): {e:#}");
                         None
                     }
                 };

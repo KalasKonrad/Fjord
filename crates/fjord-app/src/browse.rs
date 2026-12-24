@@ -850,7 +850,7 @@ pub(crate) fn wire_play_item(
             let rth2 = rt_handle.clone();
             let state2b = Arc::clone(&state);
             rt_handle.spawn(async move {
-                let detail = client.get_item_detail(&item_id).await.ok();
+                let detail = client.get_item_with_position(&item_id).await.ok();
                 let video_info = detail.as_ref().and_then(|i| i.video_stream_info());
                 config.start_position_secs = detail.and_then(|i| i.resume_position_secs());
                 let _ = slint::invoke_from_event_loop(move || {
