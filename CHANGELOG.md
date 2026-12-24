@@ -59,6 +59,12 @@ are bumped together as one step, not separately.
   panels, the sidebar, menus, card rows) are now 8 and 12 px like the rest, so
   some things sit a pixel or two further apart. The player's Sync ▾ panel now
   grows with Text size instead of cutting off its buttons from Large up.
+- **New: Fjord's own colors.** The dark theme now matches the icon: a deep night
+  blue with turquoise buttons, progress bars and highlights, instead of
+  gray-black with Jellyfin's blue. The old look is one setting away: Settings →
+  Interface → Theme → Dark gray, which brings its blue back too. The accent
+  color has a new default, "From the theme"; a color you've picked yourself
+  stays, and Turquoise and Blue can be picked for any theme.
 - **Improved: one icon.** Fjord always has the same icon now — the jellyfish on
   a night fjord — in the app and in the app menu, instead of one of six at
   random. Its play symbol is darker and bigger, so it shows at small sizes too;

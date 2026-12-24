@@ -890,11 +890,11 @@ pub(crate) struct ProfileSettings {
     // "pictures" | "sidebar" | "everything" (what glows), both Glow styles only; opacity "solid" |
     // "see-through"; zoom "0" | "5" … "30" (%). AppState.focus-* / glow-* turn them into the
     // values every ring reads.
-    /// Settings → Interface → Theme: "dark" | "light" | "system" (Theme.theme-key).
+    /// Settings → Interface → Theme: "dark" (night blue) | "gray" | "light" | "system" (Theme.theme-key).
     #[serde(default = "default_theme")]
     pub theme: String,
-    /// Settings → Interface → Accent color: a Theme.accent-key value ("blue" | "purple" | "teal" |
-    /// "green" | "orange" | "pink").
+    /// Settings → Interface → Accent color: a Theme.accent-key value ("blue" = the theme's own |
+    /// "turquoise" | "azure" | "purple" | "teal" | "green" | "orange" | "pink").
     #[serde(default = "default_accent_color")]
     pub accent_color: String,
     #[serde(default = "default_focus_color")]

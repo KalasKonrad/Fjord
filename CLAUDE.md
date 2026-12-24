@@ -255,8 +255,10 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
   `shadow*`, `hero-fade-*`, `text-bright`/`text-soft`; a missing role gets a new token.
 - Sizes come from `Theme`'s scales too: font sizes `fs-*` (10 … 64px), corner radii `radius-sm`/`radius`/`radius-lg`
   (4/6/12px; a round thing is half its size), spacing and padding `sp-*` (2/4/8/12/14/20/32/48px) where one fits.
-- Two themes (`Theme.light`, per profile): the general tokens (`bg`, `surface*`, `text*`, `border*`, `row-*`, `accent`)
-  switch. `text-bright`/`text-soft` (white) only over pictures, video or accent fills — on a plain surface use `text*`.
+- Themes, per profile: night blue (the default, stored as `dark`), dark gray (`gray`) and light (`Theme.light`). The
+  general tokens (`bg`, `surface*`, `text*`, `border*`, `row-*`, `accent`) switch; a new dark colour needs a value for
+  both dark looks. `text-bright`/`text-soft` (white) only over pictures, video or accent fills — on a plain surface use
+  `text*`.
   What stays dark in the light theme (player, Now Playing, toasts) uses the `dark-*` tokens and `on-dark: true` on its
   `FocusGlow`/`FocusHalo`/`FjordButton`/`IconCircleButton` (and `AppState.focus-color-on-dark`).
 

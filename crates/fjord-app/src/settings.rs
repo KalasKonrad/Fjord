@@ -936,15 +936,20 @@ const HERO_STYLE_OPTIONS: &[(&str, &str)] = &[
     ("band", "Band at the top"),
     ("background", "Background"),
 ];
-// Stored keys = Theme.theme-key's values ("system" follows the desktop — appearance.rs).
+// Stored keys = Theme.theme-key's values ("system" follows the desktop — appearance.rs). "dark" is
+// whatever the default dark look is (night blue since 0.5.3), so nobody's saved setting changed.
 const THEME_OPTIONS: &[(&str, &str)] = &[
-    ("dark", "Dark"),
+    ("dark", "Night blue"),
+    ("gray", "Dark gray"),
     ("light", "Light"),
     ("system", "Like the desktop"),
 ];
-// Stored keys = Theme.accent-key's values (theme.slint has the colours).
+// Stored keys = Theme.accent-key's values (theme.slint has the colours). "blue" was the only
+// default: it's the theme's own color now, "azure" the blue in every theme.
 const ACCENT_COLOR_OPTIONS: &[(&str, &str)] = &[
-    ("blue", "Blue"),
+    ("blue", "From the theme"),
+    ("turquoise", "Turquoise"),
+    ("azure", "Blue"),
     ("purple", "Purple"),
     ("teal", "Teal"),
     ("green", "Green"),
@@ -3856,17 +3861,24 @@ mod tests {
         i_slint_backend_testing::init_no_event_loop();
         let window = crate::MainWindow::new().unwrap();
         let g = crate::AppState::get(&window);
+        let turquoise = slint::Color::from_rgb_u8(0x00, 0xa2, 0xba);
+        let blue = slint::Color::from_rgb_u8(0x00, 0xa4, 0xdc);
+        let purple = slint::Color::from_rgb_u8(0xaa, 0x5c, 0xc3);
         // The focus ring's "Accent color" option reads Theme.accent.
         g.set_settings_focus_color("blue".into());
-        let blue = g.get_focus_color();
-        assert_eq!(blue, slint::Color::from_rgb_u8(0x00, 0xa4, 0xdc));
-        g.set_settings_accent_color("purple".into());
-        assert_eq!(
-            g.get_focus_color(),
-            slint::Color::from_rgb_u8(0xaa, 0x5c, 0xc3)
-        );
-        g.set_settings_accent_color("blue".into());
-        assert_eq!(g.get_focus_color(), blue);
+        // (accent, with night blue, with dark gray): only the theme's own color changes.
+        for (accent, night, gray) in [
+            ("blue", turquoise, blue),
+            ("turquoise", turquoise, turquoise),
+            ("azure", blue, blue),
+            ("purple", purple, purple),
+        ] {
+            g.set_settings_accent_color(accent.into());
+            g.set_settings_theme("dark".into());
+            assert_eq!(g.get_focus_color(), night, "{accent}, night blue");
+            g.set_settings_theme("gray".into());
+            assert_eq!(g.get_focus_color(), gray, "{accent}, dark gray");
+        }
     }
 
     #[test]

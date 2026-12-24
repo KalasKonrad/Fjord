@@ -2022,7 +2022,7 @@ export global AppState {
     // zoom of a focused picture — cards, posters, tiles, cast photos).
     // Settings → Interface → Accent color: Theme computes accent / accent-hover / accent-muted from it.
     in-out property <string> settings-accent-color <=> Theme.accent-key;
-    // Settings → Interface → Theme ("dark" | "light" | "system") and the desktop's preference for
+    // Settings → Interface → Theme ("dark" = night blue | "gray" | "light" | "system") and the desktop's preference for
     // "system" (appearance.rs, from the freedesktop portal); Theme.light follows both.
     in-out property <string> settings-theme <=> Theme.theme-key;
     in-out property <bool> system-prefers-light <=> Theme.system-light;
