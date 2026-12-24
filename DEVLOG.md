@@ -3144,6 +3144,10 @@ Still open in item 8: showing/rebinding pad buttons in Settings → Key Bindings
 
 Each editor row's name became the drag handle: a ≡ glyph (Noto Sans Math, already used for ≡ elsewhere) before the title, and a `TouchArea` over both with a grab/grabbing cursor. A left press sets `dash-rows-cursor` to the row (the mouse sets the same state as the keys) and starts `drag-from`; `moved` (Slint fires it only while pressed) tracks `drag-dy`; `drag-to` = `drag-from + round(drag-dy / row-pitch)`, clamped (rows are a fixed 50 px + the 4 px spacing). The dragged row is tinted `accent-muted` and a 3 px accent line is drawn between the rows where it would land — the row list now sits in a `Rectangle` (`rows`) so the line can be placed over the layout (the layout keeps `height: self.preferred-height`, the SLINT.md rule). On release the drag state is reset first (the move rebuilds the rows' model, recreating the delegates), then `dash-rows-move(from, to)` if the row moved. Rust: `move_row` (remove + insert, clamped; unit-tested) and `edit_rows`, now shared by the buttons' `dash-rows-action` and the drag — save, re-push the dashboards and the editor, cursor on the moved row. The editor's list fits its panel, so the planned auto-scroll wasn't needed. Not live-tested.
 
+### The Resume button's width (2026-12-24, branch `release-0.5.3`)
+
+Found in the screenshots for the night blue look: "Resume from 0:42:10" ran from edge to edge of its button. Every `FjordButton` has a fixed or a layout's width except this one, whose label varies: it got its layout's preferred width, which has no padding. `FjordButton.label-width` (icon + text) lets a button size itself by its label; Resume is that + 2 × `sp-lg`, about Play's margins. Padding inside `FjordButton` instead would have squeezed the buttons with a tight fixed width.
+
 ### Night blue, the icon's colours as the default look (2026-12-24, branch `release-0.5.3`)
 
 The user asked for the default theme to follow the icon, and to keep the original easy to switch back to. Four versions were drawn offscreen side by side (today; only a turquoise accent; a hint of blue; a clear night blue); the user took the last.

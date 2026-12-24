@@ -2,6 +2,7 @@
 //   FjordButton        accent / danger push button; kbd-focused ring; optional icon-left/-right; both
 //                      buttons take FocusGlow's `on-dark` (dark fills and text in the player/Now Playing)
 //                      (pinned to Noto Sans Symbols 2, so the label keeps the chosen text font)
+//                      label-width (icon + text): for a button sized by its label
 //   IconCircleButton   circle button (`size`, 38px default; the glyph scales), accent when active; per-icon pinned fonts (Adwaita Sans
 //                      for ♥/✓, Noto Sans Math for ⇌ ⋮ ≡ ☾, Noto Sans Symbols 2 otherwise); also Now
 //                      Playing's transport row
@@ -21,6 +22,8 @@ export component FjordButton inherits FocusGlow {
     // suffix ("30s ▶▶"); both empty by default.
     in property <string> icon-left:  "";
     in property <string> icon-right: "";
+    // The width of icon + text, for a button sized by its label: self.label-width + 2 * Theme.sp-lg.
+    out property <length> label-width: label.preferred-width;
     in property <bool> enabled:     true;
     in property <bool> danger:      false;
     in property <bool> kbd-focused: false;
@@ -44,7 +47,7 @@ export component FjordButton inherits FocusGlow {
         clicked => { root.clicked(); }
     }
 
-    HorizontalLayout {
+    label := HorizontalLayout {
         alignment: center;
         spacing: Theme.sp-sm;
         if root.icon-left != "": Text {

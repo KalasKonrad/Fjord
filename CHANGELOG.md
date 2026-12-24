@@ -79,6 +79,8 @@ are bumped together as one step, not separately.
   photo or profile picture no longer covers the name below it. In a small window
   the logo above the profiles shrinks instead of sitting behind the heading, and
   Now Playing's cover shrinks further so Up Next stays in view.
+- **Fixed: the Resume button's text touched its edges** on a film's or
+  episode's page.
 - **Fixed: two buttons lit at once on a film's page.** On a film without a
   story text, Play stayed lit when you went down to More Like This.
 - **Fixed: saving a profile took its libraries away.** With Bonfire 2.0 and
