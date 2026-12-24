@@ -15,10 +15,12 @@
 //   rating_options      the rating dropdown's rows with what each sends: the server's own ratings as
 //                       scores (US_RATINGS without a table for its country), "Any" = "", and in edit
 //                       mode "Unchanged" = nothing (Fjord doesn't know the current limit)
-//   ProfileEditLists    what the open profile has now + which checklists loaded (FjordState): a save
-//                       sends a checklist only if it loaded, otherwise what the profile has
-//                       (libraries_to_send, devices_to_send; unit-tested). `generation`: a list
-//                       fetched for a profile opened before is dropped
+//   ProfileEditLists    what the open profile has now + which checklists loaded (FjordState):
+//                       save_refused (no save of a sub-profile before the form's options loaded, none
+//                       of an existing one with a Bonfire that would remove its age limit),
+//                       libraries_to_send, devices_to_send (the profile's own when the list didn't
+//                       load); unit-tested. `generation`: a list fetched for a profile opened
+//                       before is dropped
 //   on_profile_edit_pin_key/-master_pin_key  digits into FjordState.profile_edit_pin_buffer /
 //                       -master_pin_buffer (the new PIN vs. the master's authorization PIN; never
 //                       round-tripped through Slint)
@@ -69,8 +71,7 @@ pub(crate) struct ProfileEditLists {
 /// A row of the rating dropdown and the `maxParentalRating` it sends (None = left out).
 type RatingOption = (String, Option<String>);
 
-/// The rating dropdown's rows. None (before Bonfire 2.0, which takes no names and offers no list) =
-/// no dropdown.
+/// The rating dropdown's rows. None (before Bonfire 1.9.0.5, which offers no list) = no dropdown.
 fn rating_options(is_create: bool, ratings: Option<&BonfireRatings>) -> Vec<RatingOption> {
     let Some(server) = ratings else {
         return vec![];
@@ -109,15 +110,32 @@ impl ProfileEditLists {
         self.all_libraries || self.enabled_folders.iter().any(|f| f == id)
     }
 
-    /// An existing profile's (enabledFolders, allLibraries). Always one of the two: without either,
-    /// Bonfire 1.x opens every library. "All libraries" stays that while all are ticked.
-    fn libraries_to_send(&self, ticked: Vec<String>, shown: usize) -> LibraryChoice {
-        if self.all_libraries && (!self.libraries_loaded || ticked.len() == shown) {
-            (None, Some(true))
-        } else if self.libraries_loaded {
-            (Some(ticked), None)
+    /// Why the form can't be saved as it is. Not for the main account itself: it has neither
+    /// libraries nor an age limit here.
+    fn save_refused(&self, is_create: bool, is_self: bool) -> Option<&'static str> {
+        if is_self {
+            None
+        } else if !self.libraries_loaded {
+            // A new profile would get no library or every one; for an existing one it's also not
+            // known yet what this Bonfire does with the age limit.
+            Some(LIBRARIES_MISSING)
+        } else if !is_create && self.ratings.is_empty() {
+            // Bonfire up to 1.7.5 takes a save without an age limit as "no limit", also one that
+            // only changes the name. It doesn't say what the limit is, so Fjord can't send it along.
+            // (1.9.0.1 to 1.9.0.4 keep it, but look the same from here.)
+            Some(OLD_BONFIRE)
         } else {
-            (Some(self.enabled_folders.clone()), None)
+            None
+        }
+    }
+
+    /// An existing profile's (enabledFolders, allLibraries). "All libraries" stays that while all are
+    /// ticked.
+    fn libraries_to_send(&self, ticked: Vec<String>, shown: usize) -> LibraryChoice {
+        if self.all_libraries && ticked.len() == shown {
+            (None, Some(true))
+        } else {
+            (Some(ticked), None)
         }
     }
 
@@ -181,6 +199,8 @@ const US_RATINGS: [(&str, &str); 6] = [
 ];
 const LIBRARIES_MISSING: &str =
     "The libraries haven't loaded — wait a moment, or go back and try again";
+const OLD_BONFIRE: &str = "Older versions of Bonfire remove a profile's age limit on every save — \
+     update Bonfire on the server to edit profiles";
 // Same values as profile_edit.slint's auto-lock SettingsDropdown, kept in sync by hand; "Never"
 // shows the stored "0".
 const LOCKOUT_MODEL: [&str; 6] = ["Never", "5", "15", "30", "60", "120"];
@@ -537,6 +557,10 @@ pub(crate) fn open_profile_edit_screen(
                     lists.ratings = rating_options(is_create, options.ratings.as_ref());
                     let rows = lists.ratings.iter().map(|(label, _)| ss(label));
                     g.set_profile_edit_rating_options(ModelRc::new(VecModel::from_iter(rows)));
+                    // Said right away, not only after everything is filled in.
+                    if let Some(why) = lists.save_refused(is_create, is_self) {
+                        g.set_profile_edit_error(ss(why));
+                    }
                 }
                 Err(e) => {
                     warn!("bonfire_form_options: {e:#}");
@@ -707,9 +731,8 @@ pub(crate) fn on_profile_edit_save(
     let (libraries, max_parental_rating, allowed_device_ids) = {
         let s = state.lock().unwrap();
         let lists = &s.profile_edit_lists;
-        if is_create && !lists.libraries_loaded {
-            // Nothing to fall back on: it would get none, or (list left out) every one.
-            g.set_profile_edit_error(ss(LIBRARIES_MISSING));
+        if let Some(why) = lists.save_refused(is_create, is_self) {
+            g.set_profile_edit_error(ss(why));
             return;
         }
         let libraries = if is_self {
@@ -1431,17 +1454,28 @@ mod tests {
         v.iter().map(|s| s.to_string()).collect()
     }
 
-    /// A list that didn't load must not take the libraries or the device restriction away.
+    /// A list that didn't load must not take the libraries, the age limit or the device restriction
+    /// away.
     #[test]
-    fn a_save_without_the_lists_keeps_what_the_profile_has() {
+    fn nothing_is_lost_when_a_list_did_not_load() {
         let p = lists(&["a", "b"], false, false);
-        assert_eq!(
-            p.libraries_to_send(vec![], 0),
-            (Some(ids(&["a", "b"])), None)
-        );
+        assert_eq!(p.save_refused(false, false), Some(LIBRARIES_MISSING));
+        assert_eq!(p.save_refused(true, false), Some(LIBRARIES_MISSING));
+        assert_eq!(p.save_refused(false, true), None, "the main account itself");
         assert_eq!(p.devices_to_send(vec![]), ids(&["tv"]));
-        let p = lists(&["a"], true, false);
-        assert_eq!(p.libraries_to_send(vec![], 0), (None, Some(true)));
+    }
+
+    /// Bonfire without the form's ratings removes the limit on any save.
+    #[test]
+    fn an_old_bonfire_only_gets_new_profiles() {
+        let mut p = lists(&["a"], false, true);
+        p.ratings = rating_options(false, None);
+        assert_eq!(p.save_refused(false, false), Some(OLD_BONFIRE));
+        assert_eq!(p.save_refused(true, false), None);
+        assert_eq!(p.save_refused(false, true), None);
+        // Also when the server's country has no ratings of its own.
+        p.ratings = rating_options(false, Some(&server_ratings(&[])));
+        assert_eq!(p.save_refused(false, false), None);
     }
 
     #[test]

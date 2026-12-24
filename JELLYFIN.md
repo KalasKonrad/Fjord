@@ -631,9 +631,9 @@ Returns:
 
 ### Bonfire / JellyProfiles **[used]** (verified 2026-12-23: source 1.0.0–2.1.4, live on 2.1.4)
 `/plugins/profiles/*`, client in `fjord-api/src/bonfire.rs`. The plugin's `docs/developer-api.md` is mostly right, except that keys are PascalCase.
-- `GET /form-options` → `Libraries`, `Ratings`, `Avatars`, `TimeZones`. New in 2.0; it replaces `/libraries`, `/ratings`, `/avatars` and `/timezones`, which are gone (404 or 405).
+- `GET /form-options` → `Libraries`, `Ratings`, `Avatars`, `TimeZones`. New in 1.9.0.5; it replaces `/libraries`, `/ratings`, `/avatars` and `/timezones`, which are gone (404 or 405).
 - `POST /update`, libraries: `enabledFolders` is that list (`[]` = none), `allLibraries: true` is every library, both together are a 400. Neither: 2.0 (from 1.9.0.1) keeps what the profile has, 1.x gives every library.
-- `POST /update` and `/create`, age limit: `maxParentalRating` is a score as text (from `form-options`' `Ratings.Ratings[].Score`), `""` = none of its own; a name is a 400 (1.x: silently no limit). Left out of an update: 2.0 keeps it, 1.x removes it. The current one is only in the Jellyfin user's policy (`GET /Users/{id}`), not in Bonfire's answers.
+- `POST /update` and `/create`, age limit: `maxParentalRating` is a score as text (from `form-options`' `Ratings.Ratings[].Score`), `""` = none of its own; a name is a 400 (1.x: silently no limit). Left out of an update: kept from 1.9.0.1 on, removed before that (up to 1.7.5, except 1.7.3.1) — so Fjord saves no existing profile without `form-options`' `Ratings`. The current one is only in the Jellyfin user's policy (`GET /Users/{id}`), not in Bonfire's answers.
 - `POST /update`, devices: `allowedDeviceIds: []` = any device; left out = keep.
 - `GET /list`: `AllLibraries: true` means `EnabledFolders` is out of date and not what applies.
 - `GET /info` needs no sign-in and has the version.

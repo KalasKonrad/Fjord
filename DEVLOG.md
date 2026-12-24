@@ -3777,6 +3777,19 @@ Asked a 2.1.4 server with a read-only request: seven ages. Drawn offscreen at bo
 
 `cb3d911` took `SettingsDropdown`'s padding and spacing from 10/8/6 to 12/8/8 px, but its width still added 24. Every value wider than the minimum was 4 px short and ended in "…", in Settings too. The width now adds the same tokens. The other elements sized from their text center it without padding.
 
+### An old Bonfire and the age limit (2026-12-24, branch `release-0.5.3`)
+
+A second review of the two profile-form fixes (the sections below) asked what a save does on a Bonfire without the form's ratings. Read in the plugin's source, version by version: `POST /update` without `maxParentalRating` **removes** the limit up to 1.7.5 (1.7.3.1 is the exception) and keeps it from 1.9.0.1 on. Fjord leaves the field out for "Unchanged", and always did on an old plugin, where the form has no rating list. So any save there, a new name included, took the limit away without a word. Fjord can't send the limit along either: Bonfire's answers don't have it.
+
+`form-options` (libraries + ratings) came with 1.9.0.5, so a form that loaded without ratings means an older plugin. `ProfileEditLists::save_refused` decides now, for the message shown when the form's options have loaded and for Save itself:
+
+- **The main account itself:** always saved; it has neither libraries nor a limit here.
+- **Options not loaded:** refused, also for an existing profile (before, it was sent its stored libraries back). It isn't known yet which plugin this is, and a removed limit is the worse mistake than a second press on Save.
+- **An existing profile, no ratings:** refused, "Older versions of Bonfire remove a profile's age limit on every save — update Bonfire on the server to edit profiles". 1.9.0.1 to 1.9.0.4 would keep the limit but look the same from here.
+- **A new profile on an old plugin:** saved; it has no limit to lose.
+
+The refusal could have been a warning with "Save anyway", but somebody who doesn't know the limit is there can't judge it. The two unit tests cover all four cases. A 2.x server isn't affected by the old-version part; not live-tested on 1.x.
+
 ### The profile form after Bonfire 2.0 (2026-12-23, branch `release-0.5.3`)
 
 Found while checking a list of required response fields against the servers' sources. Bonfire 2.0 (from 1.9.0.5) removed `GET /plugins/profiles/libraries`; the libraries are now part of `GET /plugins/profiles/form-options`. In Fjord the request failed, the failure went to the log only, and the checklist stayed empty and hidden. Save sent it as `enabledFolders: []`, which is "none": the profile lost every library. The device checklist had the same fault with the opposite effect: empty means "any device".

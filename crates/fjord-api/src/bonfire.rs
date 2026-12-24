@@ -2,7 +2,7 @@
 //   impl JellyfinClient (Bonfire/JellyProfiles plugin, /plugins/profiles/*) —
 //     profiles     list_profiles (404 → Ok(vec![]), the plugin-absent signal), switch_profile,
 //                  verify_pin, create_profile, update_profile, delete_profile
-//     form/devices form_options (libraries + ratings; before Bonfire 2.0 /libraries alone),
+//     form/devices form_options (libraries + ratings; before Bonfire 1.9.0.5 /libraries alone),
 //                  list_devices, delete_device
 //     bonfire group  bonfire_status, bonfire_settings, bonfire_generate, bonfire_join,
 //                  bonfire_kick, bonfire_leave, bonfire_delete_group
@@ -159,8 +159,8 @@ impl JellyfinClient {
     }
 
     /// The libraries and age limits this account can give a profile: `GET
-    /// /plugins/profiles/form-options`. Bonfire before 2.0 has `/libraries` instead (gone in 2.0; an
-    /// address the plugin doesn't have answers 404 or 405), then without the ratings.
+    /// /plugins/profiles/form-options`. Bonfire before 1.9.0.5 has `/libraries` instead (gone
+    /// since; an address the plugin doesn't have answers 404 or 405), then without the ratings.
     pub async fn bonfire_form_options(&self) -> Result<BonfireFormOptions> {
         let get = async |path: &str| -> Result<Response> {
             let url = self.api_url(path)?;

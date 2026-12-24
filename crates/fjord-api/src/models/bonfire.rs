@@ -5,7 +5,7 @@
 //   CreateProfileResult     POST /plugins/profiles/create response
 //   UpdateProfileRequest    POST /plugins/profiles/update body
 //   BonfireFormOptions / BonfireLibrary / BonfireRatings  GET /plugins/profiles/form-options: its
-//                           libraries and ratings; before Bonfire 2.0 only the libraries, a bare list
+//                           libraries and ratings; before Bonfire 1.9.0.5 only the libraries, a bare list
 //                           from GET /plugins/profiles/libraries
 //   BonfireDevice           GET /plugins/profiles/devices entry
 //   BonfireGroupMember      shared shape for ownedMembers (status) / members (generate)
@@ -168,7 +168,7 @@ pub struct BonfireLibrary {
 #[serde(rename_all = "PascalCase")]
 pub struct BonfireFormOptions {
     pub libraries: Vec<BonfireLibrary>,
-    // None before Bonfire 2.0.
+    // None before Bonfire 1.9.0.5.
     #[serde(default)]
     pub ratings: Option<BonfireRatings>,
 }
