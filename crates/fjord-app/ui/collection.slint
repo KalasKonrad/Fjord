@@ -1,5 +1,6 @@
 // ── fjord-app · collection.slint ─────────────────────────────────────────────
-//   CollectionScreen  BoxSet detail (Enter on a BoxSet in Collections): backdrop hero, Back, title
+//   CollectionScreen  BoxSet detail (Enter on a BoxSet in Collections): backdrop hero (light title
+//                     and on-dark buttons in every theme: collection-has-backdrop picks), Back, title
 //                     column (a plain Rectangle fixed at PosterBlock's 240px, width from root.width
 //                     — not parent.width, binding loop — title/item count/overview at the top,
 //                     ♥/✓/⛔ pinned at y = parent.height - 38px), member grid ("This collection is
@@ -109,7 +110,7 @@ export component CollectionScreen inherits StackPage {
 
                                 Text {
                                     text: AppState.collection-title;
-                                    color: Theme.text;
+                                    color: AppState.collection-has-backdrop ? Theme.dark-text : Theme.text;
                                     font-size: Theme.fs-3xl;
                                     font-weight: 700;
                                     wrap: word-wrap;
@@ -136,6 +137,7 @@ export component CollectionScreen inherits StackPage {
                                 spacing: Theme.sp-md;
                                 alignment: start;
                                 IconCircleButton {
+                                    on-dark: AppState.collection-has-backdrop;
                                     icon: "❤";
                                     active: AppState.collection-is-favorite;
                                     kbd-focused: AppState.collection-btn-focused == 0;
@@ -143,6 +145,7 @@ export component CollectionScreen inherits StackPage {
                                 }
 
                                 IconCircleButton {
+                                    on-dark: AppState.collection-has-backdrop;
                                     icon: "✓";
                                     active: AppState.collection-has-played;
                                     kbd-focused: AppState.collection-btn-focused == 1;
@@ -269,6 +272,7 @@ export component CollectionScreen inherits StackPage {
 
     // Floating Back button — same position as detail.slint, overlaid on the backdrop
     FjordButton {
+        on-dark: AppState.collection-has-backdrop;
         x: 16px;
         y: 16px;
         text: "← Back";

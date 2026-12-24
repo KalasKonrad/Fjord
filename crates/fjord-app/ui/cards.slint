@@ -1,7 +1,8 @@
 // ── fjord-app · cards.slint ──────────────────────────────────────────────────
 //   BrowseItem         one row in the browse / search list
 //   MediaCard          poster card for rows and grids: the poster fills the card, the full title +
-//                      subtitle sit over its bottom on a dark fade; badges ♥ / ★ (top-left), ✓ /
+//                      subtitle sit over its bottom on a dark fade (light text in every theme:
+//                      Theme.dark-*); badges ♥ / ★ (top-left), ✓ /
 //                      count / Seerr availability / cross-tier pill (top-right), progress strip;
 //                      flush focus ring; a FocusGlow under the poster while focused (from the card's
 //                      edge with the line, the poster's in the Glow style); focus zoom via AppState.zoom from
@@ -110,7 +111,7 @@ export component MediaCard inherits Rectangle {
                 // searched the system fonts inside the frame: 660 ms on dev, ~1.4 s on the HTPC
                 // (Discover's first visit). "" = the window's default font for every other card.
                 font-family: item.id == "" && item.item-type == "" ? "Noto Sans Symbols 2" : "";
-                color: Theme.text;
+                color: Theme.dark-text;
                 font-size: Theme.fs-sm * AppState.text-scale;
                 font-weight: 600;
                 wrap: word-wrap;
@@ -123,7 +124,7 @@ export component MediaCard inherits Rectangle {
                 y: parent.height - 7px - self.height;
                 visible: item.subtitle != "";
                 text: item.subtitle;
-                color: Theme.text-muted;
+                color: Theme.dark-text-muted;
                 font-size: Theme.fs-2xs * AppState.text-scale;
                 wrap: word-wrap;
             }
@@ -228,7 +229,7 @@ export component MediaCard inherits Rectangle {
                 border-radius: self.height / 2;
                 background: item.availability == "available" ? Theme.accent
                     : item.availability == "blocklisted" ? Theme.error
-                    : Theme.surface-overlay;
+                    : Theme.dark-surface-overlay;
                 avail-text := Text {
                     text: item.availability == "blocklisted" ? "Blocklisted" : (item.requested-4k ? "4K " : "") + (
                         item.availability == "requested" ? "Requested"
@@ -257,12 +258,12 @@ export component MediaCard inherits Rectangle {
                 width: other-tier-text.preferred-width + 14px;
                 x: parent.width - self.width - 4px;
                 border-radius: self.height / 2;
-                background: item.other-tier-available ? Theme.accent : Theme.surface-overlay;
+                background: item.other-tier-available ? Theme.accent : Theme.dark-surface-overlay;
                 other-tier-text := Text {
                     text: item.other-tier-available
                         ? (item.requested-4k ? "Available in 2K" : "Available in 4K")
                         : (item.requested-4k ? "Also requested in 2K" : "Also requested in 4K");
-                    color: item.other-tier-available ? Theme.text-bright : Theme.text;
+                    color: item.other-tier-available ? Theme.text-bright : Theme.dark-text;
                     font-size: Theme.fs-2xs * AppState.text-scale;
                     font-weight: 700;
                     horizontal-alignment: center;

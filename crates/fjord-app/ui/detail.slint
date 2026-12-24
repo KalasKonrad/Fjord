@@ -1,5 +1,6 @@
 // ── fjord-app · detail.slint ─────────────────────────────────────────────────
-//   DetailPage  header: backdrop (cover, dark gradient; muted Theme.text-soft over it), PosterBlock,
+//   DetailPage  header: backdrop (cover, dark gradient; over it light text and on-dark buttons in
+//               every theme: detail-has-backdrop picks), PosterBlock,
 //               title column — a plain Rectangle fixed at 240px, width from root.width (not
 //               parent.width — binding loop), title/meta at its top and the button row pinned at
 //               y = parent.height - 38px: Play / Resume / "Series →" / Trailer (movies: greyed
@@ -132,7 +133,7 @@ export component DetailPage inherits StackPage {
 
                                     Text {
                                         text: AppState.detail-title;
-                                        color: Theme.text;
+                                        color: AppState.detail-has-backdrop ? Theme.dark-text : Theme.text;
                                         font-size: Theme.fs-3xl;
                                         font-weight: 700;
                                         wrap: word-wrap;
@@ -148,7 +149,7 @@ export component DetailPage inherits StackPage {
 
                                     if AppState.detail-series-label != "": Text {
                                         text: AppState.detail-series-label;
-                                        color: Theme.accent;
+                                        color: AppState.detail-has-backdrop ? Theme.accent-base : Theme.accent;
                                         font-size: Theme.fs-base * AppState.text-scale;
                                         wrap: word-wrap;
                                     }
@@ -178,6 +179,7 @@ export component DetailPage inherits StackPage {
                                     spacing: Theme.sp-md;
                                     alignment: start;
                                     FjordButton {
+                                        on-dark: AppState.detail-has-backdrop;
                                         icon-left: "▶";
                                         text: "Play";
                                         width: 110px * AppState.text-scale;
@@ -186,6 +188,7 @@ export component DetailPage inherits StackPage {
                                     }
 
                                     if AppState.detail-btn-resume: FjordButton {
+                                        on-dark: AppState.detail-has-backdrop;
                                         icon-left: "⏩";
                                         text: AppState.detail-resume-label;
                                         width: self.label-width + 2 * Theme.sp-lg;
@@ -193,6 +196,7 @@ export component DetailPage inherits StackPage {
                                         clicked => { root.focus-btn(1); AppState.resume-detail(); }
                                     }
                                     if AppState.detail-btn-series: FjordButton {
+                                        on-dark: AppState.detail-has-backdrop;
                                         text: "Series →";
                                         width: 100px * AppState.text-scale;
                                         kbd-focused: AppState.detail-focused-btn == 2 && AppState.detail-focused-row == 0;
@@ -205,6 +209,7 @@ export component DetailPage inherits StackPage {
                                     }
                                     // Trailer (movies): greyed while checking / when none plays (AppState.detail-btn-*).
                                     if AppState.detail-btn-trailer-shown: FjordButton {
+                                        on-dark: AppState.detail-has-backdrop;
                                         enabled: AppState.detail-btn-trailer-stop;
                                         icon-left: AppState.detail-trailer-state == "ok" ? "▶" : "";
                                         text: AppState.detail-trailer-state == "ok" ? "Trailer"
@@ -216,6 +221,7 @@ export component DetailPage inherits StackPage {
                                     }
                                 // ♥ favourite — gray when not fav, accent when fav
                                 IconCircleButton {
+                                        on-dark: AppState.detail-has-backdrop;
                                         icon: "❤";
                                         active: AppState.detail-is-favorite;
                                         kbd-focused: AppState.detail-focused-btn == 3 && AppState.detail-focused-row == 0;
@@ -223,6 +229,7 @@ export component DetailPage inherits StackPage {
                                     }
                                 // ✓ watched — gray when not watched, accent when watched
                                 IconCircleButton {
+                                        on-dark: AppState.detail-has-backdrop;
                                         icon: "✓";
                                         active: AppState.detail-has-played;
                                         kbd-focused: AppState.detail-focused-btn == 4 && AppState.detail-focused-row == 0;
@@ -244,6 +251,7 @@ export component DetailPage inherits StackPage {
 
                     if AppState.detail-overview != "": StorylineSection {
                         text: AppState.detail-overview;
+                        on-picture: AppState.detail-has-backdrop;
                         expanded <=> AppState.detail-overview-expanded;
                         kbd-focused: AppState.detail-focused-btn == 5 && AppState.detail-focused-row == 0;
                     }
@@ -359,6 +367,7 @@ export component DetailPage inherits StackPage {
     }
 
     FjordButton {
+        on-dark: AppState.detail-has-backdrop;
         x: 16px;
         y: 16px;
         text: "← Back";

@@ -79,6 +79,10 @@ are bumped together as one step, not separately.
   photo or profile picture no longer covers the name below it. In a small window
   the logo above the profiles shrinks instead of sitting behind the heading, and
   Now Playing's cover shrinks further so Up Next stays in view.
+- **Fixed: dark text on dark pictures in the light theme.** The titles on
+  posters, and on film, show, season, collection and Discover pages with a
+  picture behind them, are light now, like the story text and the details below
+  them; the selected button's ring shows there too.
 - **Fixed: the Resume button's text touched its edges** on a film's or
   episode's page.
 - **Fixed: two buttons lit at once on a film's page.** On a film without a

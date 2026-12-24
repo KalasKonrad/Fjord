@@ -259,6 +259,9 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
   general tokens (`bg`, `surface*`, `text*`, `border*`, `row-*`, `accent`) switch; a new dark colour needs a value for
   both dark looks. `text-bright`/`text-soft` (white) only over pictures, video or accent fills — on a plain surface use
   `text*`.
+  What lies on a poster or a page's backdrop is on dark ground in every theme: use `dark-text*`/
+  `dark-surface*`, and on a page that can be without a backdrop `X-has-backdrop ? Theme.dark-text : Theme.text`,
+  `on-dark:`/`on-picture:` with the same condition.
   What stays dark in the light theme (player, Now Playing, toasts) uses the `dark-*` tokens and `on-dark: true` on its
   `FocusGlow`/`FocusHalo`/`FjordButton`/`IconCircleButton` (and `AppState.focus-color-on-dark`).
 

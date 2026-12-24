@@ -1,5 +1,6 @@
 // ── fjord-app · series.slint ─────────────────────────────────────────────────
-//   SeriesScreen  scrollable page: header (backdrop over poster + title, dark gradient) · Trailer
+//   SeriesScreen  scrollable page: header (backdrop over poster + title, dark gradient; light text
+//                 and on-dark buttons over it in every theme: series-has-backdrop picks) · Trailer
 //                 button (AppState.series-btn-trailer-*, the series-buttons list the keys walk, like
 //                 the detail page's; series-focused-btn 4) · ♥ and
 //                 ✓ IconCircleButtons · poster badges (played/unplayed count) · season tabs (accent
@@ -125,7 +126,7 @@ export component SeriesScreen inherits StackPage {
 
                             Text {
                                 text: AppState.series-title;
-                                color: Theme.text;
+                                color: AppState.series-has-backdrop ? Theme.dark-text : Theme.text;
                                 font-size: Theme.fs-3xl;
                                 font-weight: 700;
                                 wrap: no-wrap;
@@ -164,6 +165,7 @@ export component SeriesScreen inherits StackPage {
                                 alignment: start;
                                 // Trailer: greyed while checking / when none plays (AppState.series-btn-*).
                                 if AppState.series-btn-trailer-shown: FjordButton {
+                                    on-dark: AppState.series-has-backdrop;
                                     enabled: AppState.series-btn-trailer-stop;
                                     icon-left: AppState.series-trailer-state == "ok" ? "▶" : "";
                                     text: AppState.series-trailer-state == "ok" ? "Trailer"
@@ -175,6 +177,7 @@ export component SeriesScreen inherits StackPage {
                                 }
                             // ♥ favourite — gray when not fav, accent when fav
                             IconCircleButton {
+                                    on-dark: AppState.series-has-backdrop;
                                     icon: "❤";
                                     active: AppState.series-is-favorite;
                                     kbd-focused: AppState.series-focused-btn == 1;
@@ -182,6 +185,7 @@ export component SeriesScreen inherits StackPage {
                                 }
                             // ✓ watched — gray when not watched, accent when watched
                             IconCircleButton {
+                                    on-dark: AppState.series-has-backdrop;
                                     icon: "✓";
                                     active: AppState.series-has-played;
                                     kbd-focused: AppState.series-focused-btn == 2;
@@ -193,6 +197,7 @@ export component SeriesScreen inherits StackPage {
 
                     if AppState.series-overview != "": StorylineSection {
                         text: AppState.series-overview;
+                        on-picture: AppState.series-has-backdrop;
                         expanded <=> AppState.series-overview-expanded;
                         kbd-focused: AppState.series-focused-btn == 3;
                     }
@@ -487,6 +492,7 @@ export component SeriesScreen inherits StackPage {
     }
 
     FjordButton {
+        on-dark: AppState.series-has-backdrop;
         x: 16px;
         y: 16px;
         text: "← Back";

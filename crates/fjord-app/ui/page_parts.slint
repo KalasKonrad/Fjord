@@ -6,7 +6,8 @@
 //                      zoom room around the photos (AppState.zoom-pad; sideways it scrolls through the
 //                      page's side padding) and between photo and name (zoom-grow), focused photo zooms
 //                      and glows (a FocusGlow holder around the clipped photo)
-//   StorylineSection   collapsible overview; clicked-header() lets RequestDetailScreen sync its zone
+//   StorylineSection   collapsible overview; clicked-header() lets RequestDetailScreen sync its zone;
+//                      `on-picture` as MetaLine's (light text and ring in the light theme too)
 // ─────────────────────────────────────────────────────────────────────────────
 import { Theme, CastMember } from "theme.slint";
 import { AppState } from "app_state.slint";
@@ -92,7 +93,7 @@ export component PosterBlock inherits Rectangle {
         border-radius: self.height / 2;
         background: root.request-status == "Available" || root.request-status == "4K Available" ? Theme.accent
             : root.request-status == "Blocklisted" || root.request-status == "4K Blocklisted" ? Theme.error
-            : Theme.surface-overlay;
+            : Theme.dark-surface-overlay;
         request-status-text := Text {
             text: root.request-status;
             color: Theme.text-bright;
@@ -261,6 +262,8 @@ export component StorylineSection inherits VerticalLayout {
     in property <string> text;
     in-out property <bool> expanded:    false;
     in property <bool> kbd-focused: false;
+    // Over a dimmed backdrop: light text and the dark palette in the light theme too.
+    in property <bool> on-picture: false;
     // Fires on every header click, alongside toggling `expanded`, so RequestDetailScreen
     // can move its keyboard zone (request-detail-zone) to where the mouse clicked —
     // otherwise the next Enter could activate the wrong element. Other callers ignore it.
@@ -268,15 +271,16 @@ export component StorylineSection inherits VerticalLayout {
 
     hdr := Rectangle {
         height: 44px;
-        background: ta.has-hover ? Theme.surface : transparent;
+        background: !ta.has-hover ? transparent : root.on-picture ? Theme.dark-surface : Theme.surface;
         border-width: AppState.ring-width(root.kbd-focused, ta.pressed || story-pulse.pulsing);
-        border-color: AppState.focus-color;
+        border-color: root.on-picture ? AppState.focus-color-on-dark : AppState.focus-color;
         border-radius: Theme.radius;
         animate border-width {
             duration: 90ms * AppState.settings-animation-speed;
             easing: ease-out-expo;
         }
         FocusHalo {
+            on-dark: root.on-picture;
             glowing: root.kbd-focused;
             radius: Theme.radius;
         }
@@ -297,7 +301,7 @@ export component StorylineSection inherits VerticalLayout {
             alignment: start;
             Text {
                 text: "Overview";
-                color: Theme.text;
+                color: root.on-picture ? Theme.dark-text : Theme.text;
                 font-size: Theme.fs-base * AppState.text-scale;
                 font-weight: 600;
                 vertical-alignment: center;
@@ -306,7 +310,7 @@ export component StorylineSection inherits VerticalLayout {
             Text {
                 text: expanded ? "▼" : "▶";
                 font-family: "Noto Sans Symbols 2";
-                color: Theme.text-muted;
+                color: root.on-picture ? Theme.dark-text-muted : Theme.text-muted;
                 font-size: Theme.fs-md * AppState.text-scale;
                 vertical-alignment: center;
             }
@@ -338,8 +342,8 @@ export component StorylineSection inherits VerticalLayout {
                 x: 0;
                 y: 0;
                 text: root.text;
-                // On the plain page: soft grey in the dark theme, the text colour in the light one.
-                color: Theme.light ? Theme.text : Theme.text-soft;
+                // Soft grey on the dark page and over a backdrop, the text colour on the light page.
+                color: Theme.light && !root.on-picture ? Theme.text : Theme.text-soft;
                 font-size: Theme.fs-base * AppState.text-scale;
                 wrap: word-wrap;
                 width: min(root.width - 96px, 640px);

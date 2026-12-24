@@ -4,7 +4,8 @@
 //                 season-focused-ep tracks its own focus) · CastRow (season-specific people).
 //                 Keyboard scroll: kb-y on fl shows the focused section whole (AppState.scroll-to,
 //                 from ep-anchor / cast-anchor), the top while a header button is focused.
-//                 Title column: a plain Rectangle fixed at the poster's 195px, width from
+//                 Over the backdrop: light text and on-dark buttons in every theme
+//                 (season-has-backdrop picks). Title column: a plain Rectangle fixed at the poster's 195px, width from
 //                 root.width (not parent.width — binding loop), ♥/✓ pinned at
 //                 y = parent.height - 38px.
 //   Mouse = keys     focus-btn(n): ♥/✓ clicks focus the button (cast focus off)
@@ -109,7 +110,7 @@ export component SeasonScreen inherits StackPage {
 
                                 Text {
                                     text: AppState.season-title;
-                                    color: Theme.text;
+                                    color: AppState.season-has-backdrop ? Theme.dark-text : Theme.text;
                                     font-size: Theme.fs-3xl;
                                     font-weight: 700;
                                     wrap: no-wrap;
@@ -129,6 +130,7 @@ export component SeasonScreen inherits StackPage {
                                 spacing: Theme.sp-md;
                                 alignment: start;
                                 IconCircleButton {
+                                    on-dark: AppState.season-has-backdrop;
                                     icon: "❤";
                                     active: AppState.season-is-favorite;
                                     kbd-focused: AppState.season-focused-btn == 1;
@@ -136,6 +138,7 @@ export component SeasonScreen inherits StackPage {
                                 }
 
                                 IconCircleButton {
+                                    on-dark: AppState.season-has-backdrop;
                                     icon: "✓";
                                     active: AppState.season-has-played;
                                     kbd-focused: AppState.season-focused-btn == 2;
@@ -147,6 +150,7 @@ export component SeasonScreen inherits StackPage {
 
                     if AppState.season-overview != "": StorylineSection {
                         text: AppState.season-overview;
+                        on-picture: AppState.season-has-backdrop;
                         expanded <=> AppState.season-overview-expanded;
                         kbd-focused: AppState.season-focused-btn == 3;
                     }
@@ -221,6 +225,7 @@ export component SeasonScreen inherits StackPage {
     }
 
     FjordButton {
+        on-dark: AppState.season-has-backdrop;
         x: 16px;
         y: 16px;
         text: "← Back";

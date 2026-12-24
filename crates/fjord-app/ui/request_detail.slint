@@ -1,8 +1,9 @@
 // ── fjord-app · request_detail.slint ─────────────────────────────────────────
 //   MetaRow                file-local label/value line for the Details panel (StatRow is sized
-//                          for the stats overlay)
+//                          for the stats overlay); light text over a backdrop
 //   RequestDetailScreen    Seerr movie/TV detail, the shared detail-screen shape: full-bleed
-//                          backdrop + gradient, floating "← Back", PosterBlock (with request-
+//                          backdrop + gradient (light text and on-dark buttons over it in every
+//                          theme: request-detail-has-backdrop picks), floating "← Back", PosterBlock (with request-
 //                          status badge), title column, Details panel (status/dates/language/
 //                          countries/network/streaming — display only, no keyboard zone),
 //                          StorylineSection, Cast & Crew (CastRow, TMDB photos). Mounted by a
@@ -54,7 +55,7 @@ component MetaRow inherits HorizontalLayout {
     spacing: 16px;
     Text {
         text: root.label;
-        color: Theme.text-muted;
+        color: AppState.request-detail-has-backdrop ? Theme.dark-text-muted : Theme.text-muted;
         font-size: Theme.fs-base * AppState.text-scale;
         font-weight: 600;
         width: 160px * AppState.text-scale;
@@ -64,7 +65,7 @@ component MetaRow inherits HorizontalLayout {
 
     Text {
         text: root.value;
-        color: Theme.text;
+        color: AppState.request-detail-has-backdrop ? Theme.dark-text : Theme.text;
         font-size: Theme.fs-base * AppState.text-scale;
         wrap: word-wrap;
         horizontal-stretch: 1;
@@ -170,7 +171,7 @@ export component RequestDetailScreen inherits StackPage {
 
                                 Text {
                                     text: AppState.request-detail-title;
-                                    color: Theme.text;
+                                    color: AppState.request-detail-has-backdrop ? Theme.dark-text : Theme.text;
                                     font-size: Theme.fs-3xl;
                                     font-weight: 700;
                                     wrap: word-wrap;
@@ -213,6 +214,7 @@ export component RequestDetailScreen inherits StackPage {
                             // longer "Requesting…" label too, so the button
                             // doesn't resize when a request starts.
                             if AppState.request-detail-btn-request: FjordButton {
+                                        on-dark: AppState.request-detail-has-backdrop;
                                         text: AppState.request-detail-requesting ? "Requesting…" : "Request";
                                         enabled: !AppState.request-detail-requesting;
                                         width: 130px * AppState.text-scale;
@@ -232,7 +234,7 @@ export component RequestDetailScreen inherits StackPage {
                                         border-radius: Theme.radius;
                                         background: AppState.request-detail-status == "Available" ? Theme.accent
                                             : AppState.request-detail-status == "Blocklisted" ? Theme.error
-                                            : Theme.surface-overlay;
+                                            : Theme.dark-surface-overlay;
                                         status2k-txt := Text {
                                             text: "2K " + AppState.request-detail-status;
                                             color: Theme.text-bright;
@@ -248,7 +250,7 @@ export component RequestDetailScreen inherits StackPage {
                                         border-radius: Theme.radius;
                                         background: AppState.request-detail-status-4k == "Available" ? Theme.accent
                                             : AppState.request-detail-status-4k == "Blocklisted" ? Theme.error
-                                            : Theme.surface-overlay;
+                                            : Theme.dark-surface-overlay;
                                         status4k-txt := Text {
                                             text: "4K " + AppState.request-detail-status-4k;
                                             color: Theme.text-bright;
@@ -262,6 +264,7 @@ export component RequestDetailScreen inherits StackPage {
                             // background check runs ("Checking…") or when no listed trailer plays ("No trailer") — see
                             // discover::start_trailer_check. Only "ok" is pressable and a D-pad stop.
                             if AppState.request-detail-btn-trailer-shown: FjordButton {
+                                        on-dark: AppState.request-detail-has-backdrop;
                                 // icon-left/text as separate properties, not one
                                 // combined string — Noto Sans Symbols2 (every
                                 // icon glyph's pinned font) has zero Latin-
@@ -286,6 +289,7 @@ export component RequestDetailScreen inherits StackPage {
                             // mine/admin/pending) sourced from request-detail-request-id/-pending/-mine. Only once a
                             // request exists. "☰" because ⋮ is only in the Math fallback font.
                             if AppState.request-detail-btn-more: FjordButton {
+                                        on-dark: AppState.request-detail-has-backdrop;
                                         icon-left: "☰";
                                         text: "";
                                         width: 44px * AppState.text-scale;
@@ -300,6 +304,7 @@ export component RequestDetailScreen inherits StackPage {
                             // Watchlist (slot 3): always visible, icon-only 44px like ⋮ More to keep the row narrow;
                             // "☆"/"★" (Noto Sans Symbols2).
                             FjordButton {
+                                        on-dark: AppState.request-detail-has-backdrop;
                                         icon-left: AppState.request-detail-on-watchlist ? "★" : "☆";
                                         text: "";
                                         width: 44px * AppState.text-scale;
@@ -315,6 +320,7 @@ export component RequestDetailScreen inherits StackPage {
                             // already blocklisted (same rule as the Discover context menu's row 7). "⛔"/"✕" (Noto
                             // Sans Symbols2).
                             if AppState.request-detail-btn-blocklist: FjordButton {
+                                        on-dark: AppState.request-detail-has-backdrop;
                                         icon-left: AppState.request-detail-availability == "blocklisted" ? "✕" : "⛔";
                                         text: "";
                                         width: 44px * AppState.text-scale;
@@ -375,7 +381,7 @@ export component RequestDetailScreen inherits StackPage {
 
                                 Text {
                                     text: "Currently Streaming On";
-                                    color: Theme.text-muted;
+                                    color: AppState.request-detail-has-backdrop ? Theme.dark-text-muted : Theme.text-muted;
                                     font-size: Theme.fs-base * AppState.text-scale;
                                     font-weight: 600;
                                 }
@@ -429,6 +435,7 @@ export component RequestDetailScreen inherits StackPage {
 
                     if AppState.request-detail-zone-overview: StorylineSection {
                         text: AppState.request-detail-overview;
+                        on-picture: AppState.request-detail-has-backdrop;
                         expanded <=> AppState.request-detail-overview-expanded;
                         kbd-focused: AppState.request-detail-zone == 1 && !AppState.request-detail-back-focused;
                         clicked-header() => {
@@ -478,6 +485,7 @@ export component RequestDetailScreen inherits StackPage {
     }
 
     FjordButton {
+        on-dark: AppState.request-detail-has-backdrop;
         x: 16px;
         y: 16px;
         text: "← Back";
