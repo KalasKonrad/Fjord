@@ -23,169 +23,78 @@ are bumped together as one step, not separately.
 
 ## [Unreleased]
 
-- **New: Quick Connect sign-in.** The login screen has a Quick Connect button:
-  type only the server address, and Fjord shows a 6-digit code to enter in
-  another Jellyfin app or the web page where you're signed in (user menu →
-  Quick Connect) — no password to type with the remote. It works for Add
-  Account too and follows "Remember this login". If the server has Quick
-  Connect turned off, the login screen says so.
-- **New: key hints.** A small note in the bottom-right corner says what OK,
-  Back and Menu do where you are — "OK Select · Menu Options · Back Go back" on
-  a row of posters, "▲▼ Choose · OK Open" in the sidebar. It has a narrow strip
-  of its own at the bottom, so it never covers anything. It names the buttons of
-  whatever you used last: the remote's, the keyboard's (as bound in Key
-  bindings) or the game pad's. It hides during video and over the on-screen
-  keyboard. On for every profile; turn it off in Settings → Interface → Key
-  hints.
-- **Improved: a sidebar that shows where everything is.** Home now has its
-  four dashboards (TV Shows, Movies, Collections, Music) indented below it, and
-  a new Library entry holds the full grids of everything on the server — TV
-  Shows, Movies, Collections, Music — always in view, which used to hide behind
-  OK on a dashboard's entry (or a double-click). A grid shows as soon as the
-  cursor lands on its entry (when you scroll past quickly, only the one you stop
-  on is loaded); Right or OK goes in, Back or Left at the edge comes back to the
-  sidebar. OK on a dashboard's entry now goes into its rows. Browse All is now
-  called Search. When the window is too short for the whole list, it scrolls;
-  your profile, Settings and Quit stay at the bottom.
-- **New: the server's own libraries under Library.** Settings → Interface →
-  Library shows can list the libraries as they're set up on the server — their
-  names, in the server's order — instead of Fjord's four (TV Shows, Movies,
-  Collections, Music). Each opens the matching grid; with two film (or show, or
-  music) libraries, each shows only its own. A Playlists library opens the
-  Music grid's playlists; books, photos and other kinds Fjord has no grid for
-  are left out. Per profile; the four stay the default.
-- **Improved: the last odd spacings follow the size scale.** About fifty gaps
-  and paddings of 6 and 10 px (buttons, the on-screen keyboard, the player's
-  panels, the sidebar, menus, card rows) are now 8 and 12 px like the rest, so
-  some things sit a pixel or two further apart. The player's Sync ▾ panel now
-  grows with Text size instead of cutting off its buttons from Large up.
-- **New: Fjord's own colors.** The dark theme now matches the icon: a deep night
-  blue with turquoise buttons, progress bars and highlights, instead of
-  gray-black with Jellyfin's blue. The old look is one setting away: Settings →
-  Interface → Theme → Dark gray, which brings its blue back too. The accent
-  color has a new default, "From the theme"; a color you've picked yourself
-  stays, and Turquoise and Blue can be picked for any theme.
-- **Improved: one icon.** Fjord always has the same icon now — the jellyfish on
-  a night fjord — in the app and in the app menu, instead of one of six at
-  random. Its play symbol is darker and bigger, so it shows at small sizes too;
-  the letters are cleaner and the jellyfish glows.
-- **Fixed: the selected poster was cut off in places.** Its glow and zoom now
-  have room everywhere: the first and last poster of a row, the edges of the
-  library, Discover, collection and artist grids, the first and last cast photo.
-  With a glow, everything on those screens starts a little further in, so titles
-  and posters still line up. A collection taller than the screen now scrolls to
-  the selected poster, a film, show, season or person page scrolls until the
-  whole selected row is in view (a request page to its cast), and a zoomed cast
-  photo or profile picture no longer covers the name below it. In a small window
-  the logo above the profiles shrinks instead of sitting behind the heading, and
-  Now Playing's cover shrinks further so Up Next stays in view.
-- **Fixed: dark text on dark pictures in the light theme.** The titles on
-  posters, and on film, show, season, collection and Discover pages with a
-  picture behind them, are light now, like the story text and the details below
-  them; the selected button's ring shows there too.
-- **Fixed: the Resume button's text touched its edges** on a film's or
-  episode's page.
-- **Fixed: two buttons lit at once on a film's page.** On a film without a
-  story text, Play stayed lit when you went down to More Like This.
-- **Fixed: saving a profile took its libraries away.** With Bonfire 2.0 and
-  later, the profile form (Manage Profiles) had no library list any more, and
-  Save then gave the profile no libraries at all, even if you only changed its
-  name; a new profile got none. The list is back. While it hasn't loaded, Save
-  says so and saves nothing; if only the device list is missing, the profile
-  keeps its devices. A profile with access to every library keeps that, also for
-  libraries added later.
-- **Fixed: a profile's age limit.** "Max parental rating" in the profile form
-  never set a limit: Bonfire 2.0 and later refused to save, older versions
-  ignored it without a word. The list now has the age ratings of your server's
-  country, "Any" removes the profile's limit, and "Unchanged" (where an existing
-  profile starts) leaves it as it is. If you've set a limit from Fjord before,
-  check it. Needs Bonfire 2.0 or later: the versions up to 1.7.5 remove a
-  profile's limit whenever anything about it is saved, even a new name, so with
-  an old Bonfire Fjord now asks you to update it instead of saving. Adding a
-  profile still works there.
-- **Fixed: an episode began at the start again although it was half watched.**
-  Now and then the Jellyfin server doesn't have the saved position when it's
-  asked about one episode or film, although its Continue Watching list does.
-  Fjord then began at 0:00, and stopping early erased the real position. It now
-  reads the position where that list does — for playing from a poster or a
-  show's page, and for the Resume button.
-- **Improved: Fjord keeps up with what you watch in other Jellyfin apps.** When
-  you stop something in another app, its progress bar moves on every poster in
-  Fjord and it goes to the front of Continue Watching; a page that's open shows
-  the new Resume time. Finish an episode there, and Next Up goes on to the next
-  one, on Home and on the show's page. When the connection to the server was
-  gone for a while, Fjord fetches what it missed once it's back. And a row on
-  Home that can't be loaded keeps what it showed instead of going empty.
-- **Fixed: episodes that vanished from Home for a while.** Taking the ♥ off a
-  show took all its episodes out of Continue Watching and Next Up until Home
-  loaded again, and so did starting a Next Up episode in another app for that
-  episode.
-- **Fixed: an episode that stood still because the sound was taken.** With
-  audio passthrough, another program that wants the sound output (a video in a
-  browser tab is enough) could take it between two episodes; the next one then
-  stood still for several seconds or didn't start at all. Now the picture starts
-  without sound, Fjord tries the output again every second, and the sound comes
-  in as soon as it's free. If it stays taken, a message says so.
-- **Fixed: the next episode's countdown was invisible with a minimized video.**
-  "Up Next in 10s" with its Cancel button now shows above the page you're on.
-- **Fixed: Menu did nothing on a show's More Like This row.** It opens the
-  options there too, as on a film's page.
-- **Fixed: Back while signing in to a profile.** During "Signing in…" Back
-  closed the profile picker, but the switch happened anyway a moment later. It
-  now stops the sign-in and the picker stays; the same goes for the account
-  picker and for Add Account. Picking the wrong profile and switching again
-  right away no longer shows the first one's Home rows in the second.
-- **Fixed: Seerr's connection and the right profile.** Disconnect works at once,
-  also when the Seerr server is down; before, it waited for the server, and
-  switching profile meanwhile erased the other profile's Seerr sign-in. Closing
-  Connect Seerr while it signs in now stops it. When a Seerr sign-in has
-  expired, Settings says "Not connected" instead of still "Connected".
-- **Fixed: "Incorrect password" with the server down.** Turning on "Remember
-  this login" now says when the server doesn't answer. Bonfire group errors give
-  a short reason instead of the whole request with the server's address.
-- **Fixed: Discover's filters and the search.** Genre, rating, year and sort now
-  apply to search results as they come in; before, they did nothing until you
-  changed one while the results were showing, and setting it back to Any didn't
-  bring the hidden titles back. With a narrow filter Fjord looks through up to
-  ten more pages of results by itself. Clearing the search with filters on
-  shows the filtered titles again instead of an empty page.
-- **Fixed: titles in Discover that couldn't be opened.** A film or show with a
-  video from another site than YouTube couldn't be read at all: its page didn't
-  open, and it was missing from the Requested and Watchlist rows and the
-  calendar.
-- **Fixed: Play from the previous profile.** Pressing Play, Play All, Add to
-  Queue or Play Next and then switching profile while the server was still
-  answering could start the film or music in the new profile, or put it in its
-  queue.
-- **Fixed: Not Watched from the previous profile.** Switching profile while the
-  Movies or TV Shows dashboard was refreshing its Not Watched row could put the
-  old profile's row in the new one, or bring up the login screen with "Session
-  expired".
-- **Fixed: missing marks in Discover with a filter on.** Titles you've already
-  requested now offer Edit and Cancel instead of Request there too, and titles
-  on your watchlist have their star.
-- **Fixed: Discover showed the previous profile's things.** After switching
-  profile the last search and its results were still there, and so were the
-  rows — with the other profile's requests — until the new ones had loaded, or
-  for good when the new profile has no Seerr. Discover now starts empty.
-- **Fixed: a film's collection was missing right after the start.** When you
-  opened a film before Fjord had read the collections, the row with the other
-  films of its collection didn't come. It now shows as soon as they're there.
-- **Fixed: Back while a page loads.** Pressing Back during the loading circle
-  could still open the actor, album, artist, collection, season or Discover
-  title a few seconds later, and Play on the film or show you were on did
-  nothing until you opened it again. Back now stops the page that's loading and
-  leaves the one you're on as it was — also when that was another film opened
-  from More Like This — and no error message comes up for it afterwards.
-- **Fixed: an empty library showed the posters of the one before it.**
-- **Fixed: the queue panel ran off the screen's right edge** with Text size
-  Large or bigger, cutting off Clear All and the ✕ buttons.
-- **Fixed: Jellyfin saw every Fjord as version 0.1.0.** Fjord now tells the
-  server its real version, so the Dashboard's sessions and devices and Home
-  Assistant's Jellyfin integration show the version that's actually running.
-  Nightly builds now call themselves the next version with `-nightly`
-  (0.5.3-nightly) instead of the last release's number — in Settings, the log
-  and Jellyfin; Settings and the log also keep the exact build (r<count>.<hash>).
+## [0.5.3] — 2026-12-30
+
+New colors from Fjord's own icon, a sidebar with everything in view, sign-in
+without typing a password, and many fixes for profiles, Discover and resuming.
+The full story of each change is in `DEVLOG.md`.
+
+### New
+
+- **Fjord's own colors:** the default look is now a deep night blue with
+  turquoise, like the icon. The old gray and blue is one setting away
+  (Settings → Interface → Theme → Dark gray). An accent color you've picked
+  yourself stays.
+- **Quick Connect sign-in:** type the server address, enter the 6-digit code in
+  another Jellyfin app or on the web page, and you're signed in — no password to
+  type with the remote. Works for Add Account too.
+- **Key hints:** a small note in the bottom-right corner says what OK, Back and
+  Menu do where you are, with the names from the remote, keyboard or game pad
+  you used last. Off in Settings → Interface → Key hints.
+- **The server's own libraries in the sidebar:** Settings → Interface → Library
+  shows can list your libraries by their own names and in the server's order,
+  instead of TV Shows, Movies, Collections and Music. Per profile.
+
+### Improved
+
+- **A sidebar that shows where everything is:** the four dashboards sit under
+  Home and the full grids under Library, always in view. A grid shows as soon as
+  the cursor rests on its entry. Browse All is now called Search.
+- **Fjord keeps up with your other Jellyfin apps:** stop or finish something
+  there, and the progress bars, Continue Watching, Next Up and an open page's
+  Resume time follow. After a lost connection Fjord fetches what it missed.
+- **One icon:** always the jellyfish on a night fjord, redrawn to be clear at
+  small sizes, instead of one of six at random.
+- A Home row that can't be loaded keeps what it showed instead of going empty.
+- The player's Sync panel grows with Text size, and the last odd spacings follow
+  the same scale as the rest.
+- Jellyfin's Dashboard and Home Assistant show Fjord's real version instead of
+  0.1.0.
+
+### Fixed
+
+- **An episode or film started from the beginning although it was half watched,**
+  and stopping early erased the saved position.
+- **Saving a profile took its libraries away** (Bonfire 2.0 and later). If you've
+  edited a profile with an earlier Fjord, check its libraries.
+- **A profile's age limit was never set.** If you've set "Max parental rating"
+  from Fjord before, check it. This needs Bonfire 2.0 or later; with an older one
+  Fjord asks you to update it before it saves changes to a profile.
+- **An episode stood still when another program had the sound output.** The
+  picture now starts, and the sound comes in as soon as the output is free.
+- **The selected poster was cut off** at the edges of rows and grids, and pages
+  didn't always scroll far enough to show the whole selected row.
+- **The light theme had dark text on dark pictures.**
+- **Back now really cancels:** a page that's still loading doesn't open later,
+  and a sign-in you left doesn't switch the profile.
+- **Switching profile could mix two profiles up:** Play, Not Watched, Home rows,
+  Discover's search and requests, and the Seerr sign-in now stay with their own
+  profile.
+- **Discover:** filters and sorting work on search results; titles with a video
+  from another site than YouTube open again; requested titles and watchlist stars
+  are marked with a filter on, too.
+- **Seerr:** Disconnect works at once, also when the server is down, and an
+  expired sign-in no longer shows as "Connected".
+- **Episodes vanished from Continue Watching and Next Up** for a while after you
+  took the ♥ off their show.
+- **Up Next's countdown was invisible with a minimized video.**
+- Smaller fixes: a film's collection row shows right after the start too, Menu
+  works on a show's More Like This row, only one button is lit on a film's page,
+  an empty library no longer shows another one's posters, the queue panel fits at
+  every Text size, the Resume button has room for its text, and "Incorrect
+  password" no longer shows when the server is down.
+
+*Range: [`v0.5.2...v0.5.3`](https://github.com/KalasKonrad/Fjord/compare/v0.5.2...v0.5.3)*
 
 ## [0.5.2] — 2026-11-21
 
