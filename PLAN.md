@@ -20,6 +20,9 @@ Version history: [CHANGELOG.md](CHANGELOG.md) (git tags `v0.1.0`–`v0.5.3`). Im
 
 **Check an item off only once it has been clicked through on real hardware** — a clean build/clippy/test says nothing about whether it works. Add a line here the moment something ships "not live-tested". Ticked items are removed at the next cleanup; their story lives in `DEVLOG.md`.
 
+### 0.6.0
+- [ ] **Trailers and films still open (2026-12-30).** The address reaches mpv another way: a film, an episode, a song and its gapless next one, a trailer from YouTube and one from the server.
+
 ### 0.5.3
 - [ ] **Night blue, the new default look (2026-12-24).** HTPC, a profile that never touched Theme or Accent color: Fjord is night blue with turquoise after the update — sidebar, a dashboard, a grid, a film's page, Settings, a dropdown, the context menu, a message at the bottom, the on-screen keyboard, the music bar, Now Playing, the player's controls and track lists: everything readable on the TV, nothing left gray. A profile with its own accent (e.g. Purple) keeps it. Settings → Interface → Theme → Dark gray: exactly the old look, with the blue; back to Night blue: turquoise again. Light: turquoise on light.
 - [ ] **Going on where you stopped (2026-12-24).** HTPC, over a few days, best with some hours or a restart of Fjord in between: stop an episode and a film after 10 minutes or more, then start them again from Continue Watching, from the show's page and with Resume on their page: each goes on where it stopped. The same after stopping one in another Jellyfin app.
