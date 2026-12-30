@@ -1,6 +1,7 @@
 // ── fjord-app · music.rs ─────────────────────────────────────────────────────
 //   Music bar, Now Playing, queue controls/panel and lyrics callbacks (moved from main(), 0.5.0
-//   step 3)
+//   step 3). While Music Assistant's music plays, seek/prev/next/shuffle/repeat are its server's
+//   (music_assistant.rs) and the queue panel shows only its song
 //   wire_music_bar         music bar, Now Playing, queue panel open
 //   wire_queue             queue prev/next/shuffle/repeat, queue panel, lyrics
 //   play_all               an artist's, album's or playlist's fetched tracks from the first one (artist
@@ -9,6 +10,8 @@
 //                                   during an album/playlist listed right after the current one);
 //                                   queue-jump to a queued song joins it to the playlist
 // ─────────────────────────────────────────────────────────────────────────────
+
+use fjord_music_assistant::Report;
 
 use crate::{AppState, MainWindow};
 
@@ -48,7 +51,10 @@ pub(crate) fn wire_music_bar(
     {
         let video_msk = Arc::clone(&video);
         AppState::get(&window).on_music_bar_seek(move |ratio| {
-            let vs = video_msk.lock().unwrap();
+            let mut vs = video_msk.lock().unwrap();
+            if music_assistant::seek_to(&mut vs, ratio.into()) {
+                return;
+            }
             if let Some(p) = vs.player.as_ref() {
                 let dur = p.get_duration();
                 if dur > 0.0 {
@@ -60,7 +66,10 @@ pub(crate) fn wire_music_bar(
     {
         let video_msr = Arc::clone(&video);
         AppState::get(&window).on_music_bar_seek_rel(move |secs| {
-            let vs = video_msr.lock().unwrap();
+            let mut vs = video_msr.lock().unwrap();
+            if music_assistant::seek_by(&mut vs, secs.into()) {
+                return;
+            }
             if let Some(p) = vs.player.as_ref() {
                 if secs >= 0.0 {
                     p.seek_forward(secs as f64);
@@ -153,6 +162,12 @@ pub(crate) fn wire_queue(
     let window = slint::ComponentHandle::clone_strong(window);
     let state = std::sync::Arc::clone(state);
     let video = std::sync::Arc::clone(video);
+    let ma = music_assistant::Ctx {
+        window: window.as_weak(),
+        video: Arc::clone(&video),
+        state: Arc::clone(&state),
+        rt: rt.handle().clone(),
+    };
     // ── queue prev / next / shuffle / repeat ──────────────────────────────────
     {
         let video_qp = Arc::clone(&video);
@@ -160,6 +175,9 @@ pub(crate) fn wire_queue(
         let ww_qp = window.as_weak();
         let rt_qp = rt.handle().clone();
         AppState::get(&window).on_queue_prev_track(move || {
+            if music_assistant::button(&video_qp, &ww_qp, Report::Previous) {
+                return;
+            }
             let (item, should_seek_start) = {
                 let mut vs = video_qp.lock().unwrap();
                 let pos = vs.player.as_ref().map(|p| p.get_position()).unwrap_or(0.0);
@@ -210,6 +228,9 @@ pub(crate) fn wire_queue(
         let ww_qn = window.as_weak();
         let rt_qn = rt.handle().clone();
         AppState::get(&window).on_queue_next_track(move || {
+            if music_assistant::button(&video_qn, &ww_qn, Report::Next) {
+                return;
+            }
             let item = {
                 let mut vs = video_qn.lock().unwrap();
                 crate::playback::playlist_next(&mut vs)
@@ -245,7 +266,11 @@ pub(crate) fn wire_queue(
     {
         let video_ts = Arc::clone(&video);
         let ww_ts = window.as_weak();
+        let ma_ts = ma.clone();
         AppState::get(&window).on_toggle_shuffle(move || {
+            if music_assistant::toggle_shuffle(&ma_ts) {
+                return;
+            }
             let shuffled = {
                 let mut vs = video_ts.lock().unwrap();
                 crate::playback::toggle_shuffle(&mut vs);
@@ -263,6 +288,9 @@ pub(crate) fn wire_queue(
         let ww_cr = window.as_weak();
         AppState::get(&window).on_cycle_repeat(move || {
             use crate::playback::RepeatMode;
+            if music_assistant::cycle_repeat(&ma) {
+                return;
+            }
             let next_mode = {
                 let mut vs = video_cr.lock().unwrap();
                 crate::playback::invalidate_preload(&mut vs);
@@ -413,6 +441,11 @@ pub(crate) fn wire_queue(
         AppState::get(&window).on_queue_clear(move || {
             let Some(w) = ww_qc.upgrade() else { return };
             let g = AppState::get(&w);
+            // The panel shows the server's song: Jellyfin's queue isn't what the user means.
+            if music_assistant::queue_entry(&video_qc.lock().unwrap()).is_some() {
+                show_toast(ww_qc.clone(), "This queue is in Music Assistant".into());
+                return;
+            }
             {
                 let mut vs = video_qc.lock().unwrap();
                 vs.playlist.clear();
@@ -456,6 +489,11 @@ pub(crate) fn push_queue_display(vs: &crate::playback::VideoState, g: &AppState)
     // Moved from main.rs: names resolve as they did there.
     use crate::*;
     use slint::{ModelRc, VecModel};
+    if let Some(entry) = music_assistant::queue_entry(vs) {
+        g.set_queue_items(ModelRc::new(VecModel::from(vec![entry])));
+        g.set_queue_count(0);
+        return;
+    }
     // This function always rebuilds queue-items from scratch (called from ~13
     // sites — most queue/playlist mutations, plus every natural track advance),
     // but only ONE call site (on_refresh_queue_display) pairs with

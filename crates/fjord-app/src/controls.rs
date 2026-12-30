@@ -12,7 +12,7 @@
 //     track panels select_sub/audio/video, commit_panel_selection (panels 1-4; 4 = chapter jump);
 //                  panels 1/2 also remember the picked language per series
 //                  (state.remembered_tracks), read back by the track auto-select
-//     volume / misc volume_up/down/set_volume (change_volume), show_controls, resume_player, mute, stats, minimize (clears the
+//     volume / misc volume_up/down/set_volume (change_volume; a music server hears of it), show_controls, resume_player, mute, stats, minimize (clears the
 //                       bar's remote focus)
 //     chapters     chapter_prev/chapter_next: step ±1, set chapter-osd for ~2 s;
 //                  chapter_jump(idx): seek to vs.chapters[idx].0 (also from commit_panel, panel 4)
@@ -522,12 +522,14 @@ fn change_volume(
     let g = AppState::get(w);
     let passthrough = g.get_audio_passthrough_active();
     {
-        let vs = video.lock().unwrap();
+        let mut vs = video.lock().unwrap();
         let Some(player) = vs.player.as_ref() else {
             return;
         };
         if !passthrough {
-            g.set_volume_level(change(player).round() as i32);
+            let level = change(player);
+            let level = crate::music_assistant::volume(&mut vs, level);
+            g.set_volume_level(level.round() as i32);
         }
     }
     g.set_show_volume_overlay(true);

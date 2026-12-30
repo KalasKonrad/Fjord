@@ -70,6 +70,11 @@ pub(crate) const RAW_TIERS: &[RawTier] = &[
         |g, k, w, _| handle_connect_seerr_keys(g, k.key, k.ctrl, w),
     ),
     (
+        "Music Assistant server",
+        |g, _| g.get_show_music_assistant_server() && !g.get_is_playing(),
+        |g, k, _, _| handle_music_assistant_server_keys(g, k.key, k.ctrl),
+    ),
+    (
         "remember-login confirm",
         |g, _| g.get_show_remember_login_confirm(),
         |g, k, _, _| remember_login_confirm_keys(g, k),

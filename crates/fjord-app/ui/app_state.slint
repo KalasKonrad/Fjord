@@ -96,6 +96,9 @@
 //                         artist-focused/-back-focused/-open-gen/-is-favorite/-btn-focused (-1/0=▶/1=♥)/
 //                         -overview-expanded; artist-tracks ([TrackItem], the folder's loose tracks) +
 //                         artist-in-tracks / -track-focused; play-artist-all, play-artist-track, toggle-artist-fav
+//   Music Assistant      settings-music-assistant (off/squeezelite/mpd) + -server, music-assistant-status;
+//                         its address dialog: show-music-assistant-server, music-assistant-server-zone/
+//                         -error, open-music-assistant-server, music-assistant-server-save
 //   Seerr integration     settings-seerr-enabled, seerr-connected/-label (connected implies enabled),
 //                         seerr-unencrypted, open-connect-seerr, seerr-disconnect; streaming/discover region,
 //                         display/discover language dropdowns (dynamic, Settings → Integrations, shown while
@@ -835,6 +838,9 @@ export global AppState {
         }
         if key == "profiles.bonfire_admin" {
             return jellyfin-is-server-admin;
+        }
+        if key == "integrations.music_assistant_server" {
+            return settings-music-assistant != "off";
         }
         if key == "integrations.seerr_connect" {
             return settings-seerr-enabled;
@@ -2194,6 +2200,17 @@ export global AppState {
     // pauses everything Seerr (client torn down) but keeps the saved credentials, so
     // turning it back on reconnects without re-auth.
     in-out property <bool> settings-seerr-enabled: false;
+    // Fjord as a player of Music Assistant (music_assistant.rs): "off", "squeezelite" or "mpd"; the
+    // server's address ("" = found automatically / any on the home network); how it's going.
+    in-out property <string> settings-music-assistant: "off";
+    in-out property <string> settings-music-assistant-server: "";
+    in property <string> music-assistant-status: "";
+    // The address dialog (music_assistant.slint); zone: -1 ✕, 0 the field, 1 Save.
+    in-out property <bool> show-music-assistant-server: false;
+    in-out property <int> music-assistant-server-zone: 0;
+    in-out property <string> music-assistant-server-error: "";
+    callback open-music-assistant-server();
+    callback music-assistant-server-save(string);
     in-out property <bool> seerr-connected:        false;
     in-out property <string> seerr-connected-label:  "Not connected";
     // Fetched async (GET /status, unauthenticated) after every successful

@@ -23,6 +23,14 @@ are bumped together as one step, not separately.
 
 ## [Unreleased]
 
+### New
+- **Music from Music Assistant.** Fjord can be a player in your own
+  [Music Assistant](https://www.music-assistant.io) server: pick it there, and
+  songs from Spotify, radio and whatever else the server has play through this
+  computer, with the music bar, Now Playing and the remote's keys as usual.
+  Off by default: Settings → Integrations → "Play Music Assistant's music".
+  Jellyfin's music still plays without it.
+
 ### Fixed
 - **Security:** a specially made address from a server (a stream or a trailer
   link) could make the player run a command. Addresses are now only ever

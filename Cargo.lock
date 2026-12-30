@@ -1350,6 +1350,7 @@ dependencies = [
  "chrono",
  "euclid",
  "fjord-api",
+ "fjord-music-assistant",
  "fjord-player",
  "fjord-seerr",
  "futures-util",
@@ -1379,6 +1380,18 @@ dependencies = [
  "wayland-protocols-plasma",
  "wayland-sys",
  "zbus",
+]
+
+[[package]]
+name = "fjord-music-assistant"
+version = "0.6.0-nightly"
+dependencies = [
+ "anyhow",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

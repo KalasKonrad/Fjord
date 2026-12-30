@@ -3179,6 +3179,31 @@ Seen in the light screenshots made for the night blue look, but there since the 
 
 `dark-text` and the others *are* the general tokens' values in the two dark looks, so nothing changes there: the dashboard and the film page are pixel for pixel the same in offscreen screenshots before and after. The other pages were looked at in the light theme, the Discover page also without a backdrop. Not live-tested.
 
+### Music Assistant: Fjord as one of its players (2026-12-30, branch `music-assistant`)
+
+The first part of streaming music (PLAN → 0.6.0): Fjord shows up in Music Assistant as a player, and what is played on it comes out through this computer. Off by default (Settings → Integrations → "Play Music Assistant's music"). No music area yet: songs are picked in Music Assistant.
+
+**Why Fjord plays the sound itself.** On the HTPC, sending music straight to the amplifier over the network switches it away from the HTPC's HDMI input, and Fjord's mpv holds the HDMI output for itself anyway, so a second player program beside Fjord would be refused. So the stream goes into Fjord's own mpv, like a song from Jellyfin.
+
+**Two protocols, one code path.** `fjord-music-assistant` (no Slint, no mpv) turns both into the same few `Command`s (load, enqueue, pause, resume, stop, seek, volume, now playing) and takes `Report`s back (ready, started, received, ended, the user's buttons).
+
+- *Squeezelite* (slimproto, TCP 3483): Fjord connects to the server, found by a UDP broadcast or by its address. Recommended: lossless, exact titles with length and cover, and the buttons in Fjord work, through the same server's control port (JSON-RPC, 9000).
+- *MPD* (TCP 6600): Fjord is the server and Music Assistant connects. There is no way back for next/previous/shuffle/repeat, no title besides what the stream carries (ICY, a setting of the player in Music Assistant), no cover, no length. Only the home network may connect, or only the address in Settings.
+- Sendspin, Music Assistant's own new protocol, stays for later: its Rust crate isn't finished. A third link type would only need its own file in the crate.
+
+**What the protocols need, found in their sources and with their real libraries** (aioslimproto's server and python-mpd2, on 127.0.0.1):
+- The server sends the next song when the player says it has *received* the current one, not when it ends. mpv says that indirectly: `demuxer-cache-idle` with under 15 s cached (`Observed::received`). The next stream goes into mpv's playlist, so it follows without a gap.
+- It paces a stream to little more than real time, and some streams carry a guessed length. ffmpeg's reconnect options would ask for the stream again at its end and get the song from the beginning: they are off for these streams (`PlayerConfig.audio_stream`), and the stall recovery leaves them alone.
+- A jump in the song is a new stream from the server that starts there, so position = the stream's + where it starts. Several presses of a seek key become one jump (0.4 s). Over MPD the jump happens in mpv, as far as the song has arrived.
+- mpv gives a stream without a length one that grows with what has arrived. Shown as it is, a jump of 20 s was cut to the 1.5 s that were there. mpv's length counts once it has been well beyond the buffer for a second, or when everything has arrived — and then stays.
+- "Stop" comes before every new song too. The music bar and the inhibits stay for 1.5 s after a stop and 4 s after an ended song, so neither the bar nor the screen's sleep flickers between two songs.
+
+**Beside Jellyfin's music.** `VideoState.ma` is a second owner of the one player: `playing()` = it holds the server's stream. Jellyfin's queue stays as it is and is back when the server's music ends. Whatever starts or stops playback goes through `tear_down_player`, which tells the server (`dropped`), so it doesn't go on with the next song; one that was already on its way is refused for a second. A failed song lets the server go on.
+
+**Limits.** No cover in the desktop's media widget (MPRIS gets covers only as files) and no lyrics. After a film the display keeps the film's mode until the music ends, as with Jellyfin's music.
+
+**Tested:** the crate against made-up servers and clients; the app's part with the real mpv (null output) and the real window: two songs without a gap, the buttons, a stop, something else starting; the whole chain with aioslimproto's server and python-mpd2's client. The settings rows and the dialog in offscreen pictures at text size Normal and Huge. Not live-tested with Music Assistant itself.
+
 ### The Resume button's width (2026-12-24, branch `release-0.5.3`)
 
 Found in the screenshots for the night blue look: "Resume from 0:42:10" ran from edge to edge of its button. Every `FjordButton` has a fixed or a layout's width except this one, whose label varies: it got its layout's preferred width, which has no padding. `FjordButton.label-width` (icon + text) lets a button size itself by its label; Resume is that + 2 × `sp-lg`, about Play's margins. Padding inside `FjordButton` instead would have squeezed the buttons with a tight fixed width.

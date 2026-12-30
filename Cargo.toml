@@ -4,6 +4,7 @@ members = [
     "crates/fjord-api",
     "crates/fjord-player",
     "crates/fjord-seerr",
+    "crates/fjord-music-assistant",
 ]
 resolver = "3"
 

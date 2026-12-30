@@ -65,6 +65,7 @@ mod libraries;
 mod movies;
 mod mpris;
 mod music;
+mod music_assistant;
 mod open_item;
 mod page_open;
 mod person;
@@ -892,6 +893,7 @@ fn main() -> Result<()> {
     // node is already gone) — harmless, and Fjord never uses rumble: that one module is off.
     let directives = format!(
         "warn,fjord_app={level_str},fjord_player={level_str},fjord_api={level_str},\
+         fjord_music_assistant={level_str},\
          gilrs_core::platform::platform::ff=off"
     );
     let console_filter =
@@ -1278,6 +1280,7 @@ fn main() -> Result<()> {
     discover::wire_discover(&window, Arc::clone(&state), rt.handle().clone());
 
     music::wire_queue(&window, &state, &video, &rt);
+    music_assistant::wire(&window, &state, &video, &rt);
 
     detail::wire_detail_toggles(&window, &state, &rt);
     series::wire_series_toggles(&window, &state, &rt);

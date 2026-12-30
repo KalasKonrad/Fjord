@@ -41,13 +41,14 @@
 //                           while music plays with Now Playing closed → open it (acted on after the
 //                           lock); auto_open_due is the pure check (unit-tested)
 //   gapless_preload         append the next track near the end (backs off after a failed append)
-//   poll_player             mpv events: natural end, a failed open (same budget as stalls), the
+//   poll_player             mpv events (Music Assistant's stream: music_assistant::tick has them, and
+//                           nothing below runs for it): natural end, a failed open (same budget as stalls), the
 //                           trailer open retry (TRAILER_OPEN_RETRY_SECS, once), gapless commit
 //   mpris_publish           every ~0.5 s (VideoState.mpris_tick, also with no player): what's playing
 //                           → mpris::publish (title/artist, the cover as a file:// URL into the poster
 //                           cache — looked up once per item, VideoState.mpris_art — mpv's reported length/position, the user's volume-level (not the
 //                           skip fade's ramp), Stopped without a player)
-//   dispatch / spawn_up_next / on_natural_end  after the lock: reloads, toasts, mark-played,
+//   dispatch / spawn_up_next / on_natural_end  after the lock: reloads, toasts, mark-played, ma_step,
 //                           gapless UI, the Up Next countdown task (counts unpaused time only), and
 //                           the natural-end advance (resolve_true_next_episode, EOF-before-fetch
 //                           fallback; duration guard: an EOF far short of the duration is never a
@@ -118,6 +119,8 @@ struct TickOut {
     gapless_commit: Option<(QueueItem, u64, Option<String>, i64)>,
     /// mpv reached the natural end of the item.
     finished: bool,
+    /// Music Assistant's music: what follows from this tick.
+    ma_step: Option<crate::music_assistant::Step>,
 }
 
 // ── wire_mpv_timer ────────────────────────────────────────────────────────────
@@ -332,6 +335,10 @@ fn check_stall(vs: &mut VideoState, t: &Tick, out: &mut TickOut) {
     // Capped by MAX_STALL_RELOAD_ATTEMPTS_HEALTHY/_UNHEALTHY through
     // stall_reload_attempts_for (keyed by item id, so it survives the reload), then it
     // stops cleanly. Background: DEVLOG → "Playback resilience".
+    // Not a music server's stream: asked for again it would start over, and mpv ends a dead one.
+    if vs.ma.playing() {
+        return;
+    }
     if let (Some(pos), Some(start), Some(p)) = (live_pos, vs.play_start, vs.player.as_ref()) {
         let o = p.observed();
         let (buffering, is_paused) = (o.paused_for_cache, o.paused);
@@ -1042,7 +1049,8 @@ fn report_position(vs: &mut VideoState, t: &Tick) {
         && let (Some(p), Some(w)) = (vs.player.as_ref(), window_timer.upgrade())
     {
         let o = p.observed();
-        let (pos, dur) = (o.time_pos, o.duration);
+        // Music Assistant's: its place in the song, not in the stream.
+        let (pos, dur) = vs.ma.shown(&o).unwrap_or((o.time_pos, o.duration));
         let (buf_active, buf_pct) = (o.paused_for_cache, o.buffering_pct as i32);
         let buffered_pos = o.buffer_end_fraction();
         // Done with p (releases immutable borrow on vs)
@@ -1053,7 +1061,12 @@ fn report_position(vs: &mut VideoState, t: &Tick) {
         let initial_stall = vs
             .play_start
             .is_some_and(|t| t.elapsed() >= Duration::from_millis(500))
-            && dur == 0.0;
+            && if vs.ma.playing() {
+                // The length can stay unknown.
+                o.time_pos <= 0.0 && !o.paused
+            } else {
+                dur == 0.0
+            };
         // display-mode-prefetch (2026-09-25): play_start stays
         // None for the whole deferred pre-decode wait, so
         // initial_stall alone never fires during it — reuse
@@ -1156,6 +1169,10 @@ fn mpris_publish(vs: &mut VideoState, t: &Tick) {
         return;
     };
     let g = AppState::get(&w);
+    // Between two songs of a music server: nothing new to say.
+    if vs.ma.lingering() {
+        return;
+    }
     let state = match vs.player.as_ref() {
         None => crate::mpris::MprisState::default(),
         Some(p) => {
@@ -1197,19 +1214,24 @@ fn mpris_publish(vs: &mut VideoState, t: &Tick) {
                 *since += 1;
             }
             let art_url = url.clone();
+            let (position, length) = vs.ma.shown(&o).unwrap_or((o.time_pos, o.duration));
+            let (album, track_id) = vs
+                .ma
+                .album_and_track_id()
+                .unwrap_or_else(|| (String::new(), vs.item_id.clone().unwrap_or_default()));
             crate::mpris::MprisState {
                 status: if o.paused {
                     crate::mpris::Status::Paused
                 } else {
                     crate::mpris::Status::Playing
                 },
-                track_id: vs.item_id.clone().unwrap_or_default(),
+                track_id,
                 title,
                 artist,
-                album: String::new(),
+                album,
                 art_url,
-                length_us: (o.duration.max(0.0) * 1e6) as i64,
-                position_us: (o.time_pos.max(0.0) * 1e6) as i64,
+                length_us: (length.max(0.0) * 1e6) as i64,
+                position_us: (position.max(0.0) * 1e6) as i64,
                 // The user's level, not mpv's: a skip fade ramps mpv's volume (HTPC 2026-11-14:
                 // three volume changes signalled per intro skip).
                 volume: (g.get_volume_level() as f64 / 100.0).clamp(0.0, 1.0),
@@ -1729,7 +1751,7 @@ fn music_auto_open(vs: &mut VideoState, t: &Tick, out: &mut TickOut) {
     // invoke_open_now_playing synchronously calls refresh-queue-display, which locks this same
     // mutex; firing it while `vs` was still held self-deadlocked the UI thread.
     let closed = vs.current_is_audio
-        && vs.player.is_some()
+        && (vs.player.is_some() || vs.ma.lingering())
         && window_timer
             .upgrade()
             .is_some_and(|w| !AppState::get(&w).get_show_now_playing());
@@ -1758,7 +1780,11 @@ fn gapless_preload(vs: &mut VideoState, t: &Tick) {
     // transition happens without a player rebuild (no audible gap).
     if vs.gapless_retry_cooldown > 0 {
         vs.gapless_retry_cooldown -= 1;
-    } else if gapless_enabled && vs.current_is_audio && vs.preloaded_next.is_none() {
+    } else if gapless_enabled
+        && vs.current_is_audio
+        && !vs.ma.playing()
+        && vs.preloaded_next.is_none()
+    {
         let (pos, dur) = (live_pos.unwrap_or(0.0), live_dur.unwrap_or(0.0));
         if dur > 1.0 && pos > 0.0 && dur - pos < 12.0 {
             let next = peek_natural_next(vs).filter(|q| q.item_type == "Audio");
@@ -1792,6 +1818,11 @@ fn poll_player(vs: &mut VideoState, t: &Tick, out: &mut TickOut) {
     } else {
         PollResult::Running
     };
+    let music_assistants = vs.ma.playing();
+    out.ma_step = crate::music_assistant::tick(vs, &poll);
+    if music_assistants {
+        return;
+    }
     out.finished = matches!(poll, PollResult::Finished);
 
     // A file that failed to open/play (2026-10-04 — used to be
@@ -1882,6 +1913,7 @@ fn dispatch(t: &Tick, out: TickOut) {
         auto_open_now_playing,
         gapless_commit,
         finished,
+        ma_step,
     } = out;
     if hide_next_ep_banner && let Some(w) = window_timer.upgrade() {
         AppState::get(&w).set_show_next_ep_banner(false);
@@ -2033,6 +2065,15 @@ fn dispatch(t: &Tick, out: TickOut) {
 
     if finished {
         on_natural_end(t);
+    }
+    if let Some(step) = ma_step {
+        let ctx = crate::music_assistant::Ctx {
+            window: window_timer.clone(),
+            video: Arc::clone(video_timer),
+            state: Arc::clone(state_timer),
+            rt: rt_handle.clone(),
+        };
+        crate::music_assistant::after_tick(&ctx, step);
     }
 }
 

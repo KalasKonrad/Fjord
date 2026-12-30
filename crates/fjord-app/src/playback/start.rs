@@ -175,7 +175,7 @@ pub(crate) fn start_playback(
 /// Route audio output by content type: music always plays PCM on the normal
 /// device (no audio-spdif options); video uses the dedicated passthrough
 /// device when SPDIF is enabled and one is configured.
-fn route_audio_output(config: PlayerConfig, item_type: &str) -> PlayerConfig {
+pub(crate) fn route_audio_output(config: PlayerConfig, item_type: &str) -> PlayerConfig {
     let mut config = config;
     if item_type == "Audio" {
         config.audio_spdif_formats.clear();
@@ -189,7 +189,7 @@ fn route_audio_output(config: PlayerConfig, item_type: &str) -> PlayerConfig {
 // ── bump_generation ───────────────────────────────────────────────────────────
 /// Increment generation before spawning tasks so stale responses from a prior
 /// episode can be detected and discarded even if they arrive after Player::new.
-fn bump_generation(video: &Arc<Mutex<VideoState>>) -> u64 {
+pub(crate) fn bump_generation(video: &Arc<Mutex<VideoState>>) -> u64 {
     let mut vs = video.lock().unwrap();
     vs.playback_generation = vs.playback_generation.wrapping_add(1);
     vs.playback_generation
@@ -349,7 +349,7 @@ fn spawn_segment_fetch(
 // ── replace_previous_player ───────────────────────────────────────────────────
 /// Tears down the previous player (and reports its stop). Returns (same_item_live,
 /// keep_presync).
-fn replace_previous_player(
+pub(crate) fn replace_previous_player(
     video: &Arc<Mutex<VideoState>>,
     item_id: &str,
     rt_handle: &tokio::runtime::Handle,
@@ -605,7 +605,7 @@ fn spawn_display_sync_prestart(
 
 // ── show_playing_ui ───────────────────────────────────────────────────────────
 /// The music bar for a song, the fullscreen player for a video.
-fn show_playing_ui(
+pub(crate) fn show_playing_ui(
     window_weak: &slint::Weak<MainWindow>,
     title: &str,
     is_audio: bool,

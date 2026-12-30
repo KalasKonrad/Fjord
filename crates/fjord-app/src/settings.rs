@@ -11,7 +11,8 @@
 //                (fixes for particular hardware); ALL_SECTIONS is the sidebar order (regrouped in
 //                0.5.1 and 0.5.2 — row keys keep their old prefixes)
 //   Row keys     the const block below, "<section>.<field>", grouped by section (bespoke button
-//                rows — Sign Out, Add Account, Connect/Disconnect, Manage Blocklist, Prewarm —
+//                rows — Sign Out, Add Account, Connect/Disconnect, Manage Blocklist, Prewarm,
+//                Music Assistant's server address —
 //                use the same shape)
 //   SECTION_ROWS / row_shown / row_blocked / section_row_keys  every row per section in on-screen
 //                order (a test checks it against settings.slint), whether a row is shown (AppState's
@@ -241,6 +242,8 @@ const INT_DISPLAY_LANGUAGE: &str = "integrations.display_language";
 const INT_DISCOVER_LANGUAGE: &str = "integrations.discover_language";
 const INT_DISCOVER_REGION: &str = "integrations.discover_region";
 const INT_MANAGE_BLOCKLIST: &str = "integrations.manage_blocklist";
+const INT_MUSIC_ASSISTANT: &str = "integrations.music_assistant";
+const INT_MUSIC_ASSISTANT_SERVER: &str = "integrations.music_assistant_server"; // opens its dialog
 
 // ── Row existence per section (replaces the old duplicated skip-logic) ────────
 
@@ -392,6 +395,8 @@ const SECTION_ROWS: &[(&str, &[&str])] = &[
             INT_DISCOVER_LANGUAGE,
             INT_DISCOVER_REGION,
             INT_MANAGE_BLOCKLIST,
+            INT_MUSIC_ASSISTANT,
+            INT_MUSIC_ASSISTANT_SERVER,
         ],
     ),
     (
@@ -1087,6 +1092,18 @@ const LOG_LEVEL_OPTIONS: &[(&str, &str)] = &[
 ];
 
 static CHOICES: &[Choice] = &[
+    Choice {
+        key: INT_MUSIC_ASSISTANT,
+        options: &[
+            ("off", "Off"),
+            ("squeezelite", "Squeezelite (recommended)"),
+            ("mpd", "MPD"),
+        ],
+        field: Field::Str(
+            |g| g.get_settings_music_assistant(),
+            |g, v| g.set_settings_music_assistant(v),
+        ),
+    },
     Choice {
         key: PLY_INTRO_MODE,
         options: SKIP_MODE_4_OPTIONS,
@@ -1858,6 +1875,20 @@ macro_rules! bind {
 }
 
 static DEVICE_BINDS: &[DeviceBind] = &[
+    bind!(
+        Device,
+        music_assistant,
+        get_settings_music_assistant,
+        set_settings_music_assistant,
+        str
+    ),
+    bind!(
+        Device,
+        music_assistant_server,
+        get_settings_music_assistant_server,
+        set_settings_music_assistant_server,
+        str
+    ),
     bind!(
         Device,
         audio_spdif,
@@ -2815,6 +2846,7 @@ fn settings_row_action(key: &str, g: &crate::AppState<'_>) {
         // Plain button row (2026-08-06, Seerr Blocklist support) — same
         // shape as INT_SEERR_CONNECT above, no dropdown to cycle.
         INT_MANAGE_BLOCKLIST => g.invoke_open_blocklist(),
+        INT_MUSIC_ASSISTANT_SERVER => g.invoke_open_music_assistant_server(),
 
         _ => {}
     }
@@ -3518,6 +3550,12 @@ pub(crate) fn wire_settings_changed(
             if library_source_changed {
                 crate::libraries::refresh_entries(&state, w.as_weak(), &rt_handle);
             }
+            music_assistant::restart(&music_assistant::Ctx {
+                window: w.as_weak(),
+                video: Arc::clone(&video),
+                state: Arc::clone(&state),
+                rt: rt_handle.clone(),
+            });
             info!("settings saved");
         });
     }

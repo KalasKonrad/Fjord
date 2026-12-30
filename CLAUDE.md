@@ -43,6 +43,8 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
 - `crates/fjord-api` — Jellyfin REST client (`client.rs`), Bonfire plugin endpoints (`bonfire.rs`), models. No Slint, no mpv.
 - `crates/fjord-player` — libmpv wrapper: `Player`, `MpvRenderCtx`, `PlayerConfig` (`mpv.rs`). No Slint, no HTTP.
 - `crates/fjord-seerr` — Seerr REST client + models. No Slint, no Jellyfin coupling.
+- `crates/fjord-music-assistant` — Fjord as a player of a Music Assistant server: Squeezelite (slimproto + JSON-RPC) and
+  MPD, both as the same `Command`s and `Report`s. No Slint, no mpv.
 - `crates/fjord-app` — the binary: `ui/*.slint` + `src/*.rs`, one module per screen/concern.
 
 `fjord-app/src` at a glance:
@@ -69,6 +71,8 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
   segments, Up Next, stall recovery, gapless, HDR/display-sync — locked steps, then `dispatch` after the lock); `stall.rs`, `hitch.rs` (brief choppiness, for the log), `queue.rs` (playlist/queue/repeat), `tracks.rs`,
   `inhibit.rs`. Submodules are re-exported, so callers use `crate::playback::*`.
 - `controls.rs` (player callbacks), `stats.rs` (stats overlay), `music.rs` (music bar, queue controls/panel, lyrics),
+  `music_assistant.rs` (a Music Assistant server's songs in Fjord's player: `VideoState.ma` — while `ma.playing()`, the
+  player holds the server's stream and no Jellyfin item; Settings → Integrations, off by default),
   `trickplay.rs` (seek-bar thumbnails from Jellyfin's trickplay images), `halo.rs` (the focus glow image around rows).
 - Screens: `detail`, `series`, `season`, `collection`, `album` (albums + playlists), `artist`, `person`,
   `browse`, `home`/`movies`/`poster` (dashboards, library grid, poster loading), `discover/` (Discover,
@@ -391,7 +395,7 @@ every commit.
 
 ## Style
 - Layout comes from the formatters (above), never by hand. `anyhow::Result` throughout (the library crates too), no `unwrap()` in library code.
-- `fjord-api`, `fjord-player`, `fjord-seerr` never import Slint.
+- `fjord-api`, `fjord-player`, `fjord-seerr`, `fjord-music-assistant` never import Slint.
 - Edition 2024: nested `if let`s are let-chains (clippy `collapsible_if`); an `unsafe fn` body puts its unsafe
   calls in an explicit `unsafe {}` block with a `// SAFETY:` line.
 - Every `.rs`/`.slint` file opens with a `// ── <crate> · <filename> ──` header listing its major symbols

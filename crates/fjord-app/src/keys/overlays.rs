@@ -10,6 +10,7 @@
 //   handle_account_picker_keys tile row + "+ Add Account"; Escape/Backspace close only when cancelable
 //   handle_sidebar_profile_menu_keys  the sidebar quick-menu rows
 //   handle_connect_seerr_keys  ConnectSeerrScreen zones (✕, URL, tabs, method fields/button)
+//   handle_music_assistant_server_keys  its address dialog: ✕, the field (own keys), Save
 //   handle_manage_profiles_keys  tile row + "+" tile, ✕ button
 //   handle_bonfire_group_keys  BonfireGroupScreen zones (profile::existing_bonfire_group_zones),
 //                              join-code typing/Backspace
@@ -588,6 +589,36 @@ pub(crate) fn handle_connect_seerr_keys(
             _ => {}
         },
         _ => return false,
+    }
+    true
+}
+
+/// The Music Assistant server's address dialog: ✕ (-1), the field (0, its own keys in
+/// music_assistant.slint), Save (1 — pressed there too, by the pulse).
+pub(crate) fn handle_music_assistant_server_keys(
+    g: &crate::AppState,
+    key: &str,
+    ctrl: bool,
+) -> bool {
+    if ctrl && (key == "q" || key == "Q") {
+        g.invoke_quit();
+        return true;
+    }
+    if key == key::ESCAPE {
+        crate::music_assistant::close_dialog(g);
+        return true;
+    }
+    let zone = g.get_music_assistant_server_zone();
+    match (zone, key) {
+        (0, _) => return false,
+        (-1, key::DOWN) | (1, key::UP) => g.set_music_assistant_server_zone(0),
+        (_, key::RETURN) => {
+            g.set_kb_activate_pulse(g.get_kb_activate_pulse().wrapping_add(1));
+            if zone == -1 {
+                crate::music_assistant::close_dialog(g);
+            }
+        }
+        _ => {}
     }
     true
 }

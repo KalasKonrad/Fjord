@@ -18,7 +18,8 @@
 //                           the threshold reverts the mark and hides the banner), next_ep_pending,
 //                           chapters + OSD countdowns, stall-recovery fields, is_trailer/trailer_url,
 //                           HDR/display-sync one-shot flags, video_on_subsurface, hitch,
-//                           display_sync_logged
+//                           display_sync_logged, ma (Music Assistant's music: music_assistant.rs —
+//                           while ma.playing() the player holds its stream, not a Jellyfin item)
 //   StepTimes               per-step durations of one UI-thread operation → one debug line
 //   RetiringPlayer / retire_player / reap_retiring / free_all_retiring  a player on its way out:
 //                           Player::begin_retire (async stop) → the tick frees it once mpv is idle
@@ -354,6 +355,8 @@ pub(crate) struct VideoState {
     // for the whole "within 12s of end" window — up to ~750 wasted IPC calls.
     // Self-decrementing, so no explicit reset is needed when the track changes.
     pub gapless_retry_cooldown: u32,
+    /// Music Assistant's music, when Fjord is its player (music_assistant.rs).
+    pub ma: crate::music_assistant::Session,
 }
 
 impl Default for VideoState {
@@ -453,6 +456,7 @@ impl Default for VideoState {
             lyrics_available: false,
             preloaded_next: None,
             gapless_retry_cooldown: 0,
+            ma: Default::default(),
         }
     }
 }
@@ -588,6 +592,7 @@ pub(crate) fn tear_down_player(
     i64,
 ) {
     vs.preloaded_next = None; // player is going away — pending gapless entry with it
+    vs.ma.dropped();
     let mut steps = StepTimes::new();
     let had_player = vs.player.is_some();
     // get_position() returns 0.0 (via unwrap_or) if time-pos is not yet available
@@ -675,6 +680,7 @@ pub(crate) fn quit_cleanup(
         "playback stats at quit: frame-drops={} decoder-drops={}",
         dropped, dec_dropped
     );
+    crate::music_assistant::shutdown(&mut video.lock().unwrap());
     let (item_id, client, ss_cookie, final_ticks) = tear_down_player(&mut video.lock().unwrap());
     // Quitting: no tick will reap them.
     free_all_retiring(&mut video.lock().unwrap());
@@ -901,7 +907,7 @@ pub(crate) fn do_stop_playback(
 // inhibitor, skip/OSD countdowns, gapless preload — used by `start_playback` and
 // `play_trailer`, so a field added for one can't be forgotten in the other. Each
 // caller then sets its own `item_id`/`playing_series_id`/`client` (a trailer has none).
-fn reset_video_state_for_playback(
+pub(crate) fn reset_video_state_for_playback(
     vs: &mut VideoState,
     player: Player,
     config: &PlayerConfig,

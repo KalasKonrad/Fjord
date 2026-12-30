@@ -1,0 +1,192 @@
+// ── fjord-app · music_assistant.slint ────────────────────────────────────────
+//   MusicAssistantServerScreen  the server's address (Settings → Integrations → Server address), a
+//                       free-floating overlay like ConnectSeerrScreen: one LineEdit, Save, ✕. Saving
+//                       is music_assistant.rs's (AppState.music-assistant-server-save): it closes the
+//                       dialog, or leaves it open with music-assistant-server-error.
+//   D-pad zones         music-assistant-server-zone: -1 ✕, 0 the field (native focus, own keys), 1 Save
+//                       (keys/overlays.rs, tier "Music Assistant server"). Enter in the field opens the
+//                       on-screen keyboard, or saves with the keyboard off.
+//   close-screen        backdrop, ✕, Escape; Rust closes through music_assistant::close_dialog (same)
+// ─────────────────────────────────────────────────────────────────────────────
+import { Theme } from "theme.slint";
+import { AppState } from "app_state.slint";
+import { FjordButton, FieldFocusWrap, QwertyKeyboard } from "widgets.slint";
+import { LineEdit } from "std-widgets.slint";
+
+export component MusicAssistantServerScreen inherits Rectangle {
+    background: Theme.scrim-strong;
+
+    pure function has-keyboard() -> bool {
+        AppState.show-onscreen-keyboard && AppState.onscreen-keyboard-target == "music-assistant-server"
+    }
+
+    function close-screen() {
+        AppState.show-music-assistant-server = false;
+        AppState.show-onscreen-keyboard = false;
+        AppState.onscreen-keyboard-target = "";
+        AppState.onscreen-keyboard-cursor = 0;
+        AppState.refocus();
+    }
+
+    function type-key(k: string) {
+        if k == "done" {
+            AppState.show-onscreen-keyboard = false;
+        } else {
+            let r = AppState.onscreen-keyboard-edit(address.text, AppState.onscreen-keyboard-caret, k);
+            address.text = r.text;
+            AppState.onscreen-keyboard-caret = r.caret;
+            address.set-selection-offsets(r.byte, r.byte);
+        }
+    }
+
+    init => {
+        AppState.music-assistant-server-zone = 0;
+        address.text = AppState.settings-music-assistant-server;
+        address.focus();
+    }
+
+    TouchArea {
+        clicked => { root.close-screen(); }
+    }
+
+    card := Rectangle {
+        width: min(460px * AppState.text-scale, parent.width - 48px);
+        height: inner.preferred-height;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        background: Theme.surface;
+        border-radius: Theme.radius-lg;
+        drop-shadow-blur: 28px;
+        drop-shadow-color: Theme.shadow;
+
+        // Clicks on the card don't reach the backdrop.
+        TouchArea { }
+
+        inner := VerticalLayout {
+            padding: Theme.sp-xl;
+            spacing: Theme.sp;
+
+            HorizontalLayout {
+                alignment: space-between;
+                Text {
+                    text: "Music Assistant Server";
+                    color: Theme.text;
+                    font-size: Theme.fs-2xl * AppState.text-scale;
+                    font-weight: 700;
+                }
+
+                FjordButton {
+                    text: "";
+                    icon-left: "✕";
+                    width: 32px * AppState.text-scale;
+                    height: 32px;
+                    kbd-focused: AppState.music-assistant-server-zone == -1;
+                    clicked => { root.close-screen(); }
+                }
+            }
+
+            Text {
+                text: AppState.settings-music-assistant == "mpd"
+                    ? "Only this address may connect to Fjord. Leave it empty to allow every device on the home network."
+                    : "The address you open Music Assistant with. Leave it empty to look for the server on the home network.";
+                color: Theme.text-muted;
+                font-size: Theme.fs-sm * AppState.text-scale;
+                wrap: word-wrap;
+            }
+
+            FieldFocusWrap {
+                focused: root.has-keyboard() && AppState.music-assistant-server-zone == 0;
+                address := LineEdit {
+                    x: 2px;
+                    y: 2px;
+                    width: parent.width - 4px;
+                    height: parent.height - 4px;
+                    placeholder-text: "Address  (e.g. 192.168.1.10)";
+                    changed has-focus => {
+                        if self.has-focus {
+                            AppState.music-assistant-server-zone = 0;
+                        }
+                    }
+                    key-pressed(event) => {
+                        if event.text == Key.Escape {
+                            root.close-screen();
+                            return accept;
+                        }
+                        if event.text == Key.UpArrow {
+                            AppState.music-assistant-server-zone = -1;
+                            AppState.refocus();
+                            return accept;
+                        }
+                        if event.text == Key.DownArrow {
+                            AppState.music-assistant-server-zone = 1;
+                            AppState.refocus();
+                            return accept;
+                        }
+                        if event.text == Key.Return {
+                            if !AppState.open-onscreen-keyboard("music-assistant-server") {
+                                AppState.music-assistant-server-save(address.text);
+                            }
+                            return accept;
+                        }
+                        return reject;
+                    }
+                }
+            }
+
+            FjordButton {
+                text: "Save";
+                kbd-focused: AppState.music-assistant-server-zone == 1;
+                clicked => {
+                    AppState.music-assistant-server-zone = 1;
+                    AppState.music-assistant-server-save(address.text);
+                }
+            }
+
+            if AppState.music-assistant-server-error != "": Text {
+                text: AppState.music-assistant-server-error;
+                color: Theme.error;
+                font-size: Theme.fs-sm * AppState.text-scale;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    if root.has-keyboard() && AppState.settings-onscreen-keyboard-enabled: QwertyKeyboard {
+        x: (parent.width - self.width) / 2;
+        y: min(card.y + card.height + 16px, parent.height - self.height - 16px);
+        cursor: AppState.onscreen-keyboard-cursor;
+        active: AppState.show-onscreen-keyboard;
+        key-pressed(k) => { root.type-key(k); }
+    }
+
+    // The field takes the keys back when the keyboard closes, and when Rust moves the zone to it.
+    property <bool> _keyboard: AppState.show-onscreen-keyboard;
+    changed _keyboard => {
+        if !_keyboard && AppState.show-music-assistant-server {
+            address.focus();
+        }
+    }
+    property <int> _zone: AppState.music-assistant-server-zone;
+    changed _zone => {
+        if _zone == 0 {
+            address.focus();
+        }
+    }
+
+    // A real keyboard's keys while the on-screen one is open.
+    property <int> _physical-key: AppState.onscreen-keyboard-physical-key-seq;
+    changed _physical-key => {
+        if root.has-keyboard() {
+            root.type-key(AppState.onscreen-keyboard-physical-key);
+        }
+    }
+
+    // OK on Save: Rust can't read the field, it only bumps the pulse.
+    property <int> _pulse: AppState.kb-activate-pulse;
+    changed _pulse => {
+        if AppState.show-music-assistant-server && AppState.music-assistant-server-zone == 1 {
+            AppState.music-assistant-server-save(address.text);
+        }
+    }
+}

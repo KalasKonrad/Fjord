@@ -39,7 +39,8 @@
 //                    account), Bonfire Admin (server admin)
 //       Integrations Seerr enabled, Connect/Disconnect, then (connected) streaming region,
 //                    display/discover language, discover region, Manage Blocklist
-//                    (seerr-can-manage-blocklist)
+//                    (seerr-can-manage-blocklist); Music Assistant: off / Squeezelite / MPD, then the
+//                    server's address + how the link is doing (opens music_assistant.slint)
 //       Key Bindings rebind rows (keybinding-focused 0..N, positional; each shows its key and pad
 //                    buttons — a rebind takes a key or a pad button) + Reset to Defaults
 //       Advanced     hwdec, vf (grayed unless NVDEC), deinterlace; separate video surface
@@ -1849,7 +1850,7 @@ export component SettingsScreen inherits Rectangle {
                         spacing: Theme.sp-sm;
 
                         SectionIntro {
-                            text: "Other services Fjord works with: Seerr, for discovering and requesting films and series.";
+                            text: "Other services Fjord works with: Seerr, for discovering and requesting films and series, and Music Assistant, for music from streaming services.";
                         }
 
                         SectionHeader {
@@ -2049,6 +2050,69 @@ export component SettingsScreen inherits Rectangle {
                                         text: "Movies and shows blocked from being requested";
                                         color: Theme.text-muted;
                                         font-size: Theme.fs-sm * AppState.text-scale;
+                                    }
+                                }
+                            }
+                        }
+
+                        SectionHeader {
+                            text: "MUSIC ASSISTANT";
+                        }
+
+                        SettingsRow {
+                            key: "integrations.music_assistant";
+                            choice: true;
+                            value: AppState.settings-music-assistant;
+                            title: "Play Music Assistant's music";
+                            subtitle: "Makes Fjord a player you can pick in Music Assistant, with the sound through this computer. With MPD, the skip, shuffle and repeat buttons only work in Music Assistant itself";
+                        }
+
+                        if AppState.settings-row-shown("integrations.music_assistant_server"): Rectangle {
+                            border-radius: Theme.radius;
+                            background: AppState.settings-focused == "integrations.music_assistant_server" ? Theme.accent-muted
+                                : (int-ma-ta.has-hover ? Theme.surface : transparent);
+                            height: max(48px, int-ma-text.preferred-height + Theme.sp-sm);
+                            border-width: AppState.ring-width(int-ma-pulse.active, int-ma-ta.pressed || int-ma-pulse.pulsing);
+                            border-color: AppState.focus-color;
+                            animate border-width {
+                                duration: 90ms * AppState.settings-animation-speed;
+                                easing: ease-out-expo;
+                            }
+                            FocusHalo {
+                                glowing: int-ma-pulse.active;
+                                radius: Theme.radius;
+                            }
+
+                            int-ma-pulse := PressPulse {
+                                trigger: AppState.kb-activate-pulse;
+                                active: AppState.settings-focused == "integrations.music_assistant_server";
+                            }
+
+                            int-ma-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { AppState.settings-row-focused("integrations.music_assistant_server"); AppState.open-music-assistant-server(); }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: Theme.sp-md + Theme.sp-lg;
+                                padding-right: Theme.sp-md;
+                                int-ma-text := VerticalLayout {
+                                    alignment: center;
+                                    spacing: Theme.sp-2xs;
+                                    Text {
+                                        text: "Server address: " + (AppState.settings-music-assistant-server != "" ? AppState.settings-music-assistant-server
+                                            : (AppState.settings-music-assistant == "mpd" ? "any on the home network" : "found automatically"));
+                                        color: Theme.text;
+                                        font-size: Theme.fs-base * AppState.text-scale;
+                                        font-weight: 600;
+                                        overflow: elide;
+                                    }
+
+                                    Text {
+                                        text: AppState.music-assistant-status;
+                                        color: Theme.text-muted;
+                                        font-size: Theme.fs-sm * AppState.text-scale;
+                                        overflow: elide;
                                     }
                                 }
                             }

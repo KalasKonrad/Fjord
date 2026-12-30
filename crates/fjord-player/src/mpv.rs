@@ -1,7 +1,8 @@
 // ── fjord-player · mpv.rs ────────────────────────────────────────────────────
 //   PlayerConfig    hwdec, sync, tscale, audio device, cache, HDR passthrough, subtitle appearance
 //                   (sub_scale/sub_pos always applied; ass override/colour/background only when
-//                   non-default), ytdl_format (trailers only), dither_off (test aid), …
+//                   non-default), ytdl_format (trailers only), dither_off (test aid),
+//                   audio_stream (a music server's stream: sound only, next one prefetched) …
 //   PollResult      Running | Finished | TrackChanged (gapless, same instance) | Failed(code)
 //   redact_api_key  ApiKey=/api_key= values (any case, every one) → REDACTED, for every logged
 //                   URL and forwarded mpv log line
@@ -22,7 +23,7 @@
 //   Observed        playback state: position, duration, pause, buffering, cache seconds,
 //                   passthrough, the start-up snapshot's core-idle/seeking/avsync, frame counts,
 //                   vsync-ratio (only while mpv's display sync is active), volume;
-//                   buffer_end_fraction
+//                   buffer_end_fraction, received() (read to its end: time for the next file)
 //   VideoInfo       decoder, size, frame rates, pixel format, gamma/primaries + HDR10 values;
 //                   hdr_metadata(), dimensions() (fps 0.0 = unknown)
 //   parse_track_list / parse_chapter_list  mpv's JSON lists (unit-tested); TrackInfo carries
@@ -35,7 +36,7 @@
 //                   reported state (Reported, updated by poll — never waits): observed(),
 //                     video_info() (only once the format arrived after this file's VideoReconfig
 //                     — mpv sends it right after the event; VIDEO_INFO_GRACE), tracks(),
-//                     chapters(); startup_snapshot, log_decoder_info and get_volume read it too
+//                     chapters(), stream_title() (audio_stream only); startup_snapshot, log_decoder_info and get_volume read it too
 //                   direct (one-off, may wait): is_paused, get_drop_counts (teardown),
 //                     get_position / get_duration (right after Fjord's own command)
 //                   stats() / watch_stats(on): the stats overlay's StatsData from reported values
@@ -147,6 +148,11 @@ pub struct PlayerConfig {
     // set the property at all, leaving yt-dlp's own default selection —
     // every non-trailer call site leaves this `None`, a genuine no-op.
     pub ytdl_format: Option<String>,
+    // A music server's live stream (Music Assistant): sound only, the next song opened as soon as
+    // this one is received (`Observed::received`), the title the stream carries reported
+    // (`Player::stream_title`), and never asked for again after an error — the server would start it
+    // over from the beginning.
+    pub audio_stream: bool,
 }
 
 impl Default for PlayerConfig {
@@ -178,6 +184,7 @@ impl Default for PlayerConfig {
             sub_color: String::new(),
             sub_background_pct: 0,
             ytdl_format: None,
+            audio_stream: false,
         }
     }
 }
@@ -435,6 +442,8 @@ pub struct Observed {
     pub buffering_pct: i64,
     /// demuxer-cache-duration: seconds buffered ahead.
     pub cache_secs: f64,
+    /// demuxer-cache-idle: not reading — the cache is full, or everything is in it.
+    pub cache_idle: bool,
     /// audio-out-params/format is iec61937: bitstream (SPDIF/HDMI) passthrough.
     pub passthrough: bool,
     /// The start-up snapshot's: not actually playing, seeking, A/V sync (None = not known).
@@ -465,6 +474,7 @@ const OBSERVED: &[(&str, Format)] = &[
     ("paused-for-cache", Format::Flag),
     ("cache-buffering-state", Format::Int64),
     ("demuxer-cache-duration", Format::Double),
+    ("demuxer-cache-idle", Format::Flag),
     ("audio-out-params/format", Format::String),
     ("core-idle", Format::Flag),
     ("seeking", Format::Flag),
@@ -531,6 +541,13 @@ const STATS_OBSERVED: &[(&str, Format)] = &[
 /// The observe id STATS_OBSERVED shares (OBSERVED's are 1…n).
 const STATS_WATCH_ID: u64 = 1000;
 
+/// The observe id of "metadata", only watched for `PlayerConfig::audio_stream`.
+const METADATA_WATCH_ID: u64 = 1001;
+
+/// `Observed::received`: with less than this left, an idle demuxer has read everything — otherwise it
+/// has only filled its cache (which must be allowed to hold more than this).
+const RECEIVED_SECS: f64 = 15.0;
+
 /// How long after VideoReconfig `Player::video_info` waits for the video's format to be
 /// reported (mpv sends it right after the event; this only covers a file that never does).
 const VIDEO_INFO_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
@@ -544,6 +561,7 @@ impl Observed {
             ("paused-for-cache", PropertyData::Flag(b)) => self.paused_for_cache = *b,
             ("cache-buffering-state", PropertyData::Int64(v)) => self.buffering_pct = *v,
             ("demuxer-cache-duration", PropertyData::Double(v)) => self.cache_secs = *v,
+            ("demuxer-cache-idle", PropertyData::Flag(b)) => self.cache_idle = *b,
             ("audio-out-params/format", PropertyData::Str(s)) => {
                 self.passthrough = s.starts_with("iec61937")
             }
@@ -570,6 +588,11 @@ impl Observed {
             volume: self.volume,
             ..Observed::default()
         };
+    }
+
+    /// The file is read to its end and close to it: time to hand over the next one.
+    pub fn received(&self) -> bool {
+        self.cache_idle && self.time_pos > 0.0 && self.cache_secs < RECEIVED_SECS
     }
 
     /// How far the buffer reaches, as a fraction of the duration (the seek bar's buffered part).
@@ -705,6 +728,20 @@ fn parse_track_list(json: &str) -> Vec<TrackInfo> {
     }
 }
 
+/// The title a web radio-like stream carries: what plays now, else the stream's own name.
+fn parse_stream_title(json: &str) -> Option<String> {
+    let tags: serde_json::Map<String, serde_json::Value> = serde_json::from_str(json).ok()?;
+    let tag = |name: &str| {
+        tags.iter()
+            .filter(|(key, _)| key.eq_ignore_ascii_case(name))
+            .filter_map(|(_, value)| value.as_str())
+            .map(str::trim)
+            .find(|value| !value.is_empty())
+            .map(str::to_string)
+    };
+    tag("icy-title").or_else(|| tag("icy-name"))
+}
+
 /// mpv's chapter-list (JSON) → (start seconds, title).
 fn parse_chapter_list(json: &str) -> Vec<(f64, String)> {
     #[derive(serde::Deserialize, Default)]
@@ -772,6 +809,8 @@ struct Reported {
     audio_opened_now: bool,
     // The audio track last seen selected: mpv drops it when the sound couldn't be opened.
     audio_track: Option<i64>,
+    // What the stream says it plays (audio_stream only).
+    stream_title: Option<String>,
 }
 
 /// The sound output couldn't be opened — another program has it, or it's gone. Reported until it
@@ -833,6 +872,7 @@ impl Reported {
                 }
             }
             ("chapter-list", PropertyData::Str(json)) => self.chapters = parse_chapter_list(json),
+            ("metadata", PropertyData::Str(json)) => self.stream_title = parse_stream_title(json),
             _ => {
                 if name == "audio-out-params/format" {
                     // Sent only once an output is open.
@@ -862,6 +902,7 @@ impl Reported {
         self.video_reconfig_at = None;
         self.audio_failure = None;
         self.audio_track = None;
+        self.stream_title = None;
     }
 }
 
@@ -955,11 +996,17 @@ impl Player {
             // Explicit ffmpeg HTTP reconnect options (stream-lavf-o) instead of
             // mpv/ffmpeg's undocumented defaults, which stopped reconnecting after a 503 + failed
             // seek although the server was back ~17 s later. Fjord only plays http(s) URLs, so
-            // they always apply.
-            init.set_option(
-                "stream-lavf-o",
-                "reconnect=1,reconnect_streamed=1,reconnect_delay_max=30",
-            )?;
+            // they always apply — but not to a music server's live stream (audio_stream).
+            if config.audio_stream {
+                init.set_option("vid", "no")?;
+                init.set_option("ytdl", "no")?;
+                init.set_option("prefetch-playlist", "yes")?;
+            } else {
+                init.set_option(
+                    "stream-lavf-o",
+                    "reconnect=1,reconnect_streamed=1,reconnect_delay_max=30",
+                )?;
+            }
             if let Some(pos) = config.start_position_secs
                 && pos > 0.0
             {
@@ -992,6 +1039,11 @@ impl Player {
             mpv.event_context_mut()
                 .observe_property(name, *format, id)
                 .map_err(|e| anyhow::anyhow!("observe {name}: {e}"))?;
+        }
+        if config.audio_stream {
+            mpv.event_context_mut()
+                .observe_property("metadata", Format::String, METADATA_WATCH_ID)
+                .map_err(|e| anyhow::anyhow!("observe metadata: {e}"))?;
         }
 
         // Forward mpv's OWN internal log at warn and above (hwdec/vo/decoder failures that
@@ -1247,6 +1299,11 @@ impl Player {
     /// (start seconds, title) per chapter, as mpv last reported them.
     pub fn chapters(&self) -> Vec<(f64, String)> {
         self.reported.chapters.clone()
+    }
+
+    /// What the stream itself says it plays (only with `PlayerConfig::audio_stream`).
+    pub fn stream_title(&self) -> Option<&str> {
+        self.reported.stream_title.as_deref()
     }
 
     /// Settings' Upscaler = FSR: once mpv reports the video's gamma, load the matching shader copy
@@ -1958,8 +2015,9 @@ pub fn sub_back_color(pct: u32) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        AudioRetry, Observed, Player, PlayerConfig, PropertyData, Reported, StatsData, VideoInfo,
-        parse_chapter_list, parse_track_list, redact_api_key, sub_back_color,
+        AudioRetry, Observed, Player, PlayerConfig, PollResult, PropertyData, Reported, StatsData,
+        VideoInfo, parse_chapter_list, parse_stream_title, parse_track_list, redact_api_key,
+        sub_back_color,
     };
     use std::time::{Duration, Instant};
 
@@ -2063,6 +2121,65 @@ mod tests {
             p.retry_audio_output();
             assert!(p.audio_failure().is_some_and(|f| f.retries == n));
         }
+    }
+
+    /// With the real mpv: a stream says when it's received to the end, and the next one follows it.
+    #[test]
+    fn a_received_stream_is_followed_by_the_next() {
+        let mut p = Player::new(&PlayerConfig {
+            audio_stream: true,
+            cache_secs: 60,
+            ..Default::default()
+        })
+        .unwrap();
+        p.mpv.set_property("ao", "null").unwrap();
+        p.set_paused(true);
+        p.load("av://lavfi:sine=duration=2").unwrap();
+        poll_until(&mut p, 20, "the file", |p| p.file_loaded_at().is_some());
+        p.set_paused(false);
+        poll_until(&mut p, 20, "the end of the stream", |p| {
+            p.observed().received()
+        });
+        assert!(p.observed().time_pos < 2.0);
+        p.append_gapless("av://lavfi:sine=duration=1").unwrap();
+        let t = Instant::now();
+        let mut results = Vec::new();
+        while results.last() != Some(&PollResult::Finished) {
+            assert!(t.elapsed() < Duration::from_secs(20), "{results:?}");
+            match p.poll() {
+                PollResult::Running => std::thread::sleep(Duration::from_millis(10)),
+                other => results.push(other),
+            }
+        }
+        assert_eq!(results, [PollResult::TrackChanged, PollResult::Finished]);
+    }
+
+    #[test]
+    fn a_full_cache_is_not_the_end() {
+        let at = |cache_idle, cache_secs| Observed {
+            time_pos: 5.0,
+            cache_idle,
+            cache_secs,
+            ..Default::default()
+        };
+        assert!(at(true, 8.0).received());
+        assert!(!at(true, 60.0).received());
+        assert!(!at(false, 8.0).received());
+    }
+
+    #[test]
+    fn a_streams_title_is_found() {
+        let title = |json: &str| parse_stream_title(json);
+        assert_eq!(
+            title(r#"{"icy-name":"A station","icy-title":"An artist - A song"}"#).as_deref(),
+            Some("An artist - A song")
+        );
+        assert_eq!(
+            title(r#"{"ICY-NAME":"A song","icy-title":" "}"#).as_deref(),
+            Some("A song")
+        );
+        assert_eq!(title(r#"{"encoder":"x"}"#), None);
+        assert_eq!(title(""), None);
     }
 
     #[test]

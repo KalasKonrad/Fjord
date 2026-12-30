@@ -132,6 +132,7 @@ fn tier_place(tier: &str) -> Option<Place> {
         | "Cancel Request confirm" => Place::Select,
         "login"
         | "Connect Seerr"
+        | "Music Assistant server"
         | "Manage Profiles"
         | "Dashboard rows editor"
         | "Bonfire group"

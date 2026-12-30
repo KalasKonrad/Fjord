@@ -24,6 +24,7 @@ futures-util = "0.3"
 fjord-api = { path = "../fjord-api" }
 fjord-player = { path = "../fjord-player" }
 fjord-seerr = { path = "../fjord-seerr" }
+fjord-music-assistant = { path = "../fjord-music-assistant" }
 aes-gcm.workspace = true
 hkdf.workspace = true
 sha2.workspace = true

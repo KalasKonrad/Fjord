@@ -15,7 +15,8 @@
 //                           for ui_watch::note_frame (slow frames → debug log) and VideoState.hitch (late
 //                           frames, and on the subsurface what KWin did with them — take_presentations →
 //                           hitch.rs); tells render_frame whether the player is paused (its frame
-//                           stats count paused frames apart)
+//                           stats count paused frames apart); no player, or one that plays Music
+//                           Assistant's sound, has no picture and gets no render context
 //   PlaneKey / unchanged_while_paused  a paused player's window redraws leave the video alone (both
 //                           paths) unless mpv's update callback brought news (VideoState.frame_news) or the
 //                           picture's size/place/fill changed (last_plane); playing renders every redraw
@@ -164,14 +165,16 @@ pub(crate) fn wire_rendering_notifier(window: &MainWindow, video: Arc<Mutex<Vide
                     // (reset_playback_ui normally did that already, one frame
                     // earlier — this is the safety net) and the subsurface
                     // gets a plain fill once, so no stale frame can resurface.
-                    if vs.player.is_none() {
+                    // (A music server's stream has no picture either: music_assistant.rs.)
+                    let no_picture = vs.player.is_none() || vs.ma.playing();
+                    if no_picture {
                         if g.get_video_surface_active() {
                             g.set_video_surface_active(false);
                         }
                         crate::video_surface::idle_fill(color_rgb(g.get_window_bg()));
                     }
 
-                    if vs.fbos[0] != 0 && vs.player.is_none() {
+                    if vs.fbos[0] != 0 && no_picture {
                         unsafe {
                             delete_fbo(vs.fbos[0], vs.textures[0]);
                             delete_fbo(vs.fbos[1], vs.textures[1]);
@@ -181,7 +184,7 @@ pub(crate) fn wire_rendering_notifier(window: &MainWindow, video: Arc<Mutex<Vide
                         return;
                     }
 
-                    if vs.player.is_none() { return; }
+                    if no_picture { return; }
 
                     if vs.render_ctx.is_none() {
                         // HDR Stage 5 (2026-10-05): the path is decided here,

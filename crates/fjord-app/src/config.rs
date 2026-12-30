@@ -15,7 +15,7 @@
 //                   tier), account_launch_policy + default_account_id (account tier),
 //                   display_sync_* (opt-in; display_sync_trailers),
 //                   separate_video_surface (default on), video_own_buffers (opt-in, per run),
-//                   video_dither_off (test aid)
+//                   video_dither_off (test aid), music_assistant + _server (off by default)
 //   peek_log_level  the log level from config.json for main() before logging exists — no
 //                   migration/decrypt/save (load_config's lines would be lost; unit-tested)
 //   MovedToProfiles / move_device_settings_to_profiles  settings that left DeviceConfig
@@ -571,6 +571,16 @@ pub(crate) struct DeviceConfig {
     // and a TV resync, and it often comes in an odd 4K/24p format).
     #[serde(default)]
     pub display_sync_trailers: bool,
+    /// Fjord as a player of Music Assistant (music_assistant.rs): "off" | "squeezelite" | "mpd".
+    #[serde(default = "default_music_assistant")]
+    pub music_assistant: String,
+    /// Its server's address; "" = found automatically (MPD: any device on the home network).
+    #[serde(default)]
+    pub music_assistant_server: String,
+}
+
+fn default_music_assistant() -> String {
+    "off".into()
 }
 
 impl Default for DeviceConfig {
@@ -625,6 +635,8 @@ impl Default for DeviceConfig {
             display_sync_hdr_mode: default_display_sync_hdr_mode(),
             display_sync_wcg_mode: default_display_sync_wcg_mode(),
             display_sync_trailers: false,
+            music_assistant: default_music_assistant(),
+            music_assistant_server: String::new(),
         }
     }
 }
@@ -1392,6 +1404,8 @@ fn migrate_legacy_config(l: LegacyConfig) -> Config {
         display_sync_hdr_mode: default_display_sync_hdr_mode(),
         display_sync_wcg_mode: default_display_sync_wcg_mode(),
         display_sync_trailers: false,
+        music_assistant: default_music_assistant(),
+        music_assistant_server: String::new(),
     };
     let profile = ProfileSettings {
         user_id: l.user_id,
@@ -2608,6 +2622,7 @@ impl FjordState {
             sub_color: sub_color_hex(&cp.sub_color).to_string(),
             sub_background_pct: cp.sub_background_pct,
             ytdl_format: None, // trailer-only; set by the caller (main.rs) when playing one
+            audio_stream: false, // music_assistant.rs only
         }
     }
 

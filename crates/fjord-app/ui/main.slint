@@ -26,7 +26,7 @@
 //                 Detail, RequestDetail, RequestOptions, Calendar, Blocklist, Person, drawn in the
 //                 order they were opened (z = AppState *-z, keys::open_screen); the Up Next banner
 //                 (gate29, outside the fullscreen player); NowPlaying, ContextMenu, PlaylistPicker,
-//                 SidebarProfileMenu, ConnectSeerr, ManageProfiles, DashboardRows, ProfileEdit,
+//                 SidebarProfileMenu, ConnectSeerr, MusicAssistantServer, ManageProfiles, DashboardRows, ProfileEdit,
 //                 RememberLoginConfirm, BonfireGroup, BonfireAdmin, Sign Out confirm, Cancel
 //                 Request confirm, QueuePanel, LyricsView, VolumeOverlay, the KeyHintPill
 //                 (AppState.key-hints), Toast (4 s), screensaver (gate47: Theme.blackout over everything while AppState.screensaver-active)
@@ -92,6 +92,7 @@ import { CollectionScreen } from "collection.slint";
 import { AlbumScreen } from "album.slint";
 import { ArtistScreen } from "artist.slint";
 import { ConnectSeerrScreen } from "connect_seerr.slint";
+import { MusicAssistantServerScreen } from "music_assistant.slint";
 import { DiscoverScreen } from "discover.slint";
 import {
     RequestDetailScreen,
@@ -819,6 +820,23 @@ export component MainWindow inherits Window {
         width: parent.width;
         height: parent.height;
         opacity: gate30.fade-opacity;
+        animate opacity {
+            duration: 200ms * AppState.settings-animation-speed;
+            easing: ease-out-expo;
+        }
+    }
+
+    // Music Assistant's server address: the same, from the same Settings section.
+    gate48 := FadeGate {
+        show: AppState.show-music-assistant-server && !AppState.is-playing;
+    }
+
+    if gate48.mounted: MusicAssistantServerScreen {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        opacity: gate48.fade-opacity;
         animate opacity {
             duration: 200ms * AppState.settings-animation-speed;
             easing: ease-out-expo;
