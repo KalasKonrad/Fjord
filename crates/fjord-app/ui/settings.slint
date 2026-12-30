@@ -40,7 +40,8 @@
 //       Integrations Seerr enabled, Connect/Disconnect, then (connected) streaming region,
 //                    display/discover language, discover region, Manage Blocklist
 //                    (seerr-can-manage-blocklist); Music Assistant: off / Squeezelite / MPD, then the
-//                    server's address + how the link is doing (opens music_assistant.slint)
+//                    server's address + how the link is doing (opens music_assistant.slint) and Sign
+//                    In to it / Sign Out (ma_sign_in.slint; a confirm)
 //       Key Bindings rebind rows (keybinding-focused 0..N, positional; each shows its key and pad
 //                    buttons — a rebind takes a key or a pad button) + Reset to Defaults
 //       Advanced     hwdec, vf (grayed unless NVDEC), deinterlace; separate video surface
@@ -48,7 +49,7 @@
 //                    dithering off; early flush; cache secs/MB;
 //                    prewarm metadata/images; log level
 //     Dialogs        Key Bindings reset + rebind-collision confirms, Copy settings confirm,
-//                    Disconnect Seerr confirm
+//                    Disconnect Seerr confirm, Sign Out of Music Assistant confirm
 //   Row identity     every row has a stable string `key` = the constant in settings.rs (keep the
 //                    two lists in sync); a mouse click goes through AppState.settings-row-focused
 //                    (also a switch's toggle, a dropdown's opened, a button row's click — mouse = keys)
@@ -2117,6 +2118,65 @@ export component SettingsScreen inherits Rectangle {
                                 }
                             }
                         }
+
+                        if AppState.settings-row-shown("integrations.music_account"): Rectangle {
+                            border-radius: Theme.radius;
+                            background: AppState.settings-focused == "integrations.music_account" ? Theme.accent-muted
+                                : (int-ma-account-ta.has-hover ? Theme.surface : transparent);
+                            height: max(48px, int-ma-account-text.preferred-height + Theme.sp-sm);
+                            border-width: AppState.ring-width(int-ma-account-pulse.active, int-ma-account-ta.pressed || int-ma-account-pulse.pulsing);
+                            border-color: AppState.focus-color;
+                            animate border-width {
+                                duration: 90ms * AppState.settings-animation-speed;
+                                easing: ease-out-expo;
+                            }
+                            FocusHalo {
+                                glowing: int-ma-account-pulse.active;
+                                radius: Theme.radius;
+                            }
+
+                            int-ma-account-pulse := PressPulse {
+                                trigger: AppState.kb-activate-pulse;
+                                active: AppState.settings-focused == "integrations.music_account";
+                            }
+
+                            int-ma-account-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    AppState.settings-row-focused("integrations.music_account");
+                                    if AppState.ma-signed-in {
+                                        AppState.ma-sign-out-confirm-focused = 0;
+                                        AppState.show-ma-sign-out-confirm = true;
+                                    } else {
+                                        AppState.open-ma-sign-in();
+                                    }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: Theme.sp-md + Theme.sp-lg;
+                                padding-right: Theme.sp-md;
+                                int-ma-account-text := VerticalLayout {
+                                    alignment: center;
+                                    spacing: Theme.sp-2xs;
+                                    Text {
+                                        text: AppState.ma-signed-in ? "Sign Out of Music Assistant" : "Sign In to Music Assistant";
+                                        color: AppState.ma-signed-in ? Theme.error : Theme.text;
+                                        font-size: Theme.fs-base * AppState.text-scale;
+                                        font-weight: 600;
+                                        overflow: elide;
+                                    }
+
+                                    Text {
+                                        text: AppState.ma-signed-in ? "Signed in as " + AppState.ma-account + " — its music is on the Music page and in Search"
+                                            : "Its playlists, albums, favorites and search in Fjord, for this profile";
+                                        color: Theme.text-muted;
+                                        font-size: Theme.fs-sm * AppState.text-scale;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     // ── Advanced section ────────────────────────────────────────────────────────
@@ -2416,6 +2476,20 @@ export component SettingsScreen inherits Rectangle {
         }
         cancelled => {
             AppState.show-copy-settings-confirm = false;
+        }
+    }
+
+    if AppState.show-ma-sign-out-confirm: ConfirmDialog {
+        title: "Sign Out of Music Assistant?";
+        message: "Its rows, search and queue go away for this profile. Fjord stays a player you can pick in Music Assistant.";
+        confirm-label: "Sign Out";
+        focused: AppState.ma-sign-out-confirm-focused;
+        confirmed => {
+            AppState.ma-sign-out();
+            AppState.show-ma-sign-out-confirm = false;
+        }
+        cancelled => {
+            AppState.show-ma-sign-out-confirm = false;
         }
     }
 

@@ -46,6 +46,7 @@ pub(crate) fn reset_session_state(
     }
     s.client = None;
     s.seerr_client = None;
+    s.ma_account = None;
     crate::discover::clear_lists(&mut s);
     s.discover_landing_fetched = false;
     s.discover_filter_options_fetched = false;
@@ -230,6 +231,7 @@ pub(crate) fn reset_session_state(
         // ConnectSeerrScreen (the idle lock can catch it open): it would connect the next profile.
         g.set_show_connect_seerr(false);
         g.set_show_music_assistant_server(false);
+        crate::ma_library::reset(&g);
         g.set_connect_seerr_busy(false);
         g.set_connect_seerr_qc_polling(false);
         g.set_connect_seerr_qc_code(ss(""));

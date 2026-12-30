@@ -17,7 +17,9 @@
 //   Card sizes            SectionRow's default and the grid's cards scale with AppState.card-scale
 //                         (Settings → Interface → Card size); the dashboards pass dash-cw/-ch (scaled too)
 //   CardRows              the rows of a [DashRow] in row-order, scrolled by kb-y; `stagger` builds
-//                         them one row per frame (Discover — its first frame built every row at once);
+//                         them one row per frame (Discover, whose first frame built every row at once, and
+//                         the Music page with Music Assistant's rows); DashRow.source behind the title; also
+//                         Search's Music tab (browse.slint);
 //                         the count built is mirrored to AppState.discover-rows-mounted (ui_watch trace)
 //   DashboardView         Home, TV Shows, Movies, Collections and Music — one component: title bar,
 //                         the hero (HeroBand between title bar and rows when AppState.hero-active;
@@ -44,6 +46,8 @@ import {
 // ── Horizontal-scroll content row with title ──────────────────────────────────
 export component SectionRow inherits Rectangle {
     in property <string> section-title;
+    // Behind the title, muted: where the row is from (DashRow.source).
+    in property <string> source: "";
     in property <[CardItem]> items;
     in property <bool> section-focused: false;
     in property <int> focused-card: 0;
@@ -84,11 +88,20 @@ export component SectionRow inherits Rectangle {
         HorizontalLayout {
             padding-left: root.side;
             padding-right: root.side;
+            spacing: Theme.sp-sm;
+            alignment: start;
             Text {
                 text: section-title;
                 color: Theme.text;
                 font-size: Theme.fs-lg * AppState.text-scale;
                 font-weight: 700;
+            }
+
+            if root.source != "": Text {
+                text: root.source;
+                color: Theme.text-muted;
+                font-size: Theme.fs-md * AppState.text-scale;
+                vertical-alignment: center;
             }
         }
 
@@ -780,7 +793,7 @@ export component CardRows inherits Rectangle {
     }
     // Position of row s in row-order (99 = not shown); unrolled — Slint functions have no loops.
     pure function row-pos(s: int) -> int {
-        row-order.length > 0 && row-order[0] == s ? 0 : row-order.length > 1 && row-order[1] == s ? 1 : row-order.length > 2 && row-order[2] == s ? 2 : row-order.length > 3 && row-order[3] == s ? 3 : row-order.length > 4 && row-order[4] == s ? 4 : row-order.length > 5 && row-order[5] == s ? 5 : row-order.length > 6 && row-order[6] == s ? 6 : row-order.length > 7 && row-order[7] == s ? 7 : row-order.length > 8 && row-order[8] == s ? 8 : 99
+        row-order.length > 0 && row-order[0] == s ? 0 : row-order.length > 1 && row-order[1] == s ? 1 : row-order.length > 2 && row-order[2] == s ? 2 : row-order.length > 3 && row-order[3] == s ? 3 : row-order.length > 4 && row-order[4] == s ? 4 : row-order.length > 5 && row-order[5] == s ? 5 : row-order.length > 6 && row-order[6] == s ? 6 : row-order.length > 7 && row-order[7] == s ? 7 : row-order.length > 8 && row-order[8] == s ? 8 : row-order.length > 9 && row-order[9] == s ? 9 : 99
     }
     // The row at position k with the gap below it; 0 when there is none or it's empty.
     pure function slot-h(k: int) -> length {
@@ -788,7 +801,7 @@ export component CardRows inherits Rectangle {
     }
     pure function section-y(s: int) -> length {
         let p = row-pos(s);
-        Theme.sp-lg + (p > 0 ? slot-h(0) : 0px) + (p > 1 ? slot-h(1) : 0px) + (p > 2 ? slot-h(2) : 0px) + (p > 3 ? slot-h(3) : 0px) + (p > 4 ? slot-h(4) : 0px) + (p > 5 ? slot-h(5) : 0px) + (p > 6 ? slot-h(6) : 0px) + (p > 7 ? slot-h(7) : 0px)
+        Theme.sp-lg + (p > 0 ? slot-h(0) : 0px) + (p > 1 ? slot-h(1) : 0px) + (p > 2 ? slot-h(2) : 0px) + (p > 3 ? slot-h(3) : 0px) + (p > 4 ? slot-h(4) : 0px) + (p > 5 ? slot-h(5) : 0px) + (p > 6 ? slot-h(6) : 0px) + (p > 7 ? slot-h(7) : 0px) + (p > 8 ? slot-h(8) : 0px)
     }
 
     property <length> kb-y: AppState.focused-section < 0 ? 0px
@@ -822,6 +835,7 @@ export component CardRows inherits Rectangle {
                     y: 0;
                     width: parent.width;
                     section-title: root.rows[s].title;
+                    source: root.rows[s].source;
                     items: row-items(s);
                     section-focused: AppState.focused-section == s;
                     focused-card: root.focused-card;
@@ -865,6 +879,8 @@ export component DashboardView inherits Rectangle {
     in property <string> screen-title;
     in property <[DashRow]> rows;
     in property <[int]> row-order;
+    // One row per frame (CardRows): a page with more rows than the others have.
+    in property <bool> stagger: false;
 
     background: (AppState.video-behind-ui && AppState.has-background-player) ? transparent : Theme.bg;
 
@@ -873,7 +889,7 @@ export component DashboardView inherits Rectangle {
     pure function library-row-filled(k: int) -> bool {
         rows.length > k && !rows[k].discover && rows[k].items.length > 0
     }
-    property <bool> loading: !library-row-filled(0) && !library-row-filled(1) && !library-row-filled(2) && !library-row-filled(3) && !library-row-filled(4) && !library-row-filled(5) && !library-row-filled(6);
+    property <bool> loading: !library-row-filled(0) && !library-row-filled(1) && !library-row-filled(2) && !library-row-filled(3) && !library-row-filled(4) && !library-row-filled(5) && !library-row-filled(6) && !library-row-filled(7) && !library-row-filled(8) && !library-row-filled(9);
 
     // Dashboard hero, Background style (hero.slint): the picture behind everything below the title bar.
     if AppState.hero-active && AppState.hero-background && AppState.hero-target().id != "": HeroBackdrop {
@@ -929,6 +945,7 @@ export component DashboardView inherits Rectangle {
             focused-card: AppState.focused-card;
             view-h: self.height;
             loading: root.loading;
+            stagger: root.stagger;
             // A click syncs keyboard focus (Back returns to the clicked card).
             card-clicked(row, card) => {
                 AppState.focused-section = row;

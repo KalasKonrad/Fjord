@@ -24,7 +24,7 @@
 //                   tag, quality profile (row 0 = synthetic "Default")
 //   GenreItem / ProviderItem  Discover filter chips (genre: movie + TV id)
 //   StreamingProvider  request detail's "Currently Streaming On" entry
-//   QueueEntry      queue panel row
+//   QueueEntry      queue panel row (can-up/-down/-remove: which of its ▲ ▼ ✕ do something)
 //   LyricEntry      lyric line (start-ms 0 = no timestamps)
 //   BlocklistRow    Manage Blocklist row (no poster)
 //   ProfileTile / ProfileSection  profile picker tile and household row
@@ -365,11 +365,13 @@ export struct CardItem {
 }
 
 // One dashboard row (AppState.*-rows): its title, its cards, and whether they are Discover (TMDB)
-// cards — play and the context menu go through Discover for those.
+// cards — play and the context menu go through Discover for those. `source`: where they're from, when
+// that's not Jellyfin or Seerr (shown behind the title).
 export struct DashRow {
     title: string,
     items: [CardItem],
     discover: bool,
+    source: string,
 }
 
 // Discover (Seerr) request-detail screen only — one row per TV season.
@@ -434,6 +436,9 @@ export struct QueueEntry {
     artist: string,    // album artist or series name; empty for video
     is-current: bool,      // true when this is the currently playing item
     is-queued: bool,      // true for context-menu queue rows (play after the playlist)
+    can-up: bool,         // its ▲ ▼ ✕ do something
+    can-down: bool,
+    can-remove: bool,
     poster-id: string,    // ID used for poster fetch (album_art_id for audio, item id for video)
     has-poster: bool,
     poster: image,

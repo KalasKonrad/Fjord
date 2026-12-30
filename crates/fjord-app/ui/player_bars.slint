@@ -12,7 +12,8 @@
 //                      (slots fixed per button; keys/global.rs BAR_ORDER = the visual order)
 //                      (the bars' elements are `in-bar` / bar-ring-width: they stay lit while the
 //                      rest of the window hides its focus, AppState.bar-focus)
-//   QueuePanel         right-side queue overlay ("Queue N of M", Clear All → ConfirmDialog)
+//   QueuePanel         right-side queue overlay ("Queue N of M", Clear All → ConfirmDialog); the focused or
+//                      hovered row has ▲ ▼ ✕ (queue-panel-col), as far as it may be changed
 //   LyricsView         lyrics overlay, active line highlighted and kept in view; both end above the
 //                      key-hint strip (AppState.hint-bar-h)
 //   Mouse = keys       a MusicPlayerBar button's click sets music-bar-focused to its slot first
@@ -568,7 +569,7 @@ export component QueuePanel inherits Rectangle {
 
                     Text {
                         text: {
-                            let n = AppState.queue-items.length;
+                            let n = AppState.queue-items.length + AppState.queue-more;
                             let c = AppState.queue-panel-cursor;
                             "Queue — " + (max(c, 0) + 1) + " of " + n
                         }
@@ -660,12 +661,16 @@ export component QueuePanel inherits Rectangle {
                             height: 56px;
                             mouse-cursor: MouseCursor.pointer;
                             double-clicked => { AppState.queue-jump(entry.index); }
-                            clicked => { AppState.queue-panel-cursor = i; }
+                            clicked => {
+                                AppState.queue-panel-cursor = i;
+                                AppState.queue-panel-col = 0;
+                            }
+                            property <bool> focused: i == AppState.queue-panel-cursor;
 
                             Rectangle {
                                 height: parent.height;
                                 background: entry.is-current ? Theme.row-current
-                                    : i == AppState.queue-panel-cursor ? Theme.surface-overlay
+                                    : row-ta.focused ? Theme.surface-overlay
                                     : row-ta.has-hover ? Theme.row-hover
                                     : transparent;
                                 border-width: AppState.ring-width(row-pulse.active, row-ta.pressed || row-pulse.pulsing);
@@ -680,37 +685,40 @@ export component QueuePanel inherits Rectangle {
 
                                 row-pulse := PressPulse {
                                     trigger: AppState.kb-activate-pulse;
-                                    active: i == AppState.queue-panel-cursor;
+                                    active: row-ta.focused && AppState.queue-panel-col == 0;
                                 }
 
                                 HorizontalLayout {
                                     padding-left: Theme.sp-md;
                                     padding-right: Theme.sp-md;
                                     spacing: Theme.sp-md;
-                                    alignment: center;
 
                                     // Album art thumbnail (40×40)
                                     Rectangle {
                                         width: 40px;
-                                        height: 40px;
-                                        border-radius: Theme.radius;
-                                        background: Theme.surface-overlay;
-                                        clip: true;
-                                        if entry.has-poster: Image {
-                                            width: parent.width;
-                                            height: parent.height;
-                                            image-fit: cover;
-                                            source: entry.poster;
-                                        }
-                                        if !entry.has-poster: Text {
-                                            text: "♫";
-                                            font-family: "Noto Sans Symbols 2";
-                                            color: Theme.text-subtle;
-                                            font-size: Theme.fs-xl * AppState.text-scale;
-                                            vertical-alignment: center;
-                                            horizontal-alignment: center;
-                                            width: parent.width;
-                                            height: parent.height;
+
+                                        Rectangle {
+                                            width: 40px;
+                                            height: 40px;
+                                            border-radius: Theme.radius;
+                                            background: Theme.surface-overlay;
+                                            clip: true;
+                                            if entry.has-poster: Image {
+                                                width: parent.width;
+                                                height: parent.height;
+                                                image-fit: cover;
+                                                source: entry.poster;
+                                            }
+                                            if !entry.has-poster: Text {
+                                                text: "♫";
+                                                font-family: "Noto Sans Symbols 2";
+                                                color: Theme.text-subtle;
+                                                font-size: Theme.fs-xl * AppState.text-scale;
+                                                vertical-alignment: center;
+                                                horizontal-alignment: center;
+                                                width: parent.width;
+                                                height: parent.height;
+                                            }
                                         }
                                     }
 
@@ -747,6 +755,49 @@ export component QueuePanel inherits Rectangle {
                                             overflow: elide;
                                         }
                                     }
+
+                                    // The row's buttons, as far as it can be moved or taken out.
+                                    if (row-ta.focused || row-ta.has-hover) && (entry.can-up || entry.can-down || entry.can-remove): HorizontalLayout {
+                                        spacing: Theme.sp-xs;
+                                        padding-top: 13px;
+                                        padding-bottom: 13px;
+
+                                        IconCircleButton {
+                                            size: 30px;
+                                            icon: "▲";
+                                            opacity: entry.can-up ? 1 : 0.35;
+                                            kbd-focused: row-ta.focused && AppState.queue-panel-col == 1;
+                                            clicked => {
+                                                AppState.queue-panel-cursor = i;
+                                                AppState.queue-panel-col = entry.can-up ? 1 : 0;
+                                                AppState.queue-move(entry.index, -1);
+                                            }
+                                        }
+
+                                        IconCircleButton {
+                                            size: 30px;
+                                            icon: "▼";
+                                            opacity: entry.can-down ? 1 : 0.35;
+                                            kbd-focused: row-ta.focused && AppState.queue-panel-col == 2;
+                                            clicked => {
+                                                AppState.queue-panel-cursor = i;
+                                                AppState.queue-panel-col = entry.can-down ? 2 : 0;
+                                                AppState.queue-move(entry.index, 1);
+                                            }
+                                        }
+
+                                        IconCircleButton {
+                                            size: 30px;
+                                            icon: "✕";
+                                            opacity: entry.can-remove ? 1 : 0.35;
+                                            kbd-focused: row-ta.focused && AppState.queue-panel-col == 3;
+                                            clicked => {
+                                                AppState.queue-panel-cursor = i;
+                                                AppState.queue-panel-col = entry.can-remove ? 3 : 0;
+                                                AppState.queue-remove(entry.index);
+                                            }
+                                        }
+                                    }
                                 }
 
                                 // Bottom separator (skip last row)
@@ -759,7 +810,7 @@ export component QueuePanel inherits Rectangle {
                                 }
 
                                 // Focused-row left accent stripe
-                                if i == AppState.queue-panel-cursor: Rectangle {
+                                if row-ta.focused: Rectangle {
                                     x: 0;
                                     y: 0;
                                     width: 3px;
@@ -767,6 +818,15 @@ export component QueuePanel inherits Rectangle {
                                     background: Theme.accent;
                                 }
                             }
+                        }
+
+                        if AppState.queue-more > 0: Text {
+                            height: 40px * AppState.text-scale;
+                            text: "and " + AppState.plural(AppState.queue-more, "more song", "more songs");
+                            color: Theme.text-muted;
+                            font-size: Theme.fs-md * AppState.text-scale;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
                         }
                     }
                 }
@@ -776,7 +836,8 @@ export component QueuePanel inherits Rectangle {
 
     if AppState.show-queue-clear-confirm: ConfirmDialog {
         title: "Clear Queue?";
-        message: "Remove every upcoming track from the queue? This can't be undone.";
+        message: AppState.queue-on-server ? "Remove every song from the queue? The music stops, and this can't be undone."
+            : "Remove every upcoming track from the queue? This can't be undone.";
         confirm-label: "Clear All";
         focused: AppState.queue-clear-confirm-focused;
         confirmed => {

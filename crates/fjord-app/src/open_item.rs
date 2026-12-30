@@ -2,7 +2,8 @@
 //   Page / page_for   which page a Jellyfin item type opens — the one table (unit-tested)
 //   open_item         opens an item's page: Series, Season (its series id from the server when
 //                     the caller doesn't know it), BoxSet → collection, MusicAlbum / Playlist →
-//                     the album page, MusicArtist, Person, anything else → the detail page
+//                     the album page, MusicArtist, Person, anything else → the detail page;
+//                     Music Assistant's things ("ma:" ids) → ma_library::pages
 //   wire              AppState.open-detail(id, type) → open_item — every "open this item" goes
 //                     through it: card click/Enter in grids and rows, View Details, filmographies,
 //                     the artist grid, the dashboards' collection cards
@@ -55,6 +56,10 @@ pub(crate) fn open_item(
     ww: &slint::Weak<MainWindow>,
     rt: &tokio::runtime::Handle,
 ) {
+    if let Some(address) = crate::ma_library::uri(&id) {
+        crate::ma_library::pages::open(&crate::ma_library::Ctx::new(state, ww, rt), address);
+        return;
+    }
     let page = page_for(item_type);
     debug!("open_item({id}, {item_type}) → {page:?}");
     let (state, ww, rt) = (Arc::clone(state), ww.clone(), rt.clone());

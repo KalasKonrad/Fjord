@@ -3215,6 +3215,36 @@ First try on the HTPC: "no server answered". The HTPC and the server are in two 
 
 Tested with the real server: from the HTPC, with ufw on, nothing by broadcast, the right address by name in 0.04–0.09 s (about 1 s when asked again at once: the server answers a repeated question at most once a second); from the dev machine, in the server's network, both.
 
+### The music area: Music Assistant's library, search and queue in Fjord (2026-12-30, branch `release-0.6.0`)
+
+Step 2 of the streaming music (PLAN → 0.6.0). Fjord already was a player there; now a person signs in from Fjord and picks the music in Fjord. Each Fjord profile has its own account, so everybody sees their own playlists and favorites. Without an account everything stays as it was.
+
+**The crate** (`fjord-music-assistant`): `api.rs` sends single commands (`POST /api` with the token), `events.rs` listens on `/ws` for what changed, `items.rs` reads the answers leniently. Checked in the server's source and against a server of our own (2.11.3, made-up songs, in a network namespace without a way out):
+- Signing in gives a short token; with it Fjord makes one of its own (`auth/token/create`, listed there under Fjord's name) and signs the short one out. A dead token is HTTP 401 with error 20, 21 or 23.
+- A song's place in a playlist (`position`) counts from 1, and so does `remove_playlist_tracks`; given the song's address too, the server refuses when another song is there by now. A playlist that comes from an `.m3u` file isn't editable, so the picker leaves it out.
+- `play_media` with `option` play / next / add / replace; `start_item` starts an album or playlist in the middle.
+- The queue's id is the player's id. `move_item` wants a shift, not a place, and refuses everything up to `last_locked_index` (what plays and what the player already has). `clear` stops the music. A queue with `active: false` isn't what the player plays.
+- When a queue ends, the server goes on with similar songs by itself (`autoplay_enabled`, its default).
+- Covers come through `/imageproxy/<64 hex digits>`; the id is checked again before it becomes a file name.
+
+**Its things are ordinary Fjord items.** Their id is `ma:` + the server's address of it, their types are Jellyfin's (MusicAlbum, Playlist, MusicArtist, Audio). So cards, pages, the options menu, the hero and the row editor are the same ones, and every handler that opens, plays, queues or changes an item asks `ma_library::uri(&id)` first and hands it over. Never send such an id to Jellyfin.
+
+**An answer counts only for the account that asked** (`ma_library::ask`): after a profile switch or a sign-out it's dropped. A 401 signs the profile out in Fjord too.
+
+**What the first runs in the real window showed** (the app driven by a script in offscreen rendering, against that server):
+- At a song change the progress bar jumped to the end for some seconds: the server still names the previous song's place. Another start than the known one counts only when the server says it twice (`Stream::on_position`).
+- The UI froze for 390 ms when a song ended: `tear_down_player` asked mpv for the place, which only an item from Jellyfin needs.
+- Search kept showing the last search's list after it was left with Back: `browse_populated` said the list was complete. It counts as not built once something was searched.
+- Search's rows had no height: their area stood in a layout with nothing in it that has a size. It lies beside the layout now, with a size of its own.
+- **After 30 s of pause the server stops the player** (`pause_timeout`), and the music bar went away with it. Now the song stays, paused, on what mpv has of it (`Stream.held`), and Play sends the server "play" (`Report::PlayOn`): it opens a new stream from the place it kept. Only over Squeezelite: MPD has no way to ask.
+- Clear All in a pause would have looked like that stop, so Fjord ends its own playback once the server emptied the queue.
+
+**The queue panel** draws both queues. ▲ ▼ ✕ are on the focused row and the one under the mouse (`queue-panel-col` 1–3, Right/Left). A change is shown at once and then asked for; the server's own answer corrects it. The panel lists 100 songs and says how many more there are. For Jellyfin's queue, taking a song out used to rebuild the shuffled order; both changes now keep it (`swap_upcoming`, `remove_from_playlist`).
+
+**Signing in over the internet:** a typed address without a scheme is tried over http first only when it's one at home, over https first otherwise. A server that sends http on to https is talked to there from the start, so the password never goes over http first, and the client follows no redirects after that.
+
+**Tested:** unit tests for the crate (a stand-in server that records what it's asked) and the app (dialog, keys through Search and the queue panel, menu rows, the pause with the real mpv); by script against the test server: signing in and out, all rows, pages, menu, playlists, search, the queue by keys and mouse, a song change, a pause of 35 s. Not live-tested with the user's own server, Spotify, or on the HTPC.
+
 ### The Resume button's width (2026-12-24, branch `release-0.5.3`)
 
 Found in the screenshots for the night blue look: "Resume from 0:42:10" ran from edge to edge of its button. Every `FjordButton` has a fixed or a layout's width except this one, whose label varies: it got its layout's preferred width, which has no padding. `FjordButton.label-width` (icon + text) lets a button size itself by its label; Resume is that + 2 × `sp-lg`, about Play's margins. Padding inside `FjordButton` instead would have squeezed the buttons with a tight fixed width.

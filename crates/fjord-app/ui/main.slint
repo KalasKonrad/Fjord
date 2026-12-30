@@ -26,7 +26,8 @@
 //                 Detail, RequestDetail, RequestOptions, Calendar, Blocklist, Person, drawn in the
 //                 order they were opened (z = AppState *-z, keys::open_screen); the Up Next banner
 //                 (gate29, outside the fullscreen player); NowPlaying, ContextMenu, PlaylistPicker,
-//                 SidebarProfileMenu, ConnectSeerr, MusicAssistantServer, ManageProfiles, DashboardRows, ProfileEdit,
+//                 SidebarProfileMenu, ConnectSeerr, MusicAssistantServer, MaSignIn, ManageProfiles, DashboardRows,
+//                 ProfileEdit,
 //                 RememberLoginConfirm, BonfireGroup, BonfireAdmin, Sign Out confirm, Cancel
 //                 Request confirm, QueuePanel, LyricsView, VolumeOverlay, the KeyHintPill
 //                 (AppState.key-hints), Toast (4 s), screensaver (gate47: Theme.blackout over everything while AppState.screensaver-active)
@@ -93,6 +94,7 @@ import { AlbumScreen } from "album.slint";
 import { ArtistScreen } from "artist.slint";
 import { ConnectSeerrScreen } from "connect_seerr.slint";
 import { MusicAssistantServerScreen } from "music_assistant.slint";
+import { MaSignInScreen } from "ma_sign_in.slint";
 import { DiscoverScreen } from "discover.slint";
 import {
     RequestDetailScreen,
@@ -423,6 +425,7 @@ export component MainWindow inherits Window {
             screen-title: "Music";
             rows: AppState.music-rows;
             row-order: AppState.music-row-order;
+            stagger: AppState.ma-signed-in;
             opacity: nav-fade;
             animate opacity {
                 duration: 200ms * AppState.settings-animation-speed;
@@ -837,6 +840,23 @@ export component MainWindow inherits Window {
         width: parent.width;
         height: parent.height;
         opacity: gate48.fade-opacity;
+        animate opacity {
+            duration: 200ms * AppState.settings-animation-speed;
+            easing: ease-out-expo;
+        }
+    }
+
+    // Signing in to Music Assistant, likewise.
+    gate49 := FadeGate {
+        show: AppState.show-ma-sign-in && !AppState.is-playing;
+    }
+
+    if gate49.mounted: MaSignInScreen {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        opacity: gate49.fade-opacity;
         animate opacity {
             duration: 200ms * AppState.settings-animation-speed;
             easing: ease-out-expo;

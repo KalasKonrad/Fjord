@@ -11,7 +11,8 @@
 //                             Left/Right pick, Enter confirms the focused button, Back closes
 //   remember_login_confirm_keys / profile_edit_keys / playlist_picker_keys / loading_keys /
 //   rebind_keys / library_tab_keys  the tiers that aren't a one-line call into overlays.rs etc.
-//                             (loading_keys: Back while a page loads = page_open::cancel)
+//                             (loading_keys: Back while a page loads = page_open::cancel); Music
+//                             Assistant's sign-in and address dialogs are overlays.rs's
 // ─────────────────────────────────────────────────────────────────────────────
 use super::*;
 
@@ -73,6 +74,11 @@ pub(crate) const RAW_TIERS: &[RawTier] = &[
         "Music Assistant server",
         |g, _| g.get_show_music_assistant_server() && !g.get_is_playing(),
         |g, k, _, _| handle_music_assistant_server_keys(g, k.key, k.ctrl),
+    ),
+    (
+        "Music Assistant sign-in",
+        |g, _| g.get_show_ma_sign_in() && !g.get_is_playing(),
+        |g, k, _, _| handle_ma_sign_in_keys(g, k.key, k.ctrl),
     ),
     (
         "remember-login confirm",

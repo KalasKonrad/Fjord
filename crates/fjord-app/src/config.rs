@@ -34,15 +34,15 @@
 //                   scroll/animation_speed_pct, ui_font_family, onscreen_keyboard_enabled,
 //                   key_hints, library_source,
 //                   Seerr connection (seerr_enabled/_url/_auth_method/_api_key/
-//                   _session_cookie), Discover filters (genres by name, providers by id), Request
+//                   _session_cookie), Music Assistant account (ma_url/_token/_user), Discover filters (genres by name, providers by id), Request
 //                   Options' remembered choices; remember_login (false → never resumed silently,
 //                   StartupGate::RequireLogin); Bonfire: is_bonfire/master_user_id/has_pin/
 //                   lockout_minutes, is_group_account/synced_via (group accounts, see
 //                   profile.rs::is_true_master), bonfire_linked_roots
 //   Config          { device, profiles, active_profile_id } — active()/active_mut() are the ONLY
 //                   way to read/write a profile-scoped field. Adding a setting: add it to Config
-//                   only (FjordState.config is the copy). token/seerr_api_key/seerr_session_cookie
-//                   are encrypted at rest (load_config/save_config, secrets.rs)
+//                   only (FjordState.config is the copy). token/seerr_api_key/seerr_session_cookie/
+//                   ma_token are encrypted at rest (load_config/save_config, secrets.rs)
 //   LegacyConfig/migrate_legacy_config  the old flat shape + its one-time migration
 //   repair_bonfire_profile_corruption  self-heals profiles written by an old, unguarded Bonfire sync
 //   FjordState      runtime state (never persisted as a whole): config (canonical), client,
@@ -946,6 +946,15 @@ pub(crate) struct ProfileSettings {
     #[serde(default)]
     pub seerr_session_cookie: String,
 
+    // ── Music Assistant account (ma_library/login.rs): the address its API answered at, this
+    // person's token (encrypted at rest like the Seerr ones) and name there. Empty = not signed in.
+    #[serde(default)]
+    pub ma_url: String,
+    #[serde(default)]
+    pub ma_token: String,
+    #[serde(default)]
+    pub ma_user: String,
+
     // ── Trailer quality (Settings → Playback): every YouTube trailer ───────────
     // "Best"|"1080p"|"720p"|"480p" — display-ready, mapped to an mpv
     // ytdl-format string by main.rs::trailer_ytdl_format.
@@ -1102,6 +1111,9 @@ impl Default for ProfileSettings {
             seerr_auth_method: String::new(),
             seerr_api_key: String::new(),
             seerr_session_cookie: String::new(),
+            ma_url: String::new(),
+            ma_token: String::new(),
+            ma_user: String::new(),
             trailer_quality: default_trailer_quality(),
             discover_filter_type: String::new(),
             discover_filter_genre_names: Vec::new(),
@@ -1474,6 +1486,9 @@ fn migrate_legacy_config(l: LegacyConfig) -> Config {
         seerr_auth_method: l.seerr_auth_method,
         seerr_api_key: l.seerr_api_key,
         seerr_session_cookie: l.seerr_session_cookie,
+        ma_url: String::new(),
+        ma_token: String::new(),
+        ma_user: String::new(),
         trailer_quality: l.trailer_quality,
         discover_filter_type: l.discover_filter_type,
         discover_filter_genre_names: l.discover_filter_genre_names,
@@ -1743,7 +1758,7 @@ fn repair_bonfire_profile_corruption(profiles: &mut [ProfileSettings]) -> bool {
 
 // Loads config.json: the current (device/profiles) shape first, else the old flat
 // `LegacyConfig`, migrated forward and re-saved once. Every profile's token /
-// seerr_api_key / seerr_session_cookie is decrypted here (encrypted at rest, see
+// seerr_api_key / seerr_session_cookie / ma_token is decrypted here (encrypted at rest, see
 // secrets.rs), so the rest of the app reads plain strings. `device_id` stays
 // plaintext: it's the key material, not a bearer credential.
 /// Settings → Advanced log level, for main() before logging exists: read straight from
@@ -1778,6 +1793,7 @@ fn map_secrets(cfg: &mut Config, f: fn(&str, &[u8; 32]) -> String) {
             &mut p.token,
             &mut p.seerr_api_key,
             &mut p.seerr_session_cookie,
+            &mut p.ma_token,
         ] {
             *secret = f(secret, &key);
         }
@@ -2294,6 +2310,9 @@ pub(crate) struct FjordState {
     // successful Connect Seerr flow. None = not connected; a 401 (session auth only —
     // API keys don't expire) resets it to None (discover's re-auth handling).
     pub seerr_client: Option<Arc<fjord_seerr::SeerrClient>>,
+    // This profile's Music Assistant account while it's signed in and Music Assistant is on
+    // (ma_library::restart). Compare with `ma_library::is_current` after an await.
+    pub ma_account: Option<Arc<crate::ma_library::Account>>,
     // Guards the Discover landing rows (Trending/Popular/Upcoming) so they're
     // fetched once per session on first arrival, not on every nav switch back
     // to the tab. Reset to false on sign-out and whenever the Seerr
@@ -2526,6 +2545,7 @@ impl FjordState {
             prewarm_image_done: 0,
             prewarm_image_summary: String::new(),
             seerr_client: None,
+            ma_account: None,
             discover_landing_fetched: false,
             discover_search_page: 0,
             discover_search_total_pages: 0,
@@ -3113,6 +3133,7 @@ mod tests {
             token: format!("login of {id}"),
             seerr_api_key: seerr.into(),
             seerr_session_cookie: format!("connect.sid={id}"),
+            ma_token: format!("music of {id}"),
             ..Default::default()
         };
         let mut cfg = Config::default();
@@ -3122,7 +3143,7 @@ mod tests {
         let mut on_disk = cfg.clone();
         map_secrets(&mut on_disk, crate::secrets::encrypt);
         let json = serde_json::to_string(&on_disk).unwrap();
-        for secret in ["login of", "seerr key", "connect.sid"] {
+        for secret in ["login of", "seerr key", "connect.sid", "music of"] {
             assert!(!json.contains(secret), "{secret:?} is readable in the file");
         }
 
@@ -3132,6 +3153,7 @@ mod tests {
             assert_eq!(is.token, was.token);
             assert_eq!(is.seerr_api_key, was.seerr_api_key);
             assert_eq!(is.seerr_session_cookie, was.seerr_session_cookie);
+            assert_eq!(is.ma_token, was.ma_token);
         }
         assert_eq!(loaded.profiles.len(), 2);
     }

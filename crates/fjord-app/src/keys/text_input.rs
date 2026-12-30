@@ -5,7 +5,8 @@
 //   onscreen_keyboard_move_row  Up/Down across QwertyKeyboard's centered rows of different
 //                      lengths: nearest key by on-screen position
 //   handle_library_search / handle_browse_search  raw-key pre-dispatch for the drawn search fields
-//                      (typing, caret keys, Enter opens the on-screen keyboard)
+//                      (typing, caret keys, Enter opens the on-screen keyboard; Search's Down →
+//                      browse::leave_field_down)
 //   handle_discover_search  same for Discover's search field (bypasses the Action/KeyMap
 //                      lookup): typing/Backspace, caret keys (Left/Right/Home/End, Delete);
 //                      Up/Down enter the filter bar; Enter opens the on-screen keyboard; Left on
@@ -130,10 +131,7 @@ pub(crate) fn handle_browse_search(key: &str, ctrl: bool, window: &crate::MainWi
             true
         }
         k if k == key::DOWN => {
-            g.set_browse_header_focused(false);
-            if g.get_media_items().row_count() > 0 {
-                g.set_current_item(0);
-            }
+            crate::browse::leave_field_down(&g);
             true
         }
         // Enter opens the on-screen keyboard (Down moves into the list); hand-drawn field, no

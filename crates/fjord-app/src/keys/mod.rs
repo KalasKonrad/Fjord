@@ -8,6 +8,7 @@
 //     global     GLOBAL_SHORTCUTS: Quit/fullscreen/resume/queue/Now Playing/music/bar focus (+ KeyCtx)
 //     library    library grid dispatch
 //     player     player, queue panel and Now Playing dispatch
+//     (Search: its Music tab's rows are a dashboard's, the rest is browse::handle_key)
 //     page_header  the album and artist pages' shared header (← Back, ▶ Play All + ♥, bio)
 //     text_input on-screen keyboard opener/cursor math, drawn search fields, playlist picker
 //   key          Slint key string constants
@@ -387,6 +388,18 @@ pub(crate) fn handle_key(
             let Some(action) = action else {
                 return false;
             };
+            // The Music tab's rows are a dashboard's; Back and the search key are the page's.
+            if g.get_focused_section() >= 0 && !matches!(action, Action::Back | Action::SearchJump)
+            {
+                if dispatch_dashboard(&action, repeat, window) {
+                    return true;
+                }
+                if action == Action::Up {
+                    crate::browse::leave_results_up(&g);
+                    return true;
+                }
+                return focus_bar_on_down(&action, window);
+            }
             crate::browse::handle_key(&action, &g)
                 || focus_bar_on_up(&action, window)
                 || focus_bar_on_down(&action, window)

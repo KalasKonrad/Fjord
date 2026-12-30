@@ -1,0 +1,279 @@
+// ── fjord-app · ma_sign_in.slint ─────────────────────────────────────────────
+//   MaSignInScreen      a profile's sign-in to the Music Assistant server (Settings → Integrations), a
+//                       free-floating overlay like ConnectSeerrScreen: the address, two ways to sign in
+//                       (user name and password | a token made in Music Assistant), Sign In, ✕. The
+//                       texts live in AppState (ma-sign-in-*), so ma_library/login.rs reads them itself.
+//   DialogField         one of its text fields: native focus and own keys, by the zone it stands for; Enter
+//                       opens the on-screen keyboard, or goes on (the last field signs in) with that off
+//   FieldKeys           a key of the on-screen keyboard on its way to the field that has it
+//   D-pad zones         ma-sign-in-zone / -zones (app_state.slint): -1 ✕, 0 the address, 1 the two ways
+//                       (Left/Right), 2 user name or token, 3 password, 4 Sign In; moved by
+//                       ma-sign-in-step (Rust), the buttons' keys in keys/overlays.rs
+// ─────────────────────────────────────────────────────────────────────────────
+import { Theme } from "theme.slint";
+import { AppState } from "app_state.slint";
+import {
+    FjordButton,
+    FieldFocusWrap,
+    TabButton,
+    QwertyKeyboard,
+} from "widgets.slint";
+import { LineEdit } from "std-widgets.slint";
+
+global FieldKeys {
+    in-out property <string> key;
+    in-out property <int> seq;
+}
+
+component DialogField inherits FieldFocusWrap {
+    in property <int> zone;
+    // The on-screen keyboard's name for this field.
+    in property <string> target;
+    in property <string> placeholder;
+    in property <bool> secret: false;
+    // Enter without the on-screen keyboard signs in instead of going to the next field.
+    in property <bool> last: false;
+    in-out property <string> text <=> input.text;
+
+    focused: AppState.show-onscreen-keyboard && AppState.onscreen-keyboard-target == root.target;
+
+    input := LineEdit {
+        x: 2px;
+        y: 2px;
+        width: parent.width - 4px;
+        height: parent.height - 4px;
+        placeholder-text: root.placeholder;
+        input-type: root.secret ? InputType.password : InputType.text;
+        changed has-focus => {
+            if self.has-focus {
+                AppState.ma-sign-in-zone = root.zone;
+                if AppState.show-onscreen-keyboard {
+                    AppState.onscreen-keyboard-target = root.target;
+                    AppState.onscreen-keyboard-cursor = AppState.onscreen-keyboard-done-cursor;
+                }
+            }
+        }
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                AppState.close-ma-sign-in();
+                return accept;
+            }
+            if event.text == Key.UpArrow {
+                AppState.ma-sign-in-step(-1);
+                return accept;
+            }
+            if event.text == Key.DownArrow {
+                AppState.ma-sign-in-step(1);
+                return accept;
+            }
+            if event.text == Key.Return {
+                if !AppState.open-onscreen-keyboard(root.target) {
+                    if root.last {
+                        AppState.ma-sign-in-submit();
+                    } else {
+                        AppState.ma-sign-in-step(1);
+                    }
+                }
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    // The zone moved here (also: mounted while it's already here).
+    property <int> _zone: AppState.ma-sign-in-zone;
+    changed _zone => {
+        if _zone == root.zone {
+            input.focus();
+        }
+    }
+    init => {
+        if AppState.ma-sign-in-zone == root.zone {
+            input.focus();
+        }
+    }
+
+    property <int> _key: FieldKeys.seq;
+    changed _key => {
+        if AppState.onscreen-keyboard-target == root.target {
+            let r = AppState.onscreen-keyboard-edit(input.text, AppState.onscreen-keyboard-caret, FieldKeys.key);
+            input.text = r.text;
+            AppState.onscreen-keyboard-caret = r.caret;
+            input.set-selection-offsets(r.byte, r.byte);
+        }
+    }
+    // It takes the keys back when the on-screen keyboard closes.
+    property <bool> _keyboard: AppState.show-onscreen-keyboard;
+    changed _keyboard => {
+        if !_keyboard && AppState.show-ma-sign-in && AppState.onscreen-keyboard-target == root.target {
+            input.focus();
+        }
+    }
+}
+
+export component MaSignInScreen inherits Rectangle {
+    background: Theme.scrim-strong;
+
+    pure function has-keyboard() -> bool {
+        AppState.show-onscreen-keyboard && (AppState.onscreen-keyboard-target == "ma-address"
+            || AppState.onscreen-keyboard-target == "ma-user" || AppState.onscreen-keyboard-target == "ma-password"
+            || AppState.onscreen-keyboard-target == "ma-token")
+    }
+
+    function type-key(k: string) {
+        if k == "done" {
+            AppState.show-onscreen-keyboard = false;
+        } else {
+            FieldKeys.key = k;
+            FieldKeys.seq += 1;
+        }
+    }
+
+    function pick-method(method: int) {
+        AppState.ma-sign-in-zone = 1;
+        AppState.ma-sign-in-method = method;
+        AppState.ma-sign-in-error = "";
+        // The keyboard may have been typing into the other way's field, which is gone now.
+        if AppState.onscreen-keyboard-target != "ma-address" {
+            AppState.show-onscreen-keyboard = false;
+        }
+        AppState.refocus();
+    }
+
+    TouchArea {
+        clicked => { AppState.close-ma-sign-in(); }
+    }
+
+    card := Rectangle {
+        width: min(460px * AppState.text-scale, parent.width - 48px);
+        height: inner.preferred-height;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        background: Theme.surface;
+        border-radius: Theme.radius-lg;
+        drop-shadow-blur: 28px;
+        drop-shadow-color: Theme.shadow;
+
+        // Clicks on the card don't reach the backdrop.
+        TouchArea { }
+
+        inner := VerticalLayout {
+            padding: Theme.sp-xl;
+            spacing: Theme.sp;
+
+            HorizontalLayout {
+                alignment: space-between;
+                Text {
+                    text: "Sign In to Music Assistant";
+                    color: Theme.text;
+                    font-size: Theme.fs-2xl * AppState.text-scale;
+                    font-weight: 700;
+                }
+
+                FjordButton {
+                    text: "";
+                    icon-left: "✕";
+                    width: 32px * AppState.text-scale;
+                    height: 32px;
+                    kbd-focused: AppState.ma-sign-in-zone == -1;
+                    clicked => { AppState.close-ma-sign-in(); }
+                }
+            }
+
+            Text {
+                text: "For this profile: its playlists, albums and favorites from Music Assistant, and search in all its music services.";
+                color: Theme.text-muted;
+                font-size: Theme.fs-sm * AppState.text-scale;
+                wrap: word-wrap;
+            }
+
+            DialogField {
+                zone: 0;
+                target: "ma-address";
+                placeholder: "Address  (empty = found automatically)";
+                text <=> AppState.ma-sign-in-address;
+            }
+
+            HorizontalLayout {
+                spacing: Theme.sp-sm;
+                TabButton {
+                    label: "Password";
+                    active: AppState.ma-sign-in-method == 0;
+                    kbd-focused: AppState.ma-sign-in-zone == 1;
+                    clicked => { root.pick-method(0); }
+                }
+
+                TabButton {
+                    label: "Token";
+                    active: AppState.ma-sign-in-method == 1;
+                    kbd-focused: AppState.ma-sign-in-zone == 1;
+                    clicked => { root.pick-method(1); }
+                }
+            }
+
+            if AppState.ma-sign-in-method == 0: DialogField {
+                zone: 2;
+                target: "ma-user";
+                placeholder: "User name in Music Assistant";
+                text <=> AppState.ma-sign-in-user;
+            }
+            if AppState.ma-sign-in-method == 0: DialogField {
+                zone: 3;
+                target: "ma-password";
+                placeholder: "Password";
+                secret: true;
+                last: true;
+                text <=> AppState.ma-sign-in-password;
+            }
+            if AppState.ma-sign-in-method == 1: Text {
+                text: "For an account without a password of its own, such as one from Home Assistant: open your profile in Music Assistant, make a long-lived token and type it here.";
+                color: Theme.text-muted;
+                font-size: Theme.fs-sm * AppState.text-scale;
+                wrap: word-wrap;
+            }
+            if AppState.ma-sign-in-method == 1: DialogField {
+                zone: 2;
+                target: "ma-token";
+                placeholder: "Token";
+                secret: true;
+                last: true;
+                text <=> AppState.ma-sign-in-token;
+            }
+
+            FjordButton {
+                text: AppState.ma-sign-in-busy ? "Signing in…" : "Sign In";
+                enabled: !AppState.ma-sign-in-busy;
+                kbd-focused: AppState.ma-sign-in-zone == 4;
+                clicked => {
+                    AppState.ma-sign-in-zone = 4;
+                    AppState.refocus();
+                    AppState.ma-sign-in-submit();
+                }
+            }
+
+            if AppState.ma-sign-in-error != "": Text {
+                text: AppState.ma-sign-in-error;
+                color: Theme.error;
+                font-size: Theme.fs-sm * AppState.text-scale;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    if root.has-keyboard() && AppState.settings-onscreen-keyboard-enabled: QwertyKeyboard {
+        x: (parent.width - self.width) / 2;
+        y: min(card.y + card.height + 16px, parent.height - self.height - 16px);
+        cursor: AppState.onscreen-keyboard-cursor;
+        active: AppState.show-onscreen-keyboard;
+        key-pressed(k) => { root.type-key(k); }
+    }
+
+    // A real keyboard's keys while the on-screen one is open.
+    property <int> _physical-key: AppState.onscreen-keyboard-physical-key-seq;
+    changed _physical-key => {
+        if root.has-keyboard() {
+            root.type-key(AppState.onscreen-keyboard-physical-key);
+        }
+    }
+}

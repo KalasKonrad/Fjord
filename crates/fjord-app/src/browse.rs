@@ -11,6 +11,8 @@
 //   wire_browse              browse + library-search + sort + jump callbacks (edits at the caret
 //                            via text_field.rs); Browse All built once per session
 //                            (browse_populated), first build debounced
+//   focus_field / leave_field_down / enter_results / leave_results_up / handle_tabs  Search's places:
+//                            field, tabs ("Movies & shows" / "Music", ma_library/search.rs), results
 //   clear_browse_results     on leaving Browse All (from discover's on_nav_selected): rebuild only
 //                            after a search, reset the search field focus
 //   handle_key               keyboard dispatch for the browse list / sidebar
@@ -36,7 +38,7 @@ use tracing::debug;
 
 use crate::AppState;
 use crate::config::FjordState;
-use crate::{CardItem, MainWindow, display_names, to_slint_model};
+use crate::{CardItem, MainWindow, display_names, ma_library, to_slint_model};
 
 // ── Sort helpers ──────────────────────────────────────────────────────────────
 
@@ -290,6 +292,12 @@ pub(crate) fn wire_browse(
         let rt = rt_handle.clone();
         let ww = window.as_weak();
         AppState::get(window).on_filter_changed(move |query| {
+            if let Some(w) = ww.upgrade()
+                && AppState::get(&w).get_browse_shows_music()
+            {
+                ma_library::search::find(&ma_library::Ctx::new(&state, &ww, &rt), &query);
+                return;
+            }
             populate_browse_async(
                 ww.clone(),
                 Arc::clone(&state),
@@ -338,13 +346,21 @@ pub(crate) fn wire_browse(
         AppState::get(window).on_browse_search_clear(move || {
             let Some(w) = ww.upgrade() else { return };
             let g = AppState::get(&w);
+            let searched = !g.get_browse_query().is_empty();
             g.set_browse_query("".into());
             g.set_current_item(-1);
+            ma_library::search::clear(&g);
             // Built once per session (until a WS LibraryChanged invalidates it, see ws.rs):
             // media_items already holds the list, so arriving again rebuilds nothing (like
-            // discover_landing_fetched).
-            if state.lock().unwrap().browse_populated {
-                return;
+            // discover_landing_fetched) — unless a search left only what it found there.
+            {
+                let mut s = state.lock().unwrap();
+                if searched {
+                    s.browse_populated = false;
+                }
+                if s.browse_populated {
+                    return;
+                }
             }
             // Debounced: this fires whenever the sidebar cursor lands on Browse All, also when just
             // passing through. Rebuilding the ~800-item list model lands on the UI thread and
@@ -514,9 +530,78 @@ pub(crate) fn clear_browse_results(state: &Arc<Mutex<FjordState>>, g: &AppState,
     // true made keys.rs's raw-key pre-dispatch send arrows to handle_browse_search on the next
     // visit, so Up/Left/Right did nothing.
     g.set_browse_header_focused(false);
+    g.set_browse_tabs_focused(false);
+    ma_library::search::clear(g);
 }
 
 // ── Keyboard dispatch ─────────────────────────────────────────────────────────
+// Search, top to bottom: the field, the tabs (while signed in to Music Assistant), the results — the
+// list, or the Music tab's rows (keys/mod.rs gives those to dispatch_dashboard).
+
+fn focus_field(g: &AppState) {
+    g.set_browse_tabs_focused(false);
+    g.set_current_item(-1);
+    g.set_focused_section(-1);
+    g.set_browse_header_focused(true);
+}
+
+/// Up from the first result.
+pub(crate) fn leave_results_up(g: &AppState) {
+    if g.get_ma_signed_in() {
+        g.set_current_item(-1);
+        g.set_focused_section(-1);
+        g.set_browse_tabs_focused(true);
+    } else {
+        focus_field(g);
+    }
+}
+
+/// Into the first result; false when there is none.
+fn enter_results(g: &AppState) -> bool {
+    if g.get_browse_shows_music() {
+        let first = g.invoke_find_first_section();
+        if first < 0 || g.invoke_section_len(first) == 0 {
+            return false;
+        }
+        g.set_focused_section(first);
+        g.set_focused_card(0);
+    } else {
+        if g.get_media_items().row_count() == 0 {
+            return false;
+        }
+        g.set_current_item(0);
+    }
+    g.set_browse_tabs_focused(false);
+    g.set_browse_header_focused(false);
+    true
+}
+
+/// Down from the search field; the keys are the sidebar's when there's nothing below it.
+pub(crate) fn leave_field_down(g: &AppState) {
+    g.set_browse_header_focused(false);
+    if g.get_ma_signed_in() {
+        g.set_browse_tabs_focused(true);
+    } else {
+        enter_results(g);
+    }
+}
+
+fn handle_tabs(action: &crate::keys::Action, g: &AppState) -> bool {
+    use crate::keys::Action;
+    match action {
+        Action::Up | Action::SearchJump => focus_field(g),
+        Action::Right => g.invoke_browse_pick_tab(true),
+        Action::Left if g.get_browse_shows_music() => g.invoke_browse_pick_tab(false),
+        Action::Left => g.set_browse_tabs_focused(false),
+        Action::Confirm => {
+            enter_results(g);
+        }
+        // With nothing below, a bottom bar may be next.
+        Action::Down => return enter_results(g),
+        _ => return false,
+    }
+    true
+}
 
 pub(crate) fn handle_key(action: &crate::keys::Action, g: &AppState) -> bool {
     use crate::keys::Action;
@@ -528,24 +613,20 @@ pub(crate) fn handle_key(action: &crate::keys::Action, g: &AppState) -> bool {
     );
     match action {
         Action::Back => {
-            g.set_browse_header_focused(false);
-            g.set_current_item(-1);
-            g.set_show_browse(false);
-            g.invoke_browse_search_clear();
-            if g.get_active_nav() == 5 {
-                g.set_active_nav(0);
-            }
+            g.invoke_browse_close();
             g.invoke_refocus();
             true
         }
-        Action::Confirm if ci < 0 => {
-            if g.get_media_items().row_count() > 0 {
-                g.set_current_item(0);
-            }
+        _ if g.get_browse_tabs_focused() => handle_tabs(action, g),
+        Action::SearchJump if ci >= 0 || g.get_focused_section() >= 0 => {
+            focus_field(g);
             true
         }
-        Action::SearchJump if ci >= 0 => {
-            g.set_browse_header_focused(true);
+        Action::Confirm | Action::Right if ci < 0 => {
+            // Nothing below yet: there's something to type first.
+            if !enter_results(g) {
+                focus_field(g);
+            }
             true
         }
         Action::Up if ci < 0 => {
@@ -560,7 +641,7 @@ pub(crate) fn handle_key(action: &crate::keys::Action, g: &AppState) -> bool {
             if ci > 0 {
                 g.set_current_item(ci - 1);
             } else {
-                g.set_browse_header_focused(true);
+                leave_results_up(g);
             }
             true
         }
@@ -574,12 +655,6 @@ pub(crate) fn handle_key(action: &crate::keys::Action, g: &AppState) -> bool {
         }
         Action::Left if ci >= 0 => {
             g.set_current_item(-1);
-            true
-        }
-        Action::Right if ci < 0 => {
-            if g.get_media_items().row_count() > 0 {
-                g.set_current_item(0);
-            }
             true
         }
         Action::Confirm if ci >= 0 => {

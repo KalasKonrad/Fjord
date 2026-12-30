@@ -199,7 +199,7 @@ pub(crate) async fn fetch_posters_for_delta(
 // every CardItem model row. Cards render at ~300–400 px even on 4K, so
 // keeping originals decoded multiplied memory use ~6-10× for zero visible
 // gain. `thumbnail` preserves aspect and uses the fast path.
-fn decode_scaled(
+pub(crate) fn decode_scaled(
     bytes: &[u8],
     max_dim: u32,
 ) -> Option<slint::SharedPixelBuffer<slint::Rgba8Pixel>> {

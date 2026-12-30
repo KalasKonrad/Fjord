@@ -398,6 +398,8 @@ pub(crate) async fn finish_session_setup(
             rt_handle.clone(),
         );
     }
+    // This profile's Music Assistant account, if it has one.
+    crate::ma_library::restart(&state, &window_weak, &rt_handle);
     // Bonfire Phase 6 (2026-09-04) — Jellyfin-specific, not Seerr-specific,
     // so unconditional regardless of whether Seerr is even connected.
     crate::spawn_jellyfin_admin_check(

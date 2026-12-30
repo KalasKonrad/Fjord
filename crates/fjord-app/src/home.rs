@@ -35,7 +35,7 @@
 //                   the six library lists + detail cache keys + credited person ids)
 //   wire_item_play  callbacks moved from main() (0.5.0 step 3): play from home / library rows,
 //                   from the position get_item_with_position gives; a collection and every type without a stream (album, playlist, artist, person)
-//                   open their page through open_item::open_item
+//                   open their page through open_item::open_item; Music Assistant's → ma_library::play::press
 // ─────────────────────────────────────────────────────────────────────────────
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -974,6 +974,11 @@ pub(crate) fn wire_item_play(
 
         AppState::get(&window).on_item_play(move |item_id| {
             let item_id = item_id.to_string();
+            if let Some(address) = ma_library::uri(&item_id) {
+                let ctx = ma_library::Ctx::new(&state, &window_weak, &rt_handle);
+                ma_library::play::press(&ctx, address);
+                return;
+            }
             let s = state.lock().unwrap();
             let Some(client) = s.client.as_ref().map(Arc::clone) else {
                 return;

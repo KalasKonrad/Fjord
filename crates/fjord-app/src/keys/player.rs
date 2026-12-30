@@ -5,7 +5,8 @@
 //                      Left/Right along the row, Enter presses — AppState.osd-press; Back hides the
 //                      bar first); OK = play/pause otherwise; player controls; chapter-prev/next
 //                      (,/.); sub/audio delay (z/Z/x/X)
-//   handle_key_queue_panel / handle_key_now_playing  queue panel and Now Playing screen keys
+//   handle_key_queue_panel / handle_key_now_playing  queue panel (a row's Enter plays; Right and Left
+//                      over its ▲ ▼ ✕: queue-panel-col, music::queue_cols) and Now Playing screen keys
 //                     (np_rows / np_step / np_down: Now Playing's two control rows, unit-tested)
 //                      (transport row 0-7, 8 = ☾ screensaver when it has a time)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -305,17 +306,7 @@ pub(crate) fn dispatch_player(action: Action, window: &crate::MainWindow) -> boo
             if g.get_show_queue_panel() {
                 g.set_show_queue_panel(false);
             } else {
-                g.invoke_refresh_queue_display();
-                let items = g.get_queue_items();
-                for i in 0..items.row_count() {
-                    if let Some(e) = items.row_data(i)
-                        && e.is_current
-                    {
-                        g.set_queue_panel_cursor(i as i32);
-                        break;
-                    }
-                }
-                g.set_show_queue_panel(true);
+                crate::music::open_queue_panel(&g);
             }
             true
         }
@@ -347,7 +338,21 @@ pub(crate) fn handle_key_queue_panel(action: &Action, g: &crate::AppState) -> bo
         return true;
     }
 
+    let col = g.get_queue_panel_col();
     match action {
+        // Right goes to the row's ▲ ▼ ✕, Left back over them.
+        Action::Right | Action::Left if *action == Action::Right || col > 0 => {
+            let cols = crate::music::queue_cols(g);
+            let to = if *action == Action::Right {
+                cols.iter().copied().find(|&c| c > col)
+            } else {
+                cols.iter().copied().rfind(|&c| c < col)
+            };
+            if let Some(to) = to {
+                g.set_queue_panel_col(to);
+            }
+            true
+        }
         Action::Back | Action::OpenQueuePanel | Action::Left => {
             // Left closes too — the panel slides in from the right edge.
             g.set_show_queue_panel(false);
@@ -355,10 +360,9 @@ pub(crate) fn handle_key_queue_panel(action: &Action, g: &crate::AppState) -> bo
         }
         Action::Up => {
             let c = g.get_queue_panel_cursor();
-            if c > 0 {
-                g.set_queue_panel_cursor(c - 1);
-            } else if c == 0 {
-                g.set_queue_panel_cursor(-1); // top row → Clear All button
+            if c >= 0 {
+                g.set_queue_panel_cursor(c - 1); // top row → Clear All button (-1)
+                crate::music::keep_queue_col(g);
             }
             true
         }
@@ -367,6 +371,7 @@ pub(crate) fn handle_key_queue_panel(action: &Action, g: &crate::AppState) -> bo
             let max = (g.get_queue_items().row_count() as i32 - 1).max(0);
             if c < max {
                 g.set_queue_panel_cursor(c + 1);
+                crate::music::keep_queue_col(g);
             }
             true
         }
@@ -382,7 +387,12 @@ pub(crate) fn handle_key_queue_panel(action: &Action, g: &crate::AppState) -> bo
             // Rows carry their UNDERLYING index (played rows are hidden, so the
             // visual position no longer matches the playlist position).
             if let Some(row) = g.get_queue_items().row_data(c as usize) {
-                g.invoke_queue_jump(row.index);
+                match col {
+                    1 => g.invoke_queue_move(row.index, -1),
+                    2 => g.invoke_queue_move(row.index, 1),
+                    3 => g.invoke_queue_remove(row.index),
+                    _ => g.invoke_queue_jump(row.index),
+                }
             }
             true
         }

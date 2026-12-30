@@ -12,7 +12,7 @@
 //                   Popup, Select, or nothing (video, the on-screen keyboard, start-up, rebinding)
 //                   — place_now from the raw-key tiers (tier_place: every tier named, tested) and
 //                   active_mode; page_has_options: where on a page the Menu key does something
-//                   (checked against the pages' own key handling)
+//                   (checked against the pages' own key handling; in Search: a row or a card)
 //   hints           (Place, InputKind, Keybindings) → [(key, label)] — the keyboard's and pad's
 //                   names come from the bindings — unit-tested
 //   refresh / wire_key_hints  AppState.key-hints: after every key, and every 250 ms for what the
@@ -133,6 +133,7 @@ fn tier_place(tier: &str) -> Option<Place> {
         "login"
         | "Connect Seerr"
         | "Music Assistant server"
+        | "Music Assistant sign-in"
         | "Manage Profiles"
         | "Dashboard rows editor"
         | "Bonfire group"
@@ -192,7 +193,7 @@ pub(crate) fn place_now(g: &AppState) -> Place {
                 || g.get_library_scrubber_focused()),
         },
         AppMode::Browse => Place::Content {
-            options: g.get_current_item() >= 0,
+            options: g.get_current_item() >= 0 || g.get_focused_section() >= 0,
         },
         // A filter's list over Discover.
         AppMode::Discover if !g.get_discover_popup_open().is_empty() => Place::Popup,

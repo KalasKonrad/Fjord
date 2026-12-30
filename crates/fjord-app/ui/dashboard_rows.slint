@@ -7,7 +7,8 @@
 //                        (-2 ✕, -1 tabs, ≥ 0 a row) + dash-rows-col (0 ✓, 1 ▲, 2 ▼), keys in
 //                        dashboard_rows.rs handle_keys; mouse clicks set the same cursor/col. A row
 //                        can be dragged by its name (≡): drag-from/-dy/-to, an accent line where it
-//                        lands, dash-rows-move on release (the cursor follows the row).
+//                        lands, dash-rows-move on release (the cursor follows the row). The rows are
+//                        lower (row-h) when the window hasn't room for all of them.
 // ─────────────────────────────────────────────────────────────────────────────
 import { Theme } from "theme.slint";
 import { AppState } from "app_state.slint";
@@ -17,7 +18,11 @@ export component DashboardRowsScreen inherits Rectangle {
     // Dragging a row by its name: which row, how far the mouse has moved, where it would land.
     property <int> drag-from: -1;
     property <length> drag-dy: 0px;
-    property <length> row-h: 50px;
+    // Lower in a window that hasn't room for them all (the Music page has ten).
+    property <length> row-h: clamp(
+        (root.height - 48px - 200px * AppState.text-scale) / max(1, AppState.dash-rows-items.length) - Theme.sp-xs,
+        40px,
+        50px);
     property <length> row-pitch: root.row-h + Theme.sp-xs;
     property <int> drag-to: root.drag-from < 0 ? -1
         : clamp(root.drag-from + round(root.drag-dy / root.row-pitch), 0, AppState.dash-rows-items.length - 1);

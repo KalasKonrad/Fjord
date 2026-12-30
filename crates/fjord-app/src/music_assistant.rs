@@ -7,7 +7,7 @@
 //                      playing() = `player` plays a stream; lingering() = between two songs
 //   wire / close_dialog / shutdown  the address dialog (music_assistant.slint); start-up; quit
 //   restart            the link, as Settings say (start-up, a changed setting)
-//   link_config / player_mac  settings → what the link needs; this machine's identity as a player
+//   link_config / identity / player_mac  settings → what the link needs; this machine's identity as a player
 //   handle             one command from the server, on the UI thread: load, enqueue, stop, now_playing …
 //   tick → after_tick  the 16 ms tick's part: what the player did, reported to the server (locked), and
 //                      what follows from it (after the lock)
@@ -19,8 +19,10 @@
 //   shown              position and length in the song (a stream can start inside it)
 //   button / seek_to / seek_by / shuffle / cycle_repeat / volume  the user's controls; true = it was
 //                      the server's song, and the caller has nothing left to do
-//   queue_entry        the queue panel's one row: the queue itself is in Music Assistant
+//   queue_entries      the queue panel's rows: the server's queue (ma_library/queue.rs), without an
+//                      account there only the song that plays
 // ─────────────────────────────────────────────────────────────────────────────
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -65,6 +67,8 @@ pub(crate) struct Session {
     linger_until: Option<Instant>,
     now: NowPlaying,
     cover: Option<SharedPixelBuffer<Rgba8Pixel>>,
+    /// What's coming, as far as the profile's account there may know it.
+    pub(crate) coming: Option<crate::ma_library::queue::Coming>,
     volume: Option<u8>,
     seek: Option<Seek>,
     stopped_here: Option<Instant>,
@@ -153,7 +157,7 @@ impl Session {
         self.linger_until.is_some()
     }
 
-    fn active(&self) -> bool {
+    pub(crate) fn active(&self) -> bool {
         self.playing() || self.lingering()
     }
 
@@ -340,6 +344,14 @@ fn link_config(d: &DeviceConfig) -> Option<LinkConfig> {
     }
 }
 
+/// How the server knows this Fjord, for `api::Client::my_player`; None = it isn't its player.
+pub(crate) fn identity(d: &DeviceConfig) -> Option<Option<[u8; 6]>> {
+    match link_config(d)? {
+        LinkConfig::Squeezelite { mac, .. } => Some(Some(mac)),
+        LinkConfig::Mpd { .. } => Some(None),
+    }
+}
+
 /// The server knows a Squeezelite player by its MAC address: a made-up one (marked as such: locally
 /// administered), always the same on this machine.
 fn player_mac(device_id: &str) -> [u8; 6] {
@@ -352,7 +364,7 @@ fn player_mac(device_id: &str) -> [u8; 6] {
 }
 
 /// The player's name in Music Assistant (it can be changed there).
-fn player_name() -> String {
+pub(crate) fn player_name() -> String {
     match std::fs::read_to_string("/proc/sys/kernel/hostname") {
         Ok(host) if !host.trim().is_empty() => format!("Fjord ({})", host.trim()),
         _ => "Fjord".into(),
@@ -686,10 +698,20 @@ fn show_queue(vs: &VideoState, g: &AppState) {
     crate::push_queue_display(vs, g);
 }
 
-/// The queue panel's row while the server's music plays (None = it doesn't).
-pub(crate) fn queue_entry(vs: &VideoState) -> Option<crate::QueueEntry> {
+/// The queue panel's rows while the server's music plays (None = it doesn't). `art` is what the panel
+/// has already, by poster id.
+pub(crate) fn queue_entries(
+    vs: &VideoState,
+    art: &HashMap<String, slint::Image>,
+) -> Option<Vec<crate::QueueEntry>> {
+    if !vs.ma.active() {
+        return None;
+    }
+    if let Some(coming) = &vs.ma.coming {
+        return Some(coming.entries(art));
+    }
     let ma = &vs.ma;
-    ma.active().then(|| crate::QueueEntry {
+    Some(vec![crate::QueueEntry {
         index: -1,
         title: if ma.now.title.is_empty() {
             NO_TITLE.into()
@@ -705,13 +727,14 @@ pub(crate) fn queue_entry(vs: &VideoState) -> Option<crate::QueueEntry> {
             .map(slint::Image::from_rgba8)
             .unwrap_or_default(),
         ..Default::default()
-    })
+    }])
 }
 
 // ── tick ──────────────────────────────────────────────────────────────────────
 /// Every tick, with the video state locked and `poll` = what the player just said.
 pub(crate) fn tick(vs: &mut VideoState, poll: &PollResult) -> Option<Step> {
     if !vs.ma.active() {
+        vs.ma.coming = None;
         return std::mem::take(&mut vs.ma.shown).then_some(Step::NotOurs);
     }
     if let Some(until) = vs.ma.linger_until {

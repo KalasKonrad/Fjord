@@ -62,6 +62,7 @@ mod home;
 mod key_hints;
 mod keys;
 mod libraries;
+mod ma_library;
 mod movies;
 mod mpris;
 mod music;
@@ -1281,6 +1282,7 @@ fn main() -> Result<()> {
 
     music::wire_queue(&window, &state, &video, &rt);
     music_assistant::wire(&window, &state, &video, &rt);
+    ma_library::wire(&window, &state, &video, rt.handle());
 
     detail::wire_detail_toggles(&window, &state, &rt);
     series::wire_series_toggles(&window, &state, &rt);

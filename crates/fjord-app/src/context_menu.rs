@@ -38,6 +38,8 @@
 //   activate                        run a row (Enter and click): the Jellyfin actions (then close)
 //                                   or discover's on_context_discover_* (they close)
 //   handle_key                      Up/Down loop over menu_rows, Enter → activate, Back closes
+//   Something of Music Assistant's ("ma:" ids) has rows of its own (no Resume, played mark or
+//   Watchlist), and every handler here hands it to ma_library.
 //   Queue:
 //   find_title_in_state / find_title_in_models  title fallbacks by id
 //   enqueue_item / enqueue_fetched / queue_from_context_menu  Play Next = the queue's front, Add to
@@ -60,15 +62,16 @@ use slint::{ComponentHandle, Global, Model, ModelRc, SharedString, VecModel};
 use tracing::{debug, warn};
 
 use crate::config::FjordState;
+use crate::ma_library::{self, play::When};
 use crate::playback::{QueueItem, VideoState, start_playback};
 use crate::series::open_series_screen;
 use crate::{AppState, CardItem, MainWindow, MenuRow};
 use fjord_api::JellyfinClient;
 
-/// Every model that holds CardItems of Jellyfin items — the one list the patchers below walk; a
-/// new model goes in here.
-fn card_models(g: &AppState) -> [ModelRc<CardItem>; 27] {
-    [
+/// Every model that holds CardItems of Jellyfin or Music Assistant items — the one list the patchers
+/// below walk; a new model goes in here.
+fn card_models(g: &AppState) -> Vec<ModelRc<CardItem>> {
+    let mut models = vec![
         g.get_continue_watching(),
         g.get_next_up(),
         g.get_recently_added(),
@@ -96,7 +99,9 @@ fn card_models(g: &AppState) -> [ModelRc<CardItem>; 27] {
         g.get_detail_collection(),
         g.get_series_similar(),
         g.get_person_filmography(),
-    ]
+    ];
+    models.extend(crate::ma_library::rows::models(g));
+    models
 }
 
 /// Change the card with this id in every model that has it, in place: the poster stays, and only
@@ -152,8 +157,8 @@ pub(crate) fn update_user_data_in_all_models(
                 if let Some(f) = fav {
                     t.is_favorite = f;
                 }
+                // Not only the first: a playlist can have a song twice.
                 tracks.set_row_data(i, t);
-                break;
             }
         }
     }
@@ -734,6 +739,11 @@ pub(crate) fn wire_context_menu(
         let ww = window.as_weak();
         let rt = rt_handle.clone();
         AppState::get(window).on_context_toggle_fav(move |id, currently_fav| {
+            if let Some(address) = ma_library::uri(&id) {
+                let ctx = ma_library::Ctx::new(&state, &ww, &rt);
+                ma_library::edit::favorite(&ctx, address, !currently_fav);
+                return;
+            }
             let s = state.lock().unwrap();
             let Some(client) = s.client.as_ref().map(Arc::clone) else {
                 return;
@@ -782,6 +792,11 @@ pub(crate) fn wire_context_menu(
         let rt = rt_handle.clone();
         AppState::get(window).on_context_play_from_start(move |id| {
             let id = id.to_string();
+            if let Some(address) = ma_library::uri(&id) {
+                let ctx = ma_library::Ctx::new(&state, &ww, &rt);
+                ma_library::play::item(&ctx, address, When::Now);
+                return;
+            }
             let s  = state.lock().unwrap();
             let Some(client) = s.client.as_ref().map(Arc::clone) else { return };
 
@@ -994,6 +1009,11 @@ fn queue_from_context_menu(
     play_next: bool,
 ) {
     let id = g.get_context_menu_item_id().to_string();
+    if let Some(address) = ma_library::uri(&id) {
+        let when = if play_next { When::Next } else { When::Last };
+        ma_library::play::item(&ma_library::Ctx::new(state, ww, rt), address, when);
+        return;
+    }
     let item_type = g.get_context_menu_item_type().to_string();
     let sid_str = g.get_context_menu_series_id().to_string();
     let series_id = if sid_str.is_empty() {
@@ -1192,9 +1212,21 @@ pub(crate) fn existing_discover_menu_rows(g: &AppState) -> Vec<i32> {
 /// Played, 5 Favourite, 7 Add to Playlist (music only), 9 Remove from Playlist (a track opened
 /// from a playlist — context-menu-playlist-index), 8 Watchlist (a resolvable TMDB id + Seerr
 /// connected), 6 View Details (always, last — as in every menu). A list, not a min/max range:
-/// 7 can be absent while 8 is present.
+/// 7 can be absent while 8 is present. Something of Music Assistant's: it knows no resume position
+/// and no played mark (rows 0, 4 and 8 aren't there).
 fn existing_jellyfin_menu_rows(g: &AppState) -> Vec<i32> {
     let item_type = g.get_context_menu_item_type();
+    if is_music_assistants(g) {
+        let mut rows = vec![1, 2, 3, 5];
+        if is_music_type(item_type.as_str()) {
+            rows.push(7);
+        }
+        if g.get_context_menu_playlist_index() >= 0 {
+            rows.push(9);
+        }
+        rows.push(6);
+        return rows;
+    }
     // A Season gets Mark Watched/Unwatched, Favourite and View Details only: it isn't playable
     // itself, and queue/playlist/watchlist don't apply. Matches the `if` exclusions on rows 1/2/3
     // in context_menu.slint (rows 0/7/8 exclude a Season by construction).
@@ -1217,6 +1249,10 @@ fn existing_jellyfin_menu_rows(g: &AppState) -> Vec<i32> {
     }
     rows.push(6); // View Details — last in every menu
     rows
+}
+
+fn is_music_assistants(g: &AppState) -> bool {
+    ma_library::uri(&g.get_context_menu_item_id()).is_some()
 }
 
 const SYMBOLS: &str = "Noto Sans Symbols 2";
@@ -1273,10 +1309,14 @@ pub(crate) fn menu_rows(g: &AppState) -> Vec<MenuRow> {
         let played = g.get_context_menu_has_played();
         let fav = g.get_context_menu_is_favorite();
         let on = g.get_context_menu_on_watchlist();
+        let theirs = is_music_assistants(g);
+        let song = g.get_context_menu_item_type() == "Audio";
         existing_jellyfin_menu_rows(g)
             .into_iter()
             .map(|id| match id {
                 0 => menu_row(0, "⏵", SYMBOLS, "Resume"),
+                1 if theirs => menu_row(1, "▶", SYMBOLS, "Play"),
+                6 if theirs && song => menu_row(6, INFO, SYMBOLS, "View Album"),
                 1 => menu_row(1, "▶", SYMBOLS, "Play from Start"),
                 2 => menu_row(2, "⏭", SYMBOLS, "Play Next"),
                 3 => menu_row(3, "+", "", "Add to Queue"),
@@ -1560,6 +1600,15 @@ pub(crate) fn wire_playlist_picker(
         AppState::get(window).on_open_playlist_picker(move || {
             let Some(w) = ww.upgrade() else { return };
             let g = AppState::get(&w);
+            if is_music_assistants(&g) {
+                g.set_playlist_picker_items(ModelRc::default());
+                g.set_playlist_picker_cursor(0);
+                g.set_playlist_picker_naming(false);
+                g.set_playlist_picker_name("".into());
+                g.set_show_playlist_picker(true);
+                ma_library::edit::open_picker(&ma_library::Ctx::new(&state, &ww, &rt));
+                return;
+            }
             let playlists = state.lock().unwrap().all_playlists.clone();
             g.set_playlist_picker_items(playlist_items_model(&playlists));
             g.set_playlist_picker_cursor(if playlists.is_empty() { 0 } else { 1 });
@@ -1604,6 +1653,11 @@ pub(crate) fn wire_playlist_picker(
             let target = g.get_context_menu_item_id().to_string();
             let item_type = g.get_context_menu_item_type().to_string();
             g.set_show_playlist_picker(false);
+            if let Some(address) = ma_library::uri(&target) {
+                let ctx = ma_library::Ctx::new(&state, &ww, &rt);
+                ma_library::edit::add_to(&ctx, &pl_id, pl_name, address);
+                return;
+            }
             let Some(client) = state.lock().unwrap().client.as_ref().map(Arc::clone) else {
                 return;
             };
@@ -1659,6 +1713,11 @@ pub(crate) fn wire_playlist_picker(
             let target = g.get_context_menu_item_id().to_string();
             let item_type = g.get_context_menu_item_type().to_string();
             g.set_show_playlist_picker(false);
+            if let Some(address) = ma_library::uri(&target) {
+                let ctx = ma_library::Ctx::new(&state, &ww, &rt);
+                ma_library::edit::create_with(&ctx, name, address);
+                return;
+            }
             let Some(client) = state.lock().unwrap().client.as_ref().map(Arc::clone) else {
                 return;
             };
@@ -1741,5 +1800,48 @@ mod queue_tests {
             enqueue_fetched(&g, &state, &old, &video, songs(&["late"]), play_next);
         }
         assert_eq!(queue(), ["3", "4", "1", "2"]);
+    }
+}
+
+#[cfg(test)]
+mod menu_tests {
+    use super::*;
+
+    /// Something of Music Assistant's: only what that server can do.
+    #[test]
+    fn music_assistants_things_have_their_own_rows() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = MainWindow::new().unwrap();
+        let g = AppState::get(&w);
+        let labels = |id: &str, kind: &str, in_playlist: bool| -> Vec<String> {
+            g.set_context_menu_item_id(id.into());
+            g.set_context_menu_item_type(kind.into());
+            g.set_context_menu_playlist_index(if in_playlist { 0 } else { -1 });
+            let rows = menu_rows(&g);
+            rows.iter().map(|r| r.label.to_string()).collect()
+        };
+        let start = ["Play", "Play Next", "Add to Queue", "Add to Favorites"];
+        let with = |more: &[&str]| -> Vec<String> {
+            let all = start.iter().chain(more);
+            all.map(|s| s.to_string()).collect()
+        };
+        assert_eq!(
+            labels("ma:library://track/1", "Audio", false),
+            with(&["Add to Playlist", "View Album"])
+        );
+        assert_eq!(
+            labels("ma:library://track/1", "Audio", true),
+            with(&["Add to Playlist", "Remove from Playlist", "View Album"])
+        );
+        assert_eq!(
+            labels("ma:library://album/1", "MusicAlbum", false),
+            with(&["Add to Playlist", "View Details"])
+        );
+        for kind in ["MusicArtist", "Playlist"] {
+            assert!(!labels("ma:library://x/1", kind, false).contains(&"Mark as Played".into()));
+        }
+        // A Jellyfin album keeps its own.
+        let theirs = labels("0123", "MusicAlbum", false);
+        assert!(theirs.contains(&"Play from Start".into()), "{theirs:?}");
     }
 }

@@ -9,6 +9,7 @@
 //   playlist_prev/_next, peek_natural_next/commit_natural_next, invalidate_preload,
 //   rebuild_shuffle_order/toggle_shuffle, shuffle_indices — playlist + queue stepping (every advance:
 //                           gapless, a song's normal end, ⏭)
+//   swap_upcoming / remove_from_playlist  the queue panel's ▲ ▼ and ✕: the rest keeps its (shuffled) order
 //   first_queued_song / join_playlist  songs queued during an album/playlist play before it continues
 //                           and join it as they start (Repeat All loops them, ⏮ goes back past them)
 //   move_playlist_to        a new shuffle round (Repeat All) reshuffles — joined songs land anywhere
@@ -441,6 +442,41 @@ pub(crate) fn rebuild_shuffle_order(vs: &mut VideoState) {
     }
 }
 
+/// Two of the queue panel's songs change places: `a` and `b` are QueueEntry.index values, both of the
+/// playlist or both of the queue after it.
+pub(crate) fn swap_upcoming(vs: &mut VideoState, a: usize, b: usize) {
+    let songs = vs.playlist.len();
+    if a.min(b) >= songs {
+        let (a, b) = (a - songs, b - songs);
+        if a.max(b) < vs.queue.len() {
+            vs.queue.swap(a, b);
+        }
+    } else if a.max(b) < songs {
+        let place = |i: usize| vs.shuffle_order.iter().position(|&o| o == i);
+        match (vs.shuffle, place(a), place(b)) {
+            (true, Some(a), Some(b)) => vs.shuffle_order.swap(a, b),
+            _ => vs.playlist.swap(a, b),
+        }
+    }
+    invalidate_preload(vs);
+}
+
+/// Takes one song out; what plays stays the current one, and the others keep their order.
+pub(crate) fn remove_from_playlist(vs: &mut VideoState, idx: usize) {
+    vs.playlist.remove(idx);
+    if vs.playlist_index > idx {
+        vs.playlist_index -= 1;
+    }
+    vs.playlist_index = vs.playlist_index.min(vs.playlist.len().saturating_sub(1));
+    vs.shuffle_order.retain(|&i| i != idx);
+    for i in &mut vs.shuffle_order {
+        if *i > idx {
+            *i -= 1;
+        }
+    }
+    invalidate_preload(vs);
+}
+
 pub(crate) fn toggle_shuffle(vs: &mut VideoState) {
     invalidate_preload(vs);
     vs.shuffle = !vs.shuffle;
@@ -459,6 +495,39 @@ mod tests {
             title: id.into(),
             audio_meta: None,
         }
+    }
+
+    #[test]
+    fn the_panels_changes_keep_the_rest_in_order() {
+        let ids = |l: &[QueueItem]| l.iter().map(|q| q.id.clone()).collect::<Vec<_>>();
+        let mut vs = VideoState {
+            playlist: ["a", "b", "c", "d"].map(song).to_vec(),
+            queue: ["x", "y"].map(song).to_vec(),
+            playlist_index: 1,
+            ..Default::default()
+        };
+        swap_upcoming(&mut vs, 2, 3);
+        assert_eq!(ids(&vs.playlist), ["a", "b", "d", "c"]);
+        swap_upcoming(&mut vs, 4, 5);
+        assert_eq!(ids(&vs.queue), ["y", "x"]);
+        // Not between the two, and nothing past the end.
+        swap_upcoming(&mut vs, 3, 4);
+        swap_upcoming(&mut vs, 5, 6);
+        assert_eq!(ids(&vs.playlist), ["a", "b", "d", "c"]);
+        assert_eq!(ids(&vs.queue), ["y", "x"]);
+
+        // Shuffled: what changes is the order they play in.
+        vs.shuffle = true;
+        vs.shuffle_order = vec![1, 3, 0, 2]; // b c a d
+        swap_upcoming(&mut vs, 0, 2);
+        assert_eq!(vs.shuffle_order, [1, 3, 2, 0]);
+        assert_eq!(ids(&vs.playlist), ["a", "b", "d", "c"]);
+        remove_from_playlist(&mut vs, 0);
+        assert_eq!(ids(&vs.playlist), ["b", "d", "c"]);
+        assert_eq!(
+            (vs.playlist_index, vs.shuffle_order.clone()),
+            (0, vec![0, 2, 1])
+        );
     }
 
     fn playing(id: &str, repeat: RepeatMode) -> VideoState {

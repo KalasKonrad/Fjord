@@ -4,6 +4,7 @@
 //                       album: artist • year; collection/playlist: item count) (unit-tested)
 //   discover_text       Seerr movie/TV details → HeroText (year, ★ vote, seasons) (unit-tested)
 //   Art                 the hero's picture: a backdrop, or (Music) an album cover + its blur
+//                       (Music Assistant's text and cover: ma_library::hero)
 //   load_jellyfin       text from item_detail_cache or get_item_with_position (fills that cache, so
 //                       the detail page, Resume included, opens instantly afterwards) + backdrop (an episode's: its
 //                       series'; albums/playlists: the cover)
@@ -40,10 +41,26 @@ pub(crate) struct HeroText {
     pub overview: String,
 }
 
-enum Art {
+pub(crate) enum Art {
     None,
     Backdrop(Buf),
     Cover { sharp: Buf, blurred: Buf },
+}
+
+impl Art {
+    /// A square cover, and itself blurred behind it.
+    pub(crate) fn cover(bytes: Option<&[u8]>) -> Art {
+        let decoded = bytes.map(|b| {
+            (
+                crate::poster::decode_poster_buffer(b),
+                crate::poster::decode_blur_buffer(b),
+            )
+        });
+        match decoded {
+            Some((Some(sharp), Some(blurred))) => Art::Cover { sharp, blurred },
+            _ => Art::None,
+        }
+    }
 }
 
 fn rating_label(r: Option<f64>) -> String {
@@ -161,16 +178,11 @@ async fn load_jellyfin(
                 "Audio" => item.album_id.as_deref().unwrap_or(id),
                 _ => id,
             };
-            let bytes = crate::poster::fetch_poster_cached(client, cover_id).await;
-            match bytes.as_deref().map(|b| {
-                (
-                    crate::poster::decode_poster_buffer(b),
-                    crate::poster::decode_blur_buffer(b),
-                )
-            }) {
-                Some((Some(sharp), Some(blurred))) => Art::Cover { sharp, blurred },
-                _ => Art::None,
-            }
+            Art::cover(
+                crate::poster::fetch_poster_cached(client, cover_id)
+                    .await
+                    .as_deref(),
+            )
         }
         _ => {
             let series = item.series_id.as_deref().unwrap_or(series_id);
@@ -325,9 +337,12 @@ pub(crate) fn wire(
         }
         let (id, item_type, series_id) =
             (id.to_string(), item_type.to_string(), series_id.to_string());
-        let (jellyfin, seerr) = {
+        let (jellyfin, seerr, music) = {
             let s = state.lock().unwrap();
-            (s.client.clone(), s.seerr_client.clone())
+            // Music Assistant's account, for its own things only.
+            let music = s.ma_account.clone();
+            let music = music.filter(|_| crate::ma_library::uri(&id).is_some());
+            (s.client.clone(), s.seerr_client.clone(), music)
         };
         let state = Arc::clone(&state);
         let ww = ww.clone();
@@ -342,10 +357,17 @@ pub(crate) fn wire(
                 "DiscoverTv" => Some("tv"),
                 _ => None,
             };
-            let loaded = match (discover_media, &jellyfin, &seerr) {
-                (Some(media), _, Some(c)) => load_discover(c, &state, media, &id).await,
-                (None, Some(c), _) => load_jellyfin(c, &state, &id, &series_id).await,
-                _ => None,
+            let loaded = if let Some(address) = crate::ma_library::uri(&id) {
+                match &music {
+                    Some(account) => crate::ma_library::hero(account, address).await,
+                    None => None,
+                }
+            } else {
+                match (discover_media, &jellyfin, &seerr) {
+                    (Some(media), _, Some(c)) => load_discover(c, &state, media, &id).await,
+                    (None, Some(c), _) => load_jellyfin(c, &state, &id, &series_id).await,
+                    _ => None,
+                }
             };
             let Some((text, art)) = loaded else { return };
             debug!(
@@ -362,9 +384,10 @@ pub(crate) fn wire(
                 if GEN.load(Ordering::SeqCst) != generation {
                     return;
                 }
-                let still_current = match (discover_media, &jellyfin, &seerr) {
-                    (Some(_), _, Some(c)) => crate::seerr_session_current(&state, c),
-                    (None, Some(c), _) => crate::session_current(&state, c),
+                let still_current = match (&music, discover_media, &jellyfin, &seerr) {
+                    (Some(account), ..) => crate::ma_library::is_current(&state, account),
+                    (_, Some(_), _, Some(c)) => crate::seerr_session_current(&state, c),
+                    (_, None, Some(c), _) => crate::session_current(&state, c),
                     _ => false,
                 };
                 if !still_current {

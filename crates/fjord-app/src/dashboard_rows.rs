@@ -4,6 +4,7 @@
 //                     *-row-order defaults). The editor reads titles from those lists (title).
 //   rows_for          a profile's saved rows for one dashboard merged with the defaults
 //                     (unknown/duplicate ids dropped, rows missing from the save appended, shown)
+//   listed            the ones the editor shows (Music Assistant's rows only with an account there)
 //   push_row_orders   ProfileSettings → AppState.*-row-order (shown rows, in order) — called by
 //                     settings::apply_profile_settings_to_window
 //   apply_action      one editor action on a row list: toggle (never the last shown row) / up / down
@@ -49,7 +50,7 @@ pub(crate) const DASHBOARDS: [Dashboard; 5] = [
     },
     Dashboard {
         key: "music",
-        ids: &[0, 1, 2, 3],
+        ids: &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
     },
 ];
 
@@ -91,6 +92,16 @@ pub(crate) fn push_row_orders(g: &AppState<'_>, cp: &ProfileSettings) {
     g.set_music_row_order(shown_order(cp, &DASHBOARDS[4]));
 }
 
+/// The rows the editor shows: Music Assistant's only while the profile is signed in there.
+fn listed(all: Vec<DashboardRow>, dash: &Dashboard, music_assistant: bool) -> Vec<DashboardRow> {
+    let hidden = |r: &DashboardRow| {
+        dash.key == "music"
+            && !music_assistant
+            && i32::from(r.id) >= crate::ma_library::rows::FIRST_ROW
+    };
+    all.into_iter().filter(|r| !hidden(r)).collect()
+}
+
 /// A row's title, from the same AppState.<key>-rows list the dashboard draws.
 fn title(g: &AppState<'_>, tab: usize, id: u8) -> SharedString {
     let rows = match tab {
@@ -100,14 +111,20 @@ fn title(g: &AppState<'_>, tab: usize, id: u8) -> SharedString {
         3 => g.get_collections_rows(),
         _ => g.get_music_rows(),
     };
-    rows.row_data(id as usize)
-        .map(|r| r.title)
-        .unwrap_or_default()
+    let Some(row) = rows.row_data(id as usize) else {
+        return Default::default();
+    };
+    if row.source.is_empty() {
+        row.title
+    } else {
+        format!("{} ({})", row.title, row.source).into()
+    }
 }
 
 fn push_editor_rows(g: &AppState<'_>, cp: &ProfileSettings) {
     let tab = g.get_dash_rows_tab().clamp(0, 4) as usize;
-    let items: Vec<DashRowItem> = rows_for(cp, &DASHBOARDS[tab])
+    let dash = &DASHBOARDS[tab];
+    let items: Vec<DashRowItem> = listed(rows_for(cp, dash), dash, g.get_ma_signed_in())
         .iter()
         .map(|r| DashRowItem {
             title: title(g, tab, r.id),
@@ -166,9 +183,16 @@ fn edit_rows(
     let dash = &DASHBOARDS[g.get_dash_rows_tab().clamp(0, 4) as usize];
     let (result, cfg) = {
         let mut s = state.lock().unwrap();
-        let mut rows = rows_for(s.config.active(), dash);
+        let all = rows_for(s.config.active(), dash);
+        let mut rows = listed(all.clone(), dash, g.get_ma_signed_in());
         let Some(result) = op(&mut rows) else { return };
         if result.is_ok() {
+            // The ones that aren't listed now keep whether they're shown.
+            let rest: Vec<_> = all
+                .into_iter()
+                .filter(|r| !rows.iter().any(|o| o.id == r.id))
+                .collect();
+            rows.extend(rest);
             s.config
                 .active_mut()
                 .dashboard_rows
@@ -302,14 +326,21 @@ mod tests {
         );
         // Nothing saved for Music: the defaults, all shown.
         let music: Vec<u8> = rows_for(&cp, &DASHBOARDS[4]).iter().map(|r| r.id).collect();
-        assert_eq!(music, vec![0, 1, 2, 3]);
+        assert_eq!(music, vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
         // A row missing from an old save is appended, shown.
         cp.dashboard_rows
             .insert("music".into(), vec![row(2, true), row(0, false)]);
+        // Without a Music Assistant account its rows aren't in the editor.
         assert_eq!(
-            rows_for(&cp, &DASHBOARDS[4]),
+            listed(rows_for(&cp, &DASHBOARDS[4]), &DASHBOARDS[4], false),
             vec![row(2, true), row(0, false), row(1, true), row(3, true)]
         );
+        assert_eq!(
+            listed(rows_for(&cp, &DASHBOARDS[4]), &DASHBOARDS[4], true).len(),
+            10
+        );
+        let home = rows_for(&cp, &DASHBOARDS[0]);
+        assert_eq!(listed(home.clone(), &DASHBOARDS[0], false), home);
     }
 
     #[test]

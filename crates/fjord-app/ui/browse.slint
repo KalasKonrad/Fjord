@@ -2,6 +2,8 @@
 //   BrowseScreen  the sidebar's Search (was Browse All): 70px top bar (Back at x/y 16 like every page) with the keyboard-driven
 //                 search bar (browse-query, caret at browse-query-cursor)
 //                 + scrollable list; on-screen keyboard window-centered, target-guarded
+//   Tabs           "Movies & shows" / "Music", while signed in to Music Assistant: Music shows what it
+//                 found (AppState.found-rows, drawn by CardRows) instead of the list
 //   Mouse = keys   a row's click and right-click (context menu) select it first
 // ─────────────────────────────────────────────────────────────────────────────
 import { Theme } from "theme.slint";
@@ -11,10 +13,13 @@ import {
     FjordButton,
     BrowseItem,
     QwertyKeyboard,
+    TabButton,
 } from "widgets.slint";
+import { CardRows } from "home.slint";
 
 export component BrowseScreen inherits Rectangle {
     background: (AppState.video-behind-ui && AppState.has-background-player) ? transparent : Theme.bg;
+    property <length> tabs-h: AppState.ma-signed-in ? 34px * AppState.text-scale + 2 * Theme.sp-sm : 0px;
 
     VerticalLayout {
         spacing: 0px;
@@ -33,16 +38,7 @@ export component BrowseScreen inherits Rectangle {
                 FjordButton {
                     text: "← Back";
                     width: 88px * AppState.text-scale;
-                    clicked => {
-                        AppState.browse-header-focused = false;
-                        AppState.current-item = -1;
-                        AppState.show-browse = false;
-                        AppState.browse-search-clear();
-                        // Browse All is nav 5 since the Phase 40 renumbering (3 is
-                        // Collections now). The stale ==3 check left active-nav at 5
-                        // with no screen mapped to it — a blank content area.
-                        if AppState.active-nav == 5 { AppState.active-nav = 0; }
-                    }
+                    clicked => { AppState.browse-close(); }
                 }
 
                 Rectangle {
@@ -66,6 +62,8 @@ export component BrowseScreen inherits Rectangle {
                         mouse-cursor: MouseCursor.text;
                         clicked => {
                             AppState.browse-header-focused = true;
+                            AppState.browse-tabs-focused = false;
+                            AppState.focused-section = -1;
                             AppState.current-item = -1;
                         }
                     }
@@ -117,58 +115,38 @@ export component BrowseScreen inherits Rectangle {
             }
         }
 
-        list-container := Rectangle {
-            horizontal-stretch: 1;
-            vertical-stretch: 1;
-            property <length> kb-y: AppState.current-item < 0 ? 0px
-                : clamp(
-                      -(AppState.current-item * 42px + 21px - self.height / 2),
-                      min(0px, self.height - AppState.media-items.length * 42px),
-                      0px);
-            changed kb-y => { list-flick.content-y = kb-y; }
+        if AppState.ma-signed-in: Rectangle {
+            height: root.tabs-h;
 
-            list-flick := Flickable {
-                interactive: true;
-                content-height: AppState.media-items.length * 42px;
-                animate content-y {
-                    duration: 150ms * AppState.settings-scroll-speed;
-                    easing: ease-out-expo;
+            HorizontalLayout {
+                padding-left: AppState.card-edge;
+                padding-right: Theme.sp;
+                padding-top: Theme.sp-sm;
+                spacing: Theme.sp-sm;
+                alignment: start;
+
+                for name[i] in ["Movies & shows", "Music"]: TabButton {
+                    width: 160px * AppState.text-scale;
+                    height: 34px * AppState.text-scale;
+                    label: name;
+                    active: AppState.browse-shows-music == (i == 1);
+                    kbd-focused: AppState.browse-tabs-focused;
+                    clicked => { AppState.browse-pick-tab(i == 1); }
                 }
-
-                VerticalLayout {
-                    for item[i] in AppState.media-items: BrowseItem {
-                        text: item.text;
-                        // No row highlight while the search field has focus (current-item keeps the old row), like
-                        // LibraryGrid.
-                        selected: i == AppState.current-item && !AppState.browse-header-focused;
-                        clicked => { AppState.current-item = i; AppState.browse-header-focused = false; }
-                        activated => { AppState.play-item(i); }
-                        right-clicked => {
-                            AppState.current-item = i;
-                            AppState.browse-header-focused = false;
-                            AppState.open-context-menu-browse(i);
-                        }
-                    }
-                }
-            }
-
-            // A search that found nothing says so (the list used to just go blank). Results land async,
-            // but the previous list stays until they do, so this can't flash mid-search.
-            if AppState.browse-query != "" && AppState.media-items.length == 0: Text {
-                text: "No results for \"\{AppState.browse-query}\"";
-                color: Theme.text-muted;
-                font-size: Theme.fs-base * AppState.text-scale;
-                horizontal-alignment: center;
-                y: parent.height / 3;
-                width: parent.width;
             }
         }
 
+        // The results' place (content below).
         Rectangle {
+            vertical-stretch: 1;
+        }
+
+        if !AppState.browse-shows-music: Rectangle {
             height: 50px;
             background: Theme.surface;
 
             Rectangle {
+                y: 0;
                 height: 1px;
                 background: Theme.border;
             }
@@ -196,6 +174,95 @@ export component BrowseScreen inherits Rectangle {
                     clicked => { AppState.play-item(AppState.current-item); }
                 }
             }
+        }
+    }
+
+    // The list, or the Music tab's rows. Beside the layout with a size of its own: in it, these
+    // children without a layout of theirs left it almost no height.
+    content := Rectangle {
+        x: 0;
+        y: 70px + root.tabs-h;
+        width: root.width;
+        height: root.height - self.y - (AppState.browse-shows-music ? 0px : 50px);
+
+        list-container := Rectangle {
+            width: parent.width;
+            height: parent.height;
+            visible: !AppState.browse-shows-music;
+            property <length> kb-y: AppState.current-item < 0 ? 0px
+                : clamp(
+                      -(AppState.current-item * 42px + 21px - self.height / 2),
+                      min(0px, self.height - AppState.media-items.length * 42px),
+                      0px);
+            changed kb-y => { list-flick.content-y = kb-y; }
+
+            list-flick := Flickable {
+                interactive: true;
+                content-height: AppState.media-items.length * 42px;
+                animate content-y {
+                    duration: 150ms * AppState.settings-scroll-speed;
+                    easing: ease-out-expo;
+                }
+
+                VerticalLayout {
+                    for item[i] in AppState.media-items: BrowseItem {
+                        text: item.text;
+                        // No row highlight while the search field has focus (current-item keeps the old row), like
+                        // LibraryGrid.
+                        selected: i == AppState.current-item && !AppState.browse-header-focused;
+                        clicked => {
+                            AppState.current-item = i;
+                            AppState.browse-header-focused = false;
+                            AppState.browse-tabs-focused = false;
+                        }
+                        activated => { AppState.play-item(i); }
+                        right-clicked => {
+                            AppState.current-item = i;
+                            AppState.browse-header-focused = false;
+                            AppState.browse-tabs-focused = false;
+                            AppState.open-context-menu-browse(i);
+                        }
+                    }
+                }
+            }
+
+            // A search that found nothing says so (the list used to just go blank). Results land async,
+            // but the previous list stays until they do, so this can't flash mid-search.
+            if AppState.browse-query != "" && AppState.media-items.length == 0: Text {
+                text: "No results for \"\{AppState.browse-query}\"";
+                color: Theme.text-muted;
+                font-size: Theme.fs-base * AppState.text-scale;
+                horizontal-alignment: center;
+                y: parent.height / 3;
+                width: parent.width;
+            }
+        }
+
+        // What Music Assistant found, only while it's looked at: a hidden copy would follow every
+        // dashboard's focus.
+        if AppState.show-browse && AppState.browse-shows-music: CardRows {
+            width: parent.width;
+            height: parent.height;
+            view-h: content.height;
+            rows: AppState.found-rows;
+            row-order: AppState.found-row-order;
+            focused-card: AppState.focused-card;
+            card-clicked(row, card) => {
+                AppState.browse-header-focused = false;
+                AppState.browse-tabs-focused = false;
+                AppState.focused-section = row;
+                AppState.focused-card = card;
+            }
+        }
+
+        if AppState.browse-shows-music && AppState.ma-search-note != "": Text {
+            text: AppState.ma-search-note;
+            color: Theme.text-muted;
+            font-size: Theme.fs-base * AppState.text-scale;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            y: parent.height / 3;
+            width: parent.width;
         }
     }
 

@@ -9,6 +9,7 @@
 //                              switch, resets Discover's popup/filter bar and Settings' keybinding
 //                              state when leaving them; on arriving at Discover: landing rows (once),
 //                              all_movies metadata refresh (for find_local_item), refresh_seerr_admin_status;
+//                              at Music: Music Assistant's rows when they're old;
 //                              discover-landing-retry (in wire_nav) fetches the landing rows again
 //   on_discover_filter_changed  shared tail of every filter-pill change: save Config, recompute
 //                              discover-filters-active, then filtered browse (query empty + active),
@@ -106,6 +107,9 @@ fn wire_nav(
                 // Non-blocking: the menu opens with the cached permission; this makes the next open
                 // reflect a server-side change (see refresh_seerr_admin_status).
                 refresh_seerr_admin_status(Arc::clone(&state), ww.clone(), rt.clone());
+            }
+            if nav == 4 {
+                crate::ma_library::music_page_opened(&state, &ww, &rt);
             }
             let Some(w) = ww.upgrade() else { return };
             let g = AppState::get(&w);

@@ -11,6 +11,7 @@
 //   handle_sidebar_profile_menu_keys  the sidebar quick-menu rows
 //   handle_connect_seerr_keys  ConnectSeerrScreen zones (✕, URL, tabs, method fields/button)
 //   handle_music_assistant_server_keys  its address dialog: ✕, the field (own keys), Save
+//   handle_ma_sign_in_keys  its sign-in dialog: ✕, the two ways (Left/Right), Sign In (fields: own keys)
 //   handle_manage_profiles_keys  tile row + "+" tile, ✕ button
 //   handle_bonfire_group_keys  BonfireGroupScreen zones (profile::existing_bonfire_group_zones),
 //                              join-code typing/Backspace
@@ -616,6 +617,41 @@ pub(crate) fn handle_music_assistant_server_keys(
             g.set_kb_activate_pulse(g.get_kb_activate_pulse().wrapping_add(1));
             if zone == -1 {
                 crate::music_assistant::close_dialog(g);
+            }
+        }
+        _ => {}
+    }
+    true
+}
+
+/// The Music Assistant sign-in (ma_sign_in.slint, zones: AppState.ma-sign-in-zones): the text fields
+/// take their own keys.
+pub(crate) fn handle_ma_sign_in_keys(g: &crate::AppState, key: &str, ctrl: bool) -> bool {
+    if ctrl && (key == "q" || key == "Q") {
+        g.invoke_quit();
+        return true;
+    }
+    let zone = g.get_ma_sign_in_zone();
+    if key == key::ESCAPE {
+        g.invoke_close_ma_sign_in();
+        return true;
+    }
+    if matches!(zone, 0 | 2 | 3) {
+        return false;
+    }
+    match key {
+        key::UP => g.invoke_ma_sign_in_step(-1),
+        key::DOWN => g.invoke_ma_sign_in_step(1),
+        key::LEFT | key::RIGHT if zone == 1 => {
+            g.set_ma_sign_in_method(1 - g.get_ma_sign_in_method());
+            g.set_ma_sign_in_error("".into());
+        }
+        key::RETURN => {
+            g.set_kb_activate_pulse(g.get_kb_activate_pulse().wrapping_add(1));
+            match zone {
+                -1 => g.invoke_close_ma_sign_in(),
+                4 => g.invoke_ma_sign_in_submit(),
+                _ => g.invoke_ma_sign_in_step(1),
             }
         }
         _ => {}

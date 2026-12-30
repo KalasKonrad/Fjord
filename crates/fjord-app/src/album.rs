@@ -1,8 +1,8 @@
 // ── fjord-app · album.rs ──────────────────────────────────────────────────────
-//   media_items_to_tracks  MediaItem → TrackItem (also the artist page's Tracks; quality = the song's
-//                         format/quality, AudioQuality::short) incl. multi-disc separators: disc_header ("" or
-//                         "Disc N" on a disc's first track) and precomputed row_y_px (album.slint's
-//                         scroll math reads them by index)
+//   place_tracks          each row's row_y_px and its disc_header ("" or "Disc N" on a disc's first
+//                         track): album.slint's scroll math reads them by index
+//   media_items_to_tracks  MediaItem → TrackItem, placed (also the artist page's Tracks; quality = the
+//                         song's format/quality, AudioQuality::short)
 //   open_album_screen     → open_music_screen(is_playlist=false)
 //   open_playlist_screen  → open_music_screen(is_playlist=true): AlbumScreen reused —
 //                         get_playlist_items, position numbering, entry-id per row, artist line
@@ -19,6 +19,8 @@
 //                         play-album-track; Down at the last track → false
 //   play_tracks           Enter on a track: the whole list becomes the playlist from that track (album/
 //                         playlist page, the artist page's Tracks)
+//   Music Assistant's albums and playlists ("ma:" ids) are filled in by ma_library::pages; the
+//   callbacks below hand them to ma_library.
 //   wire_album            callbacks moved from main() (0.5.0 step 3): album / playlist screen (the
 //                         page is opened through open_item.rs's router — no open-album callback)
 //   wire_album_play_all   callbacks moved from main() (0.5.0 step 3): Play all on the album screen
@@ -45,30 +47,35 @@ use crate::{AppState, MainWindow};
 const TRACK_ROW_H_PX: f32 = 48.0;
 const DISC_SEP_H_PX: f32 = 28.0;
 
-/// MediaItem → TrackItem with disc separators. Two passes: is the album multi-disc at all
-/// (a single-disc album gets no "Disc 1" label), then, over the already disc/track-ordered
-/// items (get_album_tracks), each row's `disc_header` (first track of a disc only) and
-/// absolute `row_y_px` (including every header above it) — computed here so album.slint's
-/// kb-track-y reads one indexed value instead of summing separators per keystroke.
+/// Each row's place in the list, and the "Disc N" label above the first song of a disc. `discs`: the
+/// rows' discs, in the songs' order; empty = a list without discs. An album with one disc gets no
+/// label. Computed here so album.slint's kb-track-y reads one indexed value instead of summing
+/// separators per keystroke.
+pub(crate) fn place_tracks(rows: &mut [crate::TrackItem], discs: &[u32]) {
+    let labelled = discs.iter().any(|d| *d != discs[0]);
+    let mut y = 0.0f32;
+    let mut last = None;
+    for (i, row) in rows.iter_mut().enumerate() {
+        let disc = discs.get(i).copied().filter(|_| labelled);
+        row.disc_header = match disc {
+            Some(d) if last != disc => {
+                y += DISC_SEP_H_PX;
+                format!("Disc {d}").into()
+            }
+            _ => "".into(),
+        };
+        last = disc;
+        row.row_y_px = y;
+        y += TRACK_ROW_H_PX;
+    }
+}
+
+/// MediaItem → TrackItem, placed (`place_tracks`; get_album_tracks is already in disc/track order).
 pub(crate) fn media_items_to_tracks(
     items: &[fjord_api::models::MediaItem],
     is_playlist: bool,
 ) -> Vec<crate::TrackItem> {
-    // Playlists have no disc concept — Jellyfin Playlist entries are an
-    // arbitrary ordered collection, ParentIndexNumber (if present at all)
-    // reflects whatever the source track's own album disc was, which is
-    // meaningless in playlist order.
-    let multi_disc = !is_playlist && {
-        let discs: std::collections::HashSet<u32> = items
-            .iter()
-            .map(|m| m.parent_index_number.unwrap_or(1))
-            .collect();
-        discs.len() > 1
-    };
-
-    let mut y = 0.0f32;
-    let mut last_disc: Option<u32> = None;
-    items
+    let mut rows: Vec<crate::TrackItem> = items
         .iter()
         .enumerate()
         .map(|(i, m)| {
@@ -76,20 +83,6 @@ pub(crate) fn media_items_to_tracks(
                 .run_time_ticks
                 .map(|t| (t / 10_000_000) as f64)
                 .unwrap_or(0.0);
-            let disc_header = if multi_disc {
-                let disc = m.parent_index_number.unwrap_or(1);
-                if Some(disc) != last_disc {
-                    last_disc = Some(disc);
-                    y += DISC_SEP_H_PX;
-                    format!("Disc {disc}")
-                } else {
-                    String::new()
-                }
-            } else {
-                String::new()
-            };
-            let row_y_px = y;
-            y += TRACK_ROW_H_PX;
             crate::TrackItem {
                 id: m.id.as_str().into(),
                 title: m.name.as_str().into(),
@@ -110,16 +103,27 @@ pub(crate) fn media_items_to_tracks(
                 resume_pct: m.resume_pct(),
                 entry_id: m.playlist_item_id.as_deref().unwrap_or("").into(),
                 album_id: m.album_id.as_deref().unwrap_or("").into(),
-                disc_header: disc_header.into(),
-                row_y_px,
                 quality: m
                     .audio_quality()
                     .map(|q| q.short())
                     .unwrap_or_default()
                     .into(),
+                ..Default::default()
             }
         })
-        .collect()
+        .collect();
+    // Playlists have no disc concept: ParentIndexNumber (if present at all) is the song's place on
+    // its own album.
+    let discs: Vec<u32> = if is_playlist {
+        Vec::new()
+    } else {
+        items
+            .iter()
+            .map(|m| m.parent_index_number.unwrap_or(1))
+            .collect()
+    };
+    place_tracks(&mut rows, &discs);
+    rows
 }
 
 // ── open_album_screen ─────────────────────────────────────────────────────────
@@ -528,7 +532,7 @@ pub(crate) fn handle_key(action: &crate::keys::Action, g: &AppState) -> bool {
                 let track = g.get_album_tracks().row_data(f as usize).unwrap();
                 g.set_context_menu_title(track.title.clone());
                 g.invoke_open_context_menu(
-                    track.id,
+                    track.id.clone(),
                     track.has_played,
                     track.is_favorite,
                     track.resume_pct,
@@ -537,7 +541,7 @@ pub(crate) fn handle_key(action: &crate::keys::Action, g: &AppState) -> bool {
                 );
                 // After the open (which clears it): offers "Remove from Playlist" — the remote has
                 // no Delete key.
-                if g.get_album_is_playlist() {
+                if !track.entry_id.is_empty() {
                     g.set_context_menu_playlist_index(f);
                 }
             }
@@ -664,6 +668,11 @@ pub(crate) fn wire_album(
         AppState::get(&window).on_play_album_track(move |track_id| {
             let Some(w) = ww.upgrade() else { return };
             let g = AppState::get(&w);
+            if let Some(list) = ma_library::uri(&g.get_album_id()) {
+                let ctx = ma_library::Ctx::new(&state_pt, &ww, &rt_handle);
+                ma_library::play::list(&ctx, list, ma_library::uri(&track_id));
+                return;
+            }
             play_tracks(
                 &g,
                 g.get_album_tracks(),
@@ -685,6 +694,11 @@ pub(crate) fn wire_album(
             let Some(w) = ww_pr.upgrade() else { return };
             let g = AppState::get(&w);
             if !g.get_album_is_playlist() {
+                return;
+            }
+            if ma_library::uri(&g.get_album_id()).is_some() {
+                let ctx = ma_library::Ctx::new(&state_pr, &ww_pr, &rt_pr);
+                ma_library::edit::remove_entry(&ctx, &g, idx as usize);
                 return;
             }
             let Some(t) = g.get_album_tracks().row_data(idx as usize) else {
@@ -750,6 +764,11 @@ pub(crate) fn wire_album(
             let id = g.get_album_id().to_string();
             let new_fav = !g.get_album_is_favorite();
             g.set_album_is_favorite(new_fav);
+            if let Some(address) = ma_library::uri(&id) {
+                let ctx = ma_library::Ctx::new(&state_tf, &ww_tf, &rt_tf);
+                ma_library::edit::favorite(&ctx, address, new_fav);
+                return;
+            }
             let s = state_tf.lock().unwrap();
             let Some(client) = s.client.as_ref().map(Arc::clone) else {
                 return;
@@ -846,6 +865,11 @@ pub(crate) fn wire_album_play_all(
             let tracks = g.get_album_tracks();
             let count = tracks.row_count();
             if count == 0 {
+                return;
+            }
+            if let Some(list) = ma_library::uri(&g.get_album_id()) {
+                let ctx = ma_library::Ctx::new(&state_pa, &ww_pa, &rt_pa);
+                ma_library::play::list(&ctx, list, None);
                 return;
             }
             let s = state_pa.lock().unwrap();

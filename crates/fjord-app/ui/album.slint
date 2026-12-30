@@ -213,7 +213,7 @@ export component AlbumScreen inherits StackPage {
                         index: i;
                         focused: !AppState.album-back-focused && AppState.album-btn-focused < 0 && i == AppState.album-focused-track;
                         page-artist: AppState.album-artist;
-                        removable: AppState.album-is-playlist;
+                        removable: trk.entry-id != "";
                         clicked => {
                             AppState.album-focused-track = i;
                             AppState.album-back-focused = false;

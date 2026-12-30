@@ -1,14 +1,18 @@
 // ── fjord-app · music.rs ─────────────────────────────────────────────────────
 //   Music bar, Now Playing, queue controls/panel and lyrics callbacks (moved from main(), 0.5.0
 //   step 3). While Music Assistant's music plays, seek/prev/next/shuffle/repeat are its server's
-//   (music_assistant.rs) and the queue panel shows only its song
+//   (music_assistant.rs) and the queue panel shows and changes that server's (ma_library/queue.rs)
 //   wire_music_bar         music bar, Now Playing, queue panel open
 //   wire_queue             queue prev/next/shuffle/repeat, queue panel, lyrics
 //   play_all               an artist's, album's or playlist's fetched tracks from the first one (artist
 //                                   page, context menu); nothing once the session has changed
 //   push_queue_display / spawn_queue_poster_loading  queue panel model + its posters (songs queued
 //                                   during an album/playlist listed right after the current one);
-//                                   queue-jump to a queued song joins it to the playlist
+//                                   queue-jump to a queued song joins it to the playlist; which rows
+//                                   can move is decided here
+//   open_queue_panel       the panel, with the cursor on what plays
+//   set_queue_items        new rows; the cursor stays on its song
+//   queue_cols / keep_queue_col  the focused row's buttons (▲ ▼ ✕) for the keys
 // ─────────────────────────────────────────────────────────────────────────────
 
 use fjord_music_assistant::Report;
@@ -90,6 +94,10 @@ pub(crate) fn wire_music_bar(
             if id.is_empty() {
                 return;
             }
+            if let Some(address) = ma_library::uri(&id) {
+                ma_library::pages::open(&ma_library::Ctx::new(&state_mo, &ww_mo, &rt_mo), address);
+                return;
+            }
             let title = "".to_string(); // open_album_screen fetches the real title
             album::open_album_screen(
                 id,
@@ -129,22 +137,22 @@ pub(crate) fn wire_music_bar(
         // it re-grabs focus: after mouse-only use `fs` may not have it.
         AppState::get(&window).on_open_queue_panel(move || {
             let Some(w) = ww_qp.upgrade() else { return };
-            let g = AppState::get(&w);
-            g.invoke_refresh_queue_display();
-            g.set_queue_panel_cursor(0);
-            let items = g.get_queue_items();
-            for i in 0..items.row_count() {
-                if let Some(e) = items.row_data(i)
-                    && e.is_current
-                {
-                    g.set_queue_panel_cursor(i as i32);
-                    break;
-                }
-            }
-            g.set_show_queue_panel(true);
+            open_queue_panel(&AppState::get(&w));
             w.invoke_grab_keyboard_focus();
         });
     }
+}
+
+/// The queue panel, with the cursor on what plays (else on the first row).
+pub(crate) fn open_queue_panel(g: &AppState) {
+    use slint::Model;
+    g.invoke_refresh_queue_display();
+    let current = g.get_queue_items().iter().position(|e| e.is_current);
+    g.set_queue_panel_cursor(current.unwrap_or(0) as i32);
+    g.set_queue_panel_col(0);
+    // Left open when the panel closed by itself (the queue ended).
+    g.set_show_queue_clear_confirm(false);
+    g.set_show_queue_panel(true);
 }
 
 // ── wire_queue (moved from main(), 0.5.0 step 3) ─────────────────────────
@@ -316,7 +324,12 @@ pub(crate) fn wire_queue(
         let rt_rq = rt.handle().clone();
         AppState::get(&window).on_refresh_queue_display(move || {
             let Some(w) = ww_rq.upgrade() else { return };
-            push_queue_display(&video_rq.lock().unwrap(), &AppState::get(&w));
+            let g = AppState::get(&w);
+            push_queue_display(&video_rq.lock().unwrap(), &g);
+            if g.get_queue_on_server() {
+                g.invoke_refresh_server_queue();
+                return;
+            }
             // Spawn poster loading for the freshly-built model
             let client = state_rq.lock().unwrap().client.as_ref().map(Arc::clone);
             if let Some(cli) = client {
@@ -334,6 +347,16 @@ pub(crate) fn wire_queue(
             // are playlist tracks, after that context-menu queue items (CR10-6);
             // -1 is the synthetic now-playing row (already playing — nothing to do).
             if idx < 0 {
+                return;
+            }
+            if video_qj.lock().unwrap().ma.active() {
+                use ma_library::queue::{Change, change};
+                let ctx = ma_library::Ctx::new(&state_qj, &ww_qj, &rt_qj);
+                if change(&ctx, &video_qj, idx, Change::Play)
+                    && let Some(w) = ww_qj.upgrade()
+                {
+                    AppState::get(&w).set_show_queue_panel(false);
+                }
                 return;
             }
             let item = {
@@ -387,13 +410,29 @@ pub(crate) fn wire_queue(
     }
     {
         let video_qr = Arc::clone(&video);
-        let ww_qr = window.as_weak();
+        let ctx_qr = ma_library::Ctx::new(&state, &window.as_weak(), rt.handle());
         AppState::get(&window).on_queue_remove(move |idx| {
             if idx < 0 {
                 return;
             } // synthetic now-playing row
-            let Some(w) = ww_qr.upgrade() else { return };
+            let Some(w) = ctx_qr.window.upgrade() else {
+                return;
+            };
             let g = AppState::get(&w);
+            let cursor = g.get_queue_panel_cursor();
+            // On to the song after the removed one, not to another place where the same song is.
+            let stay = |g: &AppState| {
+                let end = g.get_queue_items().row_count() as i32 - 1;
+                g.set_queue_panel_cursor(cursor.min(end));
+                keep_queue_col(g);
+            };
+            if video_qr.lock().unwrap().ma.active() {
+                use ma_library::queue::{Change, change};
+                if change(&ctx_qr, &video_qr, idx, Change::Remove) {
+                    stay(&g);
+                }
+                return;
+            }
             {
                 let mut vs = video_qr.lock().unwrap();
                 let idx = idx as usize;
@@ -404,15 +443,7 @@ pub(crate) fn wire_queue(
                     return;
                 }
                 if idx < vs.playlist.len() {
-                    vs.playlist.remove(idx);
-                    // Keep playlist_index valid after removal
-                    if vs.playlist_index > idx && vs.playlist_index > 0 {
-                        vs.playlist_index -= 1;
-                    } else if vs.playlist_index >= vs.playlist.len() && !vs.playlist.is_empty() {
-                        vs.playlist_index = vs.playlist.len() - 1;
-                    }
-                    // Rebuild shuffle_order from scratch (indices shifted)
-                    crate::playback::rebuild_shuffle_order(&mut vs);
+                    crate::playback::remove_from_playlist(&mut vs, idx);
                 } else {
                     // Context-menu queue row (CR10-6)
                     let qidx = idx - vs.playlist.len();
@@ -424,26 +455,59 @@ pub(crate) fn wire_queue(
                 crate::playback::invalidate_preload(&mut vs);
                 push_queue_display(&vs, &g);
             }
-            // Snap cursor if it's past the new end
-            let len = g.get_queue_items().row_count() as i32;
-            let c = g.get_queue_panel_cursor();
-            if c >= len && len > 0 {
-                g.set_queue_panel_cursor(len - 1);
-            }
-            if len == 0 {
+            if g.get_queue_items().row_count() == 0 {
                 g.set_show_queue_panel(false);
             }
+            stay(&g);
+        });
+    }
+    // ▲ ▼: one place up or down; the cursor goes along, so the next press moves the same song.
+    {
+        let video_qm = Arc::clone(&video);
+        let ctx_qm = ma_library::Ctx::new(&state, &window.as_weak(), rt.handle());
+        AppState::get(&window).on_queue_move(move |idx, by| {
+            let Some(w) = ctx_qm.window.upgrade() else {
+                return;
+            };
+            let g = AppState::get(&w);
+            let rows: Vec<crate::QueueEntry> = g.get_queue_items().iter().collect();
+            let Some(at) = rows.iter().position(|e| e.index == idx) else {
+                return;
+            };
+            let row = &rows[at];
+            let to = at as i32 + by;
+            if !(if by < 0 { row.can_up } else { row.can_down }) {
+                return;
+            }
+            let Some(other) = rows.get(to as usize) else {
+                return;
+            };
+            if video_qm.lock().unwrap().ma.active() {
+                use ma_library::queue::{Change, change};
+                if !change(&ctx_qm, &video_qm, idx, Change::Move(by)) {
+                    return;
+                }
+            } else {
+                let mut vs = video_qm.lock().unwrap();
+                crate::playback::swap_upcoming(&mut vs, idx as usize, other.index as usize);
+                push_queue_display(&vs, &g);
+            }
+            g.set_queue_panel_cursor(to);
+            keep_queue_col(&g);
         });
     }
     {
         let video_qc = Arc::clone(&video);
-        let ww_qc = window.as_weak();
+        let ctx_qc = ma_library::Ctx::new(&state, &window.as_weak(), rt.handle());
         AppState::get(&window).on_queue_clear(move || {
-            let Some(w) = ww_qc.upgrade() else { return };
+            let Some(w) = ctx_qc.window.upgrade() else {
+                return;
+            };
             let g = AppState::get(&w);
-            // The panel shows the server's song: Jellyfin's queue isn't what the user means.
-            if music_assistant::queue_entry(&video_qc.lock().unwrap()).is_some() {
-                show_toast(ww_qc.clone(), "This queue is in Music Assistant".into());
+            // The panel shows the server's queue: Jellyfin's isn't what the user means.
+            if video_qc.lock().unwrap().ma.active() {
+                ma_library::queue::clear(&ctx_qc, &video_qc);
+                g.set_show_queue_panel(false);
                 return;
             }
             {
@@ -488,12 +552,6 @@ pub(crate) fn wire_queue(
 pub(crate) fn push_queue_display(vs: &crate::playback::VideoState, g: &AppState) {
     // Moved from main.rs: names resolve as they did there.
     use crate::*;
-    use slint::{ModelRc, VecModel};
-    if let Some(entry) = music_assistant::queue_entry(vs) {
-        g.set_queue_items(ModelRc::new(VecModel::from(vec![entry])));
-        g.set_queue_count(0);
-        return;
-    }
     // This function always rebuilds queue-items from scratch (called from ~13
     // sites — most queue/playlist mutations, plus every natural track advance),
     // but only ONE call site (on_refresh_queue_display) pairs with
@@ -513,6 +571,15 @@ pub(crate) fn push_queue_display(vs: &crate::playback::VideoState, g: &AppState)
             .map(|e| (e.poster_id.to_string(), e.poster.clone()))
             .collect()
     };
+    let server = music_assistant::queue_entries(vs, &known_art);
+    g.set_queue_on_server(server.is_some());
+    let coming = vs.ma.coming.as_ref().filter(|_| server.is_some());
+    g.set_queue_more(coming.map_or(0, |c| c.more()));
+    if let Some(entries) = server {
+        g.set_queue_count(coming.map_or(0, |c| c.upcoming()));
+        set_queue_items(g, entries);
+        return;
+    }
     let to_entry = |i: i32, qi: &crate::playback::QueueItem, is_current: bool, is_queued: bool| {
         let artist = qi
             .audio_meta
@@ -535,6 +602,9 @@ pub(crate) fn push_queue_display(vs: &crate::playback::VideoState, g: &AppState)
             artist: artist.as_str().into(),
             is_current,
             is_queued,
+            can_up: false, // set below, by the row's neighbours
+            can_down: false,
+            can_remove: !is_current && i >= 0,
             poster_id: poster_id.as_str().into(),
             has_poster: cached.is_some(),
             poster: cached.unwrap_or_default(),
@@ -609,14 +679,66 @@ pub(crate) fn push_queue_display(vs: &crate::playback::VideoState, g: &AppState)
         .enumerate()
         .map(|(i, qi)| (plays_first(qi), to_entry(base + i as i32, qi, false, true)))
         .partition(|(f, _)| *f);
+    let last_rows = last.len();
     let after_current = items.iter().position(|e| e.is_current).map_or(0, |p| p + 1);
     items.splice(
         after_current..after_current,
         first.into_iter().map(|(_, e)| e),
     );
     items.extend(last.into_iter().map(|(_, e)| e));
-    g.set_queue_items(ModelRc::new(VecModel::from(items)));
+    // A song changes places with its neighbour of the same kind: the playlist's, the queue's before
+    // the playlist goes on, or the queue's after it. With Repeat the whole playlist is listed as it
+    // is, not as it's shuffled: nothing to move there.
+    let group = |k: usize| match (&items[k], k + last_rows >= items.len()) {
+        (e, _) if e.is_current => None,
+        (e, after) if e.is_queued => Some(1 + after as i32),
+        _ if vs.shuffle && vs.repeat_mode != crate::playback::RepeatMode::Off => None,
+        _ => Some(0),
+    };
+    let groups: Vec<Option<i32>> = (0..items.len()).map(group).collect();
+    for k in 1..items.len() {
+        let same = groups[k].is_some() && groups[k] == groups[k - 1];
+        items[k].can_up = same;
+        items[k - 1].can_down = same;
+    }
+    set_queue_items(g, items);
     g.set_queue_count(crate::playback::upcoming_count(vs));
+}
+
+/// New rows for the panel: the cursor stays on its song, or in its place when that went.
+fn set_queue_items(g: &AppState, items: Vec<crate::QueueEntry>) {
+    use slint::{Model, ModelRc, VecModel};
+    let cursor = g.get_queue_panel_cursor();
+    if g.get_show_queue_panel()
+        && let Ok(at) = usize::try_from(cursor)
+    {
+        let song = g.get_queue_items().row_data(at).map(|e| e.id);
+        // The same song can be there twice: the nearest one.
+        let now = (0..items.len())
+            .filter(|&i| song.as_ref() == Some(&items[i].id))
+            .min_by_key(|&i| i.abs_diff(at));
+        let end = items.len().saturating_sub(1);
+        g.set_queue_panel_cursor(now.unwrap_or(at).min(end) as i32);
+    }
+    g.set_queue_items(ModelRc::new(VecModel::from(items)));
+}
+
+/// What the focused row can do, by queue-panel-col: 0 the row itself, 1 ▲, 2 ▼, 3 ✕.
+pub(crate) fn queue_cols(g: &AppState) -> Vec<i32> {
+    use slint::Model;
+    let cursor = usize::try_from(g.get_queue_panel_cursor()).ok();
+    let Some(row) = cursor.and_then(|c| g.get_queue_items().row_data(c)) else {
+        return vec![0];
+    };
+    let can = [true, row.can_up, row.can_down, row.can_remove];
+    (0..4).filter(|&c| can[c as usize]).collect()
+}
+
+/// The keys stay on the same button while the row they're on now has it, else go to the row.
+pub(crate) fn keep_queue_col(g: &AppState) {
+    if !queue_cols(g).contains(&g.get_queue_panel_col()) {
+        g.set_queue_panel_col(0);
+    }
 }
 
 /// Plays fetched `tracks` from the first (UI thread): they become the playlist, songs queued before
@@ -687,7 +809,9 @@ pub(crate) fn spawn_queue_poster_loading(
         .filter_map(|i| {
             model.row_data(i).and_then(|e| {
                 let pid = e.poster_id.to_string();
-                if pid.is_empty() { None } else { Some((i, pid)) }
+                // Music Assistant's come from its own server (ma_library/queue.rs).
+                let ours = !pid.is_empty() && ma_library::uri(&pid).is_none();
+                ours.then_some((i, pid))
             })
         })
         .collect();
@@ -791,5 +915,81 @@ mod tests {
         assert_eq!(vs.playback_generation, generation);
         assert_eq!(vs.playlist.len(), 1);
         assert_eq!(vs.playlist[0].id, "theirs");
+    }
+
+    /// The queue panel with the real keys: Right walks the row's ▲ ▼ ✕ as far as it has them, the
+    /// cursor goes with a moved song, and stays in its place when one is removed.
+    #[test]
+    fn the_keys_change_the_queue() {
+        use slint::platform::Key::{DownArrow, Escape, LeftArrow, Return, RightArrow, UpArrow};
+        use slint::{Global, Model};
+        i_slint_backend_testing::init_no_event_loop();
+        let w = MainWindow::new().unwrap();
+        let g = AppState::get(&w);
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let state = Arc::new(Mutex::new(FjordState::new()));
+        let video = Arc::new(Mutex::new(VideoState::default()));
+        wire_music_bar(&w, &state, &video, &rt);
+        wire_queue(&w, &state, &video, &rt);
+        g.set_show_login(false);
+        g.set_is_audio_playing(true);
+        {
+            let song = |id: &str| QueueItem {
+                id: id.into(),
+                item_type: "Audio".into(),
+                series_id: None,
+                title: id.into(),
+                audio_meta: None,
+            };
+            let mut vs = video.lock().unwrap();
+            vs.playlist = ["1", "2", "3", "4"].map(song).to_vec();
+            vs.item_id = Some("1".into());
+        }
+        let press = |k: slint::platform::Key| {
+            let key = slint::SharedString::from(k);
+            crate::keys::handle_key(&key, false, false, false, &state, &w, rt.handle());
+        };
+        let shown = || -> Vec<String> {
+            let rows = g.get_queue_items();
+            rows.iter().map(|e| e.id.to_string()).collect()
+        };
+        let at = || (g.get_queue_panel_cursor(), g.get_queue_panel_col());
+        open_queue_panel(&g);
+        assert_eq!(shown(), ["1", "2", "3", "4"]);
+        assert_eq!(at(), (0, 0), "on the song that plays");
+        press(RightArrow);
+        assert_eq!(at(), (0, 0), "which stays where it is");
+        press(DownArrow);
+        press(RightArrow);
+        assert_eq!(at(), (1, 2), "nothing to move above: ▼ first");
+        press(Return);
+        assert_eq!(shown(), ["1", "3", "2", "4"]);
+        assert_eq!(at(), (2, 2), "the cursor goes along");
+        press(LeftArrow);
+        assert_eq!(at(), (2, 1));
+        press(Return);
+        assert_eq!(shown(), ["1", "2", "3", "4"]);
+        assert_eq!(at(), (1, 0), "no ▲ here any more");
+        press(DownArrow);
+        for _ in 0..4 {
+            press(RightArrow);
+        }
+        assert_eq!(at(), (2, 3));
+        press(Return);
+        assert_eq!(shown(), ["1", "2", "4"]);
+        assert_eq!(at(), (2, 3), "on the next song's ✕");
+        press(Return);
+        assert_eq!(shown(), ["1", "2"]);
+        assert_eq!(at(), (1, 3));
+        press(UpArrow);
+        assert_eq!(at(), (0, 0));
+        press(UpArrow);
+        press(Return);
+        assert!(g.get_show_queue_clear_confirm());
+        press(Escape);
+        assert!(!g.get_show_queue_clear_confirm() && g.get_show_queue_panel());
+        press(DownArrow);
+        press(LeftArrow);
+        assert!(!g.get_show_queue_panel());
     }
 }

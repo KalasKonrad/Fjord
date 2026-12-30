@@ -13,6 +13,8 @@
 //                        keys::list_up_to_header; Down from the last row → Tracks (a shorter last row
 //                        below → its last card); Enter on album → open-detail (open_item.rs), on a track → plays from
 //                        it; C → context menu
+//   Music Assistant's artists ("ma:" ids) are filled in by ma_library::pages; the callbacks below
+//   hand them to ma_library.
 //   wire_artist            callbacks moved from main() (0.5.0 step 3): artist screen, play-artist-track
 //                          (album::play_tracks over the Tracks)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -28,7 +30,7 @@ use crate::poster::{decode_poster_buffer, fetch_poster_cached, fetch_poster_cach
 use crate::{AppState, CardItem, MainWindow};
 
 /// The artist page's meta line: "7 albums", plus " · 4 tracks" when the folder has loose tracks.
-fn artist_meta(albums: usize, tracks: usize) -> String {
+pub(crate) fn artist_meta(albums: usize, tracks: usize) -> String {
     let mut meta = crate::plural(albums as u64, "album", "albums");
     if tracks > 0 {
         meta.push_str(" · ");
@@ -634,6 +636,11 @@ pub(crate) fn wire_artist(
         AppState::get(&window).on_play_artist_track(move |track_id| {
             let Some(w) = ww.upgrade() else { return };
             let g = AppState::get(&w);
+            if let Some(song) = ma_library::uri(&track_id) {
+                let ctx = ma_library::Ctx::new(&state_pt, &ww, &rt_handle);
+                ma_library::play::artist_songs(&ctx, song);
+                return;
+            }
             album::play_tracks(
                 &g,
                 g.get_artist_tracks(),
@@ -667,6 +674,11 @@ pub(crate) fn wire_artist(
             let id = g.get_artist_id().to_string();
             let new_fav = !g.get_artist_is_favorite();
             g.set_artist_is_favorite(new_fav);
+            if let Some(address) = ma_library::uri(&id) {
+                let ctx = ma_library::Ctx::new(&state_taf, &ww_taf, &rt_taf);
+                ma_library::edit::favorite(&ctx, address, new_fav);
+                return;
+            }
             let s = state_taf.lock().unwrap();
             let Some(client) = s.client.as_ref().map(Arc::clone) else {
                 return;
@@ -713,6 +725,11 @@ pub(crate) fn wire_artist(
         AppState::get(&window).on_play_artist_all(move || {
             let Some(w) = ww_paa.upgrade() else { return };
             let g = AppState::get(&w);
+            if let Some(artist) = ma_library::uri(&g.get_artist_id()) {
+                let ctx = ma_library::Ctx::new(&state_paa, &ww_paa, &rt_paa);
+                ma_library::play::list(&ctx, artist, None);
+                return;
+            }
             let albums = g.get_artist_albums();
             if albums.row_count() == 0 {
                 return;

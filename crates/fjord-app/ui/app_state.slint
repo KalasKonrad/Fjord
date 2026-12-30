@@ -51,7 +51,9 @@
 //                         -sort-focused/-sort-cursor/-back-focused/-scrubber-focused/-scrubber-cursor
 //                         (0=#, 1..26=A..Z)/-alpha-offsets (27)/-has-filters (false for Collections/Music)/
 //                         -music-view (0=Artists 1=Albums 2=Playlists)
-//   Browse list           media-items, current-item, browse-query, browse-header-focused
+//   Browse list           media-items, current-item, browse-query, browse-header-focused; its Music tab
+//                         (Music Assistant): browse-music, browse-shows-music, browse-tabs-focused,
+//                         browse-pick-tab(), browse-close(), found-rows / -row-order, ma-search-note
 //   Dashboard data        continue-watching, next-up, recently-added, recently-added-albums, …
 //   Auto-advance          show-next-ep-banner, next-ep-title/-ends-at/-secs
 //   Volume overlay        show-volume-overlay, volume-level, audio-passthrough-active (~1.5 s);
@@ -99,6 +101,10 @@
 //   Music Assistant      settings-music-assistant (off/squeezelite/mpd) + -server, music-assistant-status;
 //                         its address dialog: show-music-assistant-server, music-assistant-server-zone/
 //                         -error, open-music-assistant-server, music-assistant-server-save
+//   Its library          (ma_library/, per profile) ma-signed-in, ma-account; the sign-in dialog:
+//                         show-ma-sign-in, ma-sign-in-zone/-zones/-method/-address/-user/-password/-token/
+//                         -error/-busy, open-/close-ma-sign-in, ma-sign-in-step/-submit, ma-sign-out (+ its
+//                         confirm: show-ma-sign-out-confirm/-focused)
 //   Seerr integration     settings-seerr-enabled, seerr-connected/-label (connected implies enabled),
 //                         seerr-unencrypted, open-connect-seerr, seerr-disconnect; streaming/discover region,
 //                         display/discover language dropdowns (dynamic, Settings → Integrations, shown while
@@ -171,7 +177,8 @@
 //   Callbacks — play      item-play, play/resume-detail, open-detail (any item's page — open_item.rs), play-album-track
 //   Callbacks — player    pause-play-toggle, seek-*, volume-*, mute, select-*, stop
 //   Queue                 queue-count/-repeat-mode/-shuffle, playlist callbacks; show-queue-panel, queue-items,
-//                         queue-panel-cursor; open-queue-panel (mouse entry, like the 'q' key)
+//                         queue-panel-cursor/-col, queue-move, queue-more, queue-on-server,
+//                         refresh-server-queue; open-queue-panel (mouse entry, like the 'q' key)
 //   Lyrics                show-lyrics, lyrics-available, lyrics-lines ([LyricEntry]), lyrics-active-idx, toggle-lyrics
 //   Callbacks — context   open-context-menu, context-mark-played, context-toggle-fav, context-play-from-start
 //   Callbacks — misc      show-controls, cancel-auto-advance, play-next-ep, close-detail/series/album/artist, refocus
@@ -569,8 +576,8 @@ export global AppState {
     // True exactly while the sidebar holds the keyboard focus: AppMode::Dashboard (or Discover)
     // with focused-section < 0, a library grid while the cursor is on its Library entry
     // (library-sidebar-focused — keys/library.rs moves the sidebar then), Search before its list
-    // is entered (current-item < 0, search
-    // field not focused — browse::handle_key moves the sidebar then), and Settings before its
+    // or its music rows are entered (current-item and focused-section < 0, search field and tabs
+    // not focused — browse::handle_key moves the sidebar then), and Settings before its
     // section list is entered (settings-section "" — settings.rs's sidebar branch). Search and
     // Settings open the moment the sidebar cursor lands on them, so leaving them out entirely
     // showed no focus ring on those two sidebar entries (2026-10-17). Used by
@@ -608,7 +615,8 @@ export global AppState {
         && !show-sidebar-profile-menu
         && !show-manage-profiles
         && !show-profile-edit
-        && ((show-browse && current-item < 0 && !browse-header-focused)
+        && ((show-browse && current-item < 0 && !browse-header-focused && !browse-tabs-focused
+        && focused-section < 0)
         || (!show-browse && active-nav == 10 && settings-section == "")
         || (!show-browse && active-nav != 10 && focused-section < 0
         && !(active-nav == 6 && discover-retry-focused)));
@@ -842,6 +850,9 @@ export global AppState {
         if key == "integrations.music_assistant_server" {
             return settings-music-assistant != "off";
         }
+        if key == "integrations.music_account" {
+            return settings-music-assistant != "off";
+        }
         if key == "integrations.seerr_connect" {
             return settings-seerr-enabled;
         }
@@ -939,6 +950,34 @@ export global AppState {
     in-out property <string> browse-query:  ""; // tracks keyboard search text
     in-out property <int> browse-query-cursor: -1; // caret, see text_field.rs (-1 = end)
     in-out property <bool> browse-header-focused: false;
+    // Search's tabs, there while the profile is signed in to Music Assistant: "Movies & shows" (the
+    // list above) and "Music" (found-rows, filled by ma_library/search.rs). Its rows use
+    // focused-section / focused-card like a dashboard's (active-nav 5 in nav-rows).
+    in-out property <bool> browse-music: false; // the one chosen last
+    out property <bool> browse-shows-music: browse-music && ma-signed-in;
+    in-out property <bool> browse-tabs-focused: false;
+    // The click and the keys: the other tab shows the same words' results.
+    public function browse-pick-tab(music: bool) {
+        browse-header-focused = false;
+        browse-tabs-focused = true;
+        current-item = -1;
+        focused-section = -1;
+        if music != browse-music {
+            browse-music = music;
+            filter-changed(browse-query);
+        }
+    }
+    // Leaving Search: the page's Back button and the Back key.
+    public function browse-close() {
+        browse-header-focused = false;
+        browse-tabs-focused = false;
+        current-item = -1;
+        focused-section = -1;
+        show-browse = false;
+        browse-search-clear();
+        // No screen belongs to nav 5 without show-browse.
+        if active-nav == 5 { active-nav = 0; }
+    }
 
     // ── Home / dashboard data rows ────────────────────────────────────────────
     in property <[CardItem]> continue-watching:        [];
@@ -2211,6 +2250,50 @@ export global AppState {
     in-out property <string> music-assistant-server-error: "";
     callback open-music-assistant-server();
     callback music-assistant-server-save(string);
+
+    // ── Music Assistant's library (ma_library/): a profile's own account there ──────────
+    // Its rows on the Music page and what a search found (ma_library/rows.rs, search.rs).
+    in-out property <[CardItem]> ma-recent: [];
+    in-out property <[CardItem]> ma-playlists: [];
+    in-out property <[CardItem]> ma-favorites: [];
+    in-out property <[CardItem]> ma-new-albums: [];
+    in-out property <[CardItem]> ma-new-songs: [];
+    in-out property <[CardItem]> ma-artists: [];
+    in-out property <[CardItem]> ma-found-songs: [];
+    in-out property <[CardItem]> ma-found-artists: [];
+    in-out property <[CardItem]> ma-found-albums: [];
+    in-out property <[CardItem]> ma-found-playlists: [];
+    // What Search's Music tab says while there's no row to show ("" = nothing).
+    in-out property <string> ma-search-note: "";
+    // Signed in, and Music Assistant on: its rows, pages, search and queue are there.
+    in property <bool> ma-signed-in: false;
+    in property <string> ma-account: "";
+    // The sign-in dialog (ma_sign_in.slint). Rust reads and empties the texts.
+    in-out property <bool> show-ma-sign-in: false;
+    in-out property <int> ma-sign-in-zone: 0;
+    in-out property <int> ma-sign-in-method: 0; // 0 user name and password, 1 token
+    in-out property <string> ma-sign-in-address: "";
+    in-out property <string> ma-sign-in-user: "";
+    in-out property <string> ma-sign-in-password: "";
+    in-out property <string> ma-sign-in-token: "";
+    in-out property <string> ma-sign-in-error: "";
+    in property <bool> ma-sign-in-busy: false;
+    // -1 ✕, 0 the address, 1 the two ways, 2 user name or token, 3 password, 4 Sign In.
+    out property <[ZoneSlot]> ma-sign-in-zones: [
+        { id: -1, stop: true },
+        { id: 0, stop: true },
+        { id: 1, stop: true },
+        { id: 2, stop: true },
+        { id: 3, stop: ma-sign-in-method == 0 },
+        { id: 4, stop: true },
+    ];
+    callback open-ma-sign-in();
+    callback close-ma-sign-in();
+    callback ma-sign-in-step(int);
+    callback ma-sign-in-submit();
+    in-out property <bool> show-ma-sign-out-confirm: false;
+    in-out property <int> ma-sign-out-confirm-focused: 0; // 0 = Cancel, 1 = Sign Out
+    callback ma-sign-out();
     in-out property <bool> seerr-connected:        false;
     in-out property <string> seerr-connected-label:  "Not connected";
     // Fetched async (GET /status, unauthenticated) after every successful
@@ -2384,6 +2467,14 @@ export global AppState {
         { title: "Recently Played", items: recently-played-albums, discover: false },
         { title: "Favorite Albums", items: favorite-albums, discover: false },
         { title: "Playlists", items: music-playlists, discover: false },
+        // Music Assistant's, empty (so not shown) while the profile isn't signed in there; the
+        // numbers are ma_library/rows.rs's (FIRST_ROW).
+        { title: "Recently Played", items: ma-recent, discover: false, source: "Music Assistant" },
+        { title: "Playlists", items: ma-playlists, discover: false, source: "Music Assistant" },
+        { title: "Favorites", items: ma-favorites, discover: false, source: "Music Assistant" },
+        { title: "New Albums", items: ma-new-albums, discover: false, source: "Music Assistant" },
+        { title: "New Songs", items: ma-new-songs, discover: false, source: "Music Assistant" },
+        { title: "Artists", items: ma-artists, discover: false, source: "Music Assistant" },
     ];
     // Discover's landing rows (focus: focused-section = row number + discover-landing-card); the
     // indexes are discover/landing.rs's landing_row_get/_set (appended only, never inserted).
@@ -2400,10 +2491,19 @@ export global AppState {
         // Every Seerr watchlist item, not deduped against Coming Up or the other rows.
         { title: "Watchlist", items: discover-watchlist-mixed, discover: true },
     ];
-    // The active dashboard's rows (none outside the five dashboards).
+    // Search's Music tab.
+    out property <[DashRow]> found-rows: [
+        { title: "Songs", items: ma-found-songs, discover: false },
+        { title: "Artists", items: ma-found-artists, discover: false },
+        { title: "Albums", items: ma-found-albums, discover: false },
+        { title: "Playlists", items: ma-found-playlists, discover: false },
+    ];
+    out property <[int]> found-row-order: [0, 1, 2, 3];
+    // The active dashboard's rows, or Search's (none elsewhere).
     public pure function nav-rows() -> [DashRow] {
         active-nav == 0 ? home-rows : active-nav == 1 ? tv-rows : active-nav == 2 ? movies-rows
-            : active-nav == 3 ? collections-rows : active-nav == 4 ? music-rows : []
+            : active-nav == 3 ? collections-rows : active-nav == 4 ? music-rows
+            : active-nav == 5 ? found-rows : []
     }
     // ── Nav helper pure functions (used by MainWindow's keyboard handler) ───────
     // find-*-section walk the dashboard's order list (nav-row-order), not the numbers.
@@ -2423,7 +2523,7 @@ export global AppState {
     in-out property <[int]> tv-row-order: [0, 1, 2, 3, 4, 5, 6];
     in-out property <[int]> movies-row-order: [0, 2, 3, 4, 5, 6];
     in-out property <[int]> collections-row-order: [0, 1];
-    in-out property <[int]> music-row-order: [0, 1, 2, 3];
+    in-out property <[int]> music-row-order: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
     // Settings → Interface → Dashboard rows… editor (dashboard_rows.rs; keys in its raw tier,
     // keys/mod.rs): tab 0 Home … 4 Music, the open tab's rows, cursor -2 = ✕ close, -1 = tabs,
     // else a row; col 0 = ✓ shown, 1 = ▲, 2 = ▼.
@@ -2456,11 +2556,11 @@ export global AppState {
     callback hero-request(string, string, string); // id ("" = nothing), item-type, series-id
     public pure function nav-row-order() -> [int] {
         active-nav == 0 ? home-row-order : active-nav == 1 ? tv-row-order : active-nav == 2 ? movies-row-order
-            : active-nav == 3 ? collections-row-order : music-row-order
+            : active-nav == 3 ? collections-row-order : active-nav == 5 ? found-row-order : music-row-order
     }
     // Position of row s in o (99 = not shown).
     pure function row-pos-in(o: [int], s: int) -> int {
-        o.length > 0 && o[0] == s ? 0 : o.length > 1 && o[1] == s ? 1 : o.length > 2 && o[2] == s ? 2 : o.length > 3 && o[3] == s ? 3 : o.length > 4 && o[4] == s ? 4 : o.length > 5 && o[5] == s ? 5 : o.length > 6 && o[6] == s ? 6 : 99
+        o.length > 0 && o[0] == s ? 0 : o.length > 1 && o[1] == s ? 1 : o.length > 2 && o[2] == s ? 2 : o.length > 3 && o[3] == s ? 3 : o.length > 4 && o[4] == s ? 4 : o.length > 5 && o[5] == s ? 5 : o.length > 6 && o[6] == s ? 6 : o.length > 7 && o[7] == s ? 7 : o.length > 8 && o[8] == s ? 8 : o.length > 9 && o[9] == s ? 9 : 99
     }
 
     // First / next / previous non-empty row in the dashboard's order.
@@ -2473,6 +2573,9 @@ export global AppState {
         if o.length > 4 && section-len(o[4]) > 0 { return o[4]; }
         if o.length > 5 && section-len(o[5]) > 0 { return o[5]; }
         if o.length > 6 && section-len(o[6]) > 0 { return o[6]; }
+        if o.length > 7 && section-len(o[7]) > 0 { return o[7]; }
+        if o.length > 8 && section-len(o[8]) > 0 { return o[8]; }
+        if o.length > 9 && section-len(o[9]) > 0 { return o[9]; }
         return 0;
     }
 
@@ -2487,6 +2590,9 @@ export global AppState {
         if p + 4 < o.length && section-len(o[p + 4]) > 0 { return o[p + 4]; }
         if p + 5 < o.length && section-len(o[p + 5]) > 0 { return o[p + 5]; }
         if p + 6 < o.length && section-len(o[p + 6]) > 0 { return o[p + 6]; }
+        if p + 7 < o.length && section-len(o[p + 7]) > 0 { return o[p + 7]; }
+        if p + 8 < o.length && section-len(o[p + 8]) > 0 { return o[p + 8]; }
+        if p + 9 < o.length && section-len(o[p + 9]) > 0 { return o[p + 9]; }
         return from;
     }
 
@@ -2499,6 +2605,9 @@ export global AppState {
         if p - 4 >= 0 && p < 99 && section-len(o[p - 4]) > 0 { return o[p - 4]; }
         if p - 5 >= 0 && p < 99 && section-len(o[p - 5]) > 0 { return o[p - 5]; }
         if p - 6 >= 0 && p < 99 && section-len(o[p - 6]) > 0 { return o[p - 6]; }
+        if p - 7 >= 0 && p < 99 && section-len(o[p - 7]) > 0 { return o[p - 7]; }
+        if p - 8 >= 0 && p < 99 && section-len(o[p - 8]) > 0 { return o[p - 8]; }
+        if p - 9 >= 0 && p < 99 && section-len(o[p - 9]) > 0 { return o[p - 9]; }
         return -1;
     }
 
@@ -2652,6 +2761,12 @@ export global AppState {
     in-out property <bool> queue-shuffle:     false; // shuffle active
     in-out property <bool> show-queue-panel:  false; // queue panel overlay visible
     in-out property <int> queue-panel-cursor: 0;    // focused row in queue panel
+    // What the keys are on in that row: 0 the row (Enter plays it), 1 ▲, 2 ▼, 3 ✕.
+    in-out property <int> queue-panel-col: 0;
+    in-out property <int> queue-more: 0;            // songs after the listed ones (a server's long queue)
+    in-out property <bool> queue-on-server: false;  // Music Assistant's queue: Clear All stops the music
+    callback refresh-server-queue();        // Music Assistant's queue changed (ma_library/queue.rs)
+    callback queue-move(int, int);          // QueueEntry.index, -1 up / 1 down; the cursor goes along
     in-out property <[QueueEntry]> queue-items:        [];   // Rust pushes after every mutation
     callback queue-add-item();               // add focused context-menu item to back of queue
     callback queue-play-next-item();         // insert after current in playlist / front of queue

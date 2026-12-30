@@ -12,7 +12,7 @@
 //                0.5.1 and 0.5.2 — row keys keep their old prefixes)
 //   Row keys     the const block below, "<section>.<field>", grouped by section (bespoke button
 //                rows — Sign Out, Add Account, Connect/Disconnect, Manage Blocklist, Prewarm,
-//                Music Assistant's server address —
+//                Music Assistant's server address and Sign In/Out —
 //                use the same shape)
 //   SECTION_ROWS / row_shown / row_blocked / section_row_keys  every row per section in on-screen
 //                order (a test checks it against settings.slint), whether a row is shown (AppState's
@@ -244,6 +244,7 @@ const INT_DISCOVER_REGION: &str = "integrations.discover_region";
 const INT_MANAGE_BLOCKLIST: &str = "integrations.manage_blocklist";
 const INT_MUSIC_ASSISTANT: &str = "integrations.music_assistant";
 const INT_MUSIC_ASSISTANT_SERVER: &str = "integrations.music_assistant_server"; // opens its dialog
+const INT_MUSIC_ACCOUNT: &str = "integrations.music_account"; // Sign In / Sign Out, ma_library/login.rs
 
 // ── Row existence per section (replaces the old duplicated skip-logic) ────────
 
@@ -397,6 +398,7 @@ const SECTION_ROWS: &[(&str, &[&str])] = &[
             INT_MANAGE_BLOCKLIST,
             INT_MUSIC_ASSISTANT,
             INT_MUSIC_ASSISTANT_SERVER,
+            INT_MUSIC_ACCOUNT,
         ],
     ),
     (
@@ -489,6 +491,21 @@ pub(crate) fn dispatch_settings(action: &Action, g: &crate::AppState<'_>) -> Opt
                 g.set_show_copy_settings_confirm(false);
             }
             Action::Back => g.set_show_copy_settings_confirm(false),
+            _ => {}
+        }
+        return Some(true);
+    }
+    if g.get_show_ma_sign_out_confirm() {
+        match action {
+            Action::Left => g.set_ma_sign_out_confirm_focused(0),
+            Action::Right => g.set_ma_sign_out_confirm_focused(1),
+            Action::Confirm => {
+                if g.get_ma_sign_out_confirm_focused() == 1 {
+                    g.invoke_ma_sign_out();
+                }
+                g.set_show_ma_sign_out_confirm(false);
+            }
+            Action::Back => g.set_show_ma_sign_out_confirm(false),
             _ => {}
         }
         return Some(true);
@@ -2847,6 +2864,14 @@ fn settings_row_action(key: &str, g: &crate::AppState<'_>) {
         // shape as INT_SEERR_CONNECT above, no dropdown to cycle.
         INT_MANAGE_BLOCKLIST => g.invoke_open_blocklist(),
         INT_MUSIC_ASSISTANT_SERVER => g.invoke_open_music_assistant_server(),
+        INT_MUSIC_ACCOUNT => {
+            if g.get_ma_signed_in() {
+                g.set_ma_sign_out_confirm_focused(0);
+                g.set_show_ma_sign_out_confirm(true);
+            } else {
+                g.invoke_open_ma_sign_in();
+            }
+        }
 
         _ => {}
     }
@@ -3556,6 +3581,7 @@ pub(crate) fn wire_settings_changed(
                 state: Arc::clone(&state),
                 rt: rt_handle.clone(),
             });
+            crate::ma_library::restart(&state, &w.as_weak(), &rt_handle);
             info!("settings saved");
         });
     }

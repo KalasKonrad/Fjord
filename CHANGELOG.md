@@ -31,6 +31,26 @@ are bumped together as one step, not separately.
   Off by default: Settings → Integrations → "Play Music Assistant's music".
   Jellyfin's music still plays without it. After a long pause the song is
   still there, and Play goes on where it was.
+- **Your Music Assistant library in Fjord.** Sign in under Settings →
+  Integrations, each profile with its own account there. The Music page then
+  has rows with what you played last, your playlists, favorites, new albums
+  and songs, and artists, with pages of their own. The options menu plays
+  something next or adds it to the queue, to your favorites or to a playlist.
+  The rows can be hidden and moved like the others.
+- **Search finds music.** With Music Assistant signed in, Search has a Music
+  tab: songs, artists, albums and playlists from all its services at once,
+  such as Spotify and your Jellyfin library.
+- **Put the queue in order.** In the queue panel, Right on a song leads to
+  ▲, ▼ and ✕ to move it or take it out; the mouse shows them on the row it's
+  over. For Jellyfin's queue and for Music Assistant's.
+
+### Improved
+- The songs in the queue panel are lined up.
+
+### Fixed
+- Search opened with only the last search's results after it had been left
+  with something in the search field.
+- Taking a song out of a shuffled queue shuffled the rest again.
 
 ## [0.5.4] — 2026-12-30
 

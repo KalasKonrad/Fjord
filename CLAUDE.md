@@ -44,7 +44,8 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
 - `crates/fjord-player` — libmpv wrapper: `Player`, `MpvRenderCtx`, `PlayerConfig` (`mpv.rs`). No Slint, no HTTP.
 - `crates/fjord-seerr` — Seerr REST client + models. No Slint, no Jellyfin coupling.
 - `crates/fjord-music-assistant` — Fjord as a player of a Music Assistant server: Squeezelite (slimproto + JSON-RPC;
-  found by broadcast and mDNS) and MPD, both as the same `Command`s and `Report`s. No Slint, no mpv.
+  found by broadcast and mDNS) and MPD, both as the same `Command`s and `Report`s. And that server's own API for a
+  signed-in person (`api.rs`, `events.rs`, `items.rs`: library, search, playlists, queues). No Slint, no mpv.
 - `crates/fjord-app` — the binary: `ui/*.slint` + `src/*.rs`, one module per screen/concern.
 
 `fjord-app/src` at a glance:
@@ -73,6 +74,7 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
 - `controls.rs` (player callbacks), `stats.rs` (stats overlay), `music.rs` (music bar, queue controls/panel, lyrics),
   `music_assistant.rs` (a Music Assistant server's songs in Fjord's player: `VideoState.ma` — while `ma.playing()`, the
   player holds the server's stream and no Jellyfin item; Settings → Integrations, off by default),
+  `ma_library/` (a profile's own account there: rows on the Music page, pages, Search's Music tab, queue, playlists),
   `trickplay.rs` (seek-bar thumbnails from Jellyfin's trickplay images), `halo.rs` (the focus glow image around rows).
 - Screens: `detail`, `series`, `season`, `collection`, `album` (albums + playlists), `artist`, `person`,
   `browse`, `home`/`movies`/`poster` (dashboards, library grid, poster loading), `discover/` (Discover,
@@ -280,6 +282,10 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
 - A Jellyfin item's page is opened only through the router: `AppState.open-detail(id, type)` / `open_item::open_item`
   (open_item.rs — one type → page table, unit-tested). Every page takes its title from the server's detail, never only
   from the caller (callers may know just the id).
+- Music Assistant's things are ordinary items with the id `ma:<address>` (`ma_library::item_id`) and Jellyfin's types.
+  Every handler that opens, plays, queues or changes an item asks `ma_library::uri(&id)` first and hands those over —
+  such an id never goes to Jellyfin. Requests go through `ma_library::ask` (its answer is dropped when another account
+  is in use by then).
 - A page that loads before it shows starts with `page_open::begin` (before it sets any of its fields; it also shows the
   overlay — never `set_app_content_loading(true)` by hand), shows only if `page_open::wanted(ticket)`, and ends a failure
   with `page_open::failed` (false = cancelled: no toast).

@@ -146,19 +146,7 @@ fn open_queue_panel(c: &KeyCtx) -> Option<bool> {
         if g.get_show_queue_panel() {
             g.set_show_queue_panel(false);
         } else if g.get_is_audio_playing() || g.get_queue_count() > 0 {
-            g.invoke_refresh_queue_display();
-            // Cursor: current item when one is playing, else the first row.
-            g.set_queue_panel_cursor(0);
-            let items = g.get_queue_items();
-            for i in 0..items.row_count() {
-                if let Some(e) = items.row_data(i)
-                    && e.is_current
-                {
-                    g.set_queue_panel_cursor(i as i32);
-                    break;
-                }
-            }
-            g.set_show_queue_panel(true);
+            crate::music::open_queue_panel(&g);
         } else {
             crate::show_toast(
                 slint::ComponentHandle::as_weak(window),
@@ -336,17 +324,7 @@ fn music_bar_keys(c: &KeyCtx) -> Option<bool> {
                 }
                 8 => {
                     // ⋮ Queue button: open queue panel
-                    g.invoke_refresh_queue_display();
-                    let items = g.get_queue_items();
-                    for i in 0..items.row_count() {
-                        if let Some(e) = items.row_data(i)
-                            && e.is_current
-                        {
-                            g.set_queue_panel_cursor(i as i32);
-                            break;
-                        }
-                    }
-                    g.set_show_queue_panel(true);
+                    crate::music::open_queue_panel(&g);
                 }
                 9 => {
                     g.invoke_toggle_lyrics();
