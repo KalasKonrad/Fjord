@@ -30,7 +30,8 @@
 //   Player          libmpv2 wrapper:
 //                   new(config) builds the core only (+ observes OBSERVED); load(url) issues the
 //                     loadfile once a render context is attached (vo=libmpv's init without one
-//                     fails for good)
+//                     fails for good); addresses reach mpv only through command() (a list of
+//                     arguments — never as text in mpv's command language)
 //                   reported state (Reported, updated by poll — never waits): observed(),
 //                     video_info() (only once the format arrived after this file's VideoReconfig
 //                     — mpv sends it right after the event; VIDEO_INFO_GRACE), tracks(),
@@ -76,11 +77,11 @@
 // ─────────────────────────────────────────────────────────────────────────────
 use anyhow::{Result, ensure};
 use libmpv2::{
-    FileState, Format, Mpv,
+    Format, Mpv,
     events::{Event, PropertyData},
     mpv_end_file_reason,
 };
-use std::ffi::{CStr, c_void};
+use std::ffi::{CStr, CString, c_void};
 use tracing::{debug, error, info, warn};
 
 use libmpv2_sys as sys;
@@ -1046,9 +1047,7 @@ impl Player {
     /// only after `MpvRenderCtx::new()` succeeded, on that same GL thread, makes the order
     /// a guarantee instead of a race.
     pub fn load(&self, url: &str) -> Result<()> {
-        self.mpv
-            .playlist_load_files(&[(url, FileState::Replace, None)])
-            .map_err(|e| anyhow::anyhow!("loadfile failed: {}", e))?;
+        self.command(&["loadfile", url, "replace"])?;
 
         if let Some(pos) = self.resume_secs {
             info!(
@@ -1066,13 +1065,32 @@ impl Player {
         Ok(())
     }
 
+    /// A command with its arguments exactly as they are — for anything that comes from a server.
+    /// libmpv2's own `command` and `playlist_load_files` join them into one line of mpv's command
+    /// language, where a `"` or `;` in an address starts another command (`run` starts programs).
+    fn command(&self, args: &[&str]) -> Result<()> {
+        let owned = args
+            .iter()
+            .map(|a| CString::new(*a))
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let mut list: Vec<_> = owned.iter().map(|a| a.as_ptr()).collect();
+        list.push(std::ptr::null());
+        // SAFETY: the handle is valid for as long as `self`; `list` ends with a null and points into
+        // `owned`, which outlives the call.
+        let rc = unsafe { sys::mpv_command(self.mpv.ctx.as_ptr(), list.as_mut_ptr()) };
+        anyhow::ensure!(
+            rc >= 0,
+            "{} failed: mpv error {rc}",
+            args.first().unwrap_or(&"")
+        );
+        Ok(())
+    }
+
     /// Queue the next file into mpv's internal playlist. mpv's gapless-audio
     /// (default `weak`) then transitions seamlessly when the current file ends;
     /// poll() reports `TrackChanged` instead of `Finished`.
     pub fn append_gapless(&mut self, url: &str) -> anyhow::Result<()> {
-        self.mpv
-            .command("loadfile", &[url, "append"])
-            .map_err(|e| anyhow::anyhow!("loadfile append failed: {}", e))?;
+        self.command(&["loadfile", url, "append"])?;
         self.pending_appends += 1;
         Ok(())
     }
@@ -1948,6 +1966,27 @@ mod tests {
     /// mpv 0.42's own lines when another program has the output.
     const BUSY: (&str, &str) = ("ao/alsa", "Playback open error: Device or resource busy\n");
     const NOT_OPENED: (&str, &str) = ("ao", "Failed to initialize audio driver 'alsa'\n");
+
+    /// An address comes from a server: nothing in it may become a command of mpv's (`run` starts
+    /// programs).
+    #[test]
+    fn an_address_is_never_a_command() {
+        let config = PlayerConfig {
+            audio_device: "null".into(),
+            ..Default::default()
+        };
+        let mut p = Player::new(&config).unwrap();
+        let volume = |p: &Player| p.mpv.get_property::<f64>("volume").unwrap();
+        for url in [
+            "http://127.0.0.1:1/a\" ; set volume 11 ; loadfile \"http://127.0.0.1:1/b",
+            "http://127.0.0.1:1/a ; set volume 12 ; loadfile http://127.0.0.1:1/b",
+        ] {
+            let _ = p.load(url);
+            assert_eq!(volume(&p), 100.0, "opened: {url}");
+            let _ = p.append_gapless(url);
+            assert_eq!(volume(&p), 100.0, "queued: {url}");
+        }
+    }
 
     #[test]
     fn a_sound_output_that_didnt_open_is_read_from_mpvs_log() {

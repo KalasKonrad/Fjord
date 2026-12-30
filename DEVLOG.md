@@ -4122,6 +4122,14 @@ Found in the dev smoke test of 0.5.0 steps 1–2 (user report: "if i pressed ent
 
 **Fix.** One opener per side — `AppState.open-onscreen-keyboard(target) -> bool` (a public function on the global) and `keys::open_onscreen_keyboard(g, target) -> bool` — that change nothing and return `false` when the setting is off; only they set `show-onscreen-keyboard = true` now. On `false` each caller does its own Enter action (the user chose "next field, then Connect"): Login Server → Username → Password → `do-login`; Connect Seerr URL → zone 2 (the method's first field via its local zone mirror; Quick Connect's Get Code button needs `refocus()`), user/email → zone 3, last field → that method's submit with the button's own `!connect-seerr-busy` guard; Profile Edit's D-pad Enter on a text zone sets `profile-edit-text-editing` (focuses the field) and Enter inside a field does nothing; drawn fields (searches, playlist name, join code) — typing already goes in directly, Enter does nothing; the join-code click just `refocus()`es so typing reaches keys.rs. A `debug!` line logs each refusal (`onscreen-kb: not opened for …`). Not live-tested yet (PLAN.md checklist).
 
+### An address could carry a command for mpv (2026-12-30, 0.5.4)
+
+Found by the first test of the MPD link for Music Assistant (0.6.0), whose made-up stream address had quotes in it: mpv refused to open it. libmpv2 3.0's `Mpv::command` and `playlist_load_files` join the arguments into one line and hand it to `mpv_command_string`, so the address is parsed as mpv's command language: `http://…" ; set volume 11 ; loadfile "http://…` opened the first address *and* set the volume. `run` starts programs, so whoever chooses the address could run anything as the user.
+
+Who could, in 0.5.3 and before: a Jellyfin server (the item id goes into the stream address as it comes) and the source of a trailer link (`trailer_url_allowed` checks scheme and host; `Url::parse` accepts quotes and spaces, and the address went on unchanged). Both are the user's own servers or what they pass on. The MPD link would have added every device on the home network.
+
+Fix: `Player::command` calls `mpv_command` with a list of arguments. Nothing in them is parsed, `${…}` isn't expanded either. `load` and `append_gapless` use it; libmpv2's own `command` is left for fixed words and numbers. Test: `an_address_is_never_a_command` (fails with the old code: volume 11).
+
 ### Security review before 0.5.0 (2026-10-09/10)
 
 Read-only sweep as part of the 0.5.0 release plan (`~/.claude/plans/velvety-mixing-flute.md`), findings S1–S8; fixed on `main` first, one commit each.

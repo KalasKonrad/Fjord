@@ -23,6 +23,11 @@ are bumped together as one step, not separately.
 
 ## [Unreleased]
 
+### Fixed
+- **Security:** a specially made address from a server (a stream or a trailer
+  link) could make the player run a command. Addresses are now only ever
+  opened.
+
 ## [0.5.3] — 2026-12-30
 
 New colors from Fjord's own icon, a sidebar with everything in view, sign-in
