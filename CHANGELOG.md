@@ -29,7 +29,8 @@ are bumped together as one step, not separately.
   songs from Spotify, radio and whatever else the server has play through this
   computer, with the music bar, Now Playing and the remote's keys as usual.
   Off by default: Settings → Integrations → "Play Music Assistant's music".
-  Jellyfin's music still plays without it.
+  Jellyfin's music still plays without it. After a long pause the song is
+  still there, and Play goes on where it was.
 
 ## [0.5.4] — 2026-12-30
 

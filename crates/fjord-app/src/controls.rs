@@ -2,7 +2,8 @@
 //   wire_controls  registers all AppState player callbacks on the window, one function per area:
 //                  wire_playback (playback + seek + skip segment), wire_track_panels,
 //                  wire_volume_and_overlay, wire_chapters_and_delays
-//     playback     pause_play_toggle, seek_*, stop_playback
+//     playback     pause_play_toggle (a song the music server stopped in a long pause: it's asked for
+//                  the rest, music_assistant::play_on), seek_*, stop_playback
 //     seek / intro seek_to (throttled ≤10/s), seek_drag_started (pause during scrub, queries mpv
 //                  directly), seek_committed (seek + resume + optimistic playback-pos),
 //                  skip_segment (ask mode — delayed seek + fade like the automatic paths),
@@ -125,7 +126,11 @@ fn wire_playback(
         let video = Arc::clone(video);
         let ww = window.as_weak();
         AppState::get(window).on_pause_play_toggle(move || {
-            let vs = video.lock().unwrap();
+            let mut vs = video.lock().unwrap();
+            if crate::music_assistant::play_on(&mut vs) {
+                debug!("pause_play_toggle → the server goes on with it");
+                return;
+            }
             let now_paused = if let Some(p) = vs.player.as_ref() {
                 p.toggle_pause();
                 // Query mpv directly so we stay in sync even if mpv self-paused (CR-4).

@@ -27,6 +27,7 @@ Version history: [CHANGELOG.md](CHANGELOG.md) (git tags `v0.1.0`–`v0.5.4`). Im
 - [ ] **Its buttons (2026-12-30).** While that plays, with the remote: pause and go on, next, previous, a few quick steps forward (one jump), volume, shuffle and repeat — Music Assistant shows the same. The same from Music Assistant's side. Stop in Fjord: the music stops there too and no next song starts.
 - [ ] **Music Assistant beside the rest (2026-12-30).** Start a film in Fjord while the server's music plays: the music stops, the film plays with passthrough. Pick a song in Music Assistant while a film plays: the film stops at its place, the music plays. Play an album from Jellyfin before and after: its queue is as it was. Leave the music on for an hour: the screen stays on, the idle lock and screensaver behave as with Jellyfin's music.
 - [ ] **Music Assistant, MPD (2026-12-30).** Settings → MPD; open port 6600 for the home network in the firewall; in Music Assistant add an MPD player with the HTPC's address. A song plays; pause, stop and volume work from both sides; next in Fjord says it only works in Music Assistant. With ICY metadata turned on for that player the title shows.
+- [ ] **A long pause (2026-12-30).** Pause Music Assistant's music for a few minutes: the song stays in the music bar, and Play goes on where it was.
 
 ### 0.5.4
 - [ ] **Trailers and films still open (2026-12-30).** The address reaches mpv another way: a film, an episode, a song and its gapless next one, a trailer from YouTube and one from the server.

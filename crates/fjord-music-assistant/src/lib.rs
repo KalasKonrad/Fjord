@@ -137,6 +137,8 @@ pub enum Report {
     Volume(u8),
     /// To this many seconds into the song.
     SeekTo(f64),
+    /// The server stopped the song while it was paused: it's asked to go on, from this many seconds into it.
+    PlayOn(f64),
     Next,
     Previous,
     Shuffle(bool),

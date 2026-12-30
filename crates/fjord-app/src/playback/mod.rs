@@ -25,7 +25,8 @@
 //                           Player::begin_retire (async stop) → the tick frees it once mpv is idle
 //                           (render context first; debug line "retired player freed …"); quit and
 //                           the window's GL teardown free them all at once
-//   tear_down_player        capture ticks, hand player + render_ctx to retire_player (never frees a
+//   tear_down_player        capture ticks (only of an item from Jellyfin: right after a song's end mpv
+//                           takes 390 ms to answer), hand player + render_ctx to retire_player (never frees a
 //                           running player's render context here: mpv then tore the video down while
 //                           the UI thread waited, 205–262 ms on the HTPC), return the stop data;
 //                           reports 0 ticks while credits_auto_marked_played so the stop report
@@ -598,9 +599,12 @@ pub(crate) fn tear_down_player(
     // get_position() returns 0.0 (via unwrap_or) if time-pos is not yet available
     // (file still loading).  Fall back to the last successfully-read position so
     // a stop-in-first-second doesn't send ticks=0 and wipe the Jellyfin resume point.
+    // Asked for only when an item's stop is reported: Music Assistant's songs have none, and mpv
+    // took 390 ms to answer right after a song's end.
     let raw_ticks = vs
         .player
         .as_ref()
+        .filter(|_| vs.item_id.is_some())
         .map(|p| (p.get_position() * 10_000_000.0) as i64)
         .unwrap_or(0);
     let ticks = if raw_ticks > 0 {

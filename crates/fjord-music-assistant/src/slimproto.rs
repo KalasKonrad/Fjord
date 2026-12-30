@@ -4,7 +4,9 @@
 //   messages) move its queue on. What plays, and the buttons, go over jsonrpc.rs.
 //   run            the link's task: find the server, one session, again after a pause
 //   Session        one connection, with the stream that plays and the one queued after it: on_frame (server → Command), on_report (Report → STAT / request),
-//                  on_status (what plays, and where in the song the stream started)
+//                  on_status (what plays, and where in the song the stream started: a place other than
+//                  the known one counts once the server said it twice — at a song's start it still names
+//                  the previous song's)
 //   Strm           the "strm" message, parsed; Strm::url = the stream's address
 //   Frames         the server's messages off the socket
 //   hello / stat / packet  the player's messages
@@ -44,6 +46,8 @@ const REFRESH: Duration = Duration::from_secs(5);
 /// The server's position counts whole seconds and trails a little; further off means the stream
 /// started inside the song.
 const OFFSET_TOLERANCE: f64 = 3.0;
+/// The server's position right after a change of songs is asked for again after this long.
+const SECOND_LOOK: Duration = Duration::from_millis(2500);
 
 // ── run ───────────────────────────────────────────────────────────────────────
 pub(crate) async fn run(
@@ -189,6 +193,28 @@ struct Stream {
     /// Where in the song it started.
     offset: f64,
     offset_known: bool,
+    /// Another start the server's position spoke for, once.
+    offset_claim: Option<f64>,
+}
+
+impl Stream {
+    /// The server says the song is at `server_time`, the player that this stream has played for
+    /// `position`. Around a change of songs the server can still name the previous song's position,
+    /// so a start other than the known one counts only when it is said twice. False: ask again.
+    fn on_position(&mut self, server_time: f64, position: f64) -> bool {
+        let start = song_offset(server_time, position, self.offset);
+        let agreed = self
+            .offset_claim
+            .take()
+            .is_some_and(|claim| (claim - start).abs() <= OFFSET_TOLERANCE);
+        if start != self.offset && !agreed {
+            self.offset_claim = Some(start);
+            return false;
+        }
+        self.offset = start;
+        self.offset_known = true;
+        true
+    }
 }
 
 struct Session<'a> {
@@ -260,7 +286,9 @@ impl Session<'_> {
                     id: stream,
                     started: None,
                     offset: seek.unwrap_or(0.0),
-                    offset_known: seek.is_some(),
+                    // The next song of a queue begins at its beginning.
+                    offset_known: seek.is_some() || follows,
+                    offset_claim: None,
                 };
                 if follows {
                     self.queued = Some(new);
@@ -376,6 +404,10 @@ impl Session<'_> {
                 self.seek = Some((secs, Instant::now()));
                 self.control.command(json!(["time", secs as u64]));
             }
+            Report::PlayOn(secs) => {
+                self.seek = Some((secs.max(0.0).floor(), Instant::now()));
+                self.control.command(json!(["play"]));
+            }
             Report::Next => self.control.command(json!(["button", "jump_fwd"])),
             Report::Previous => self.control.command(json!(["button", "jump_rew"])),
             Report::Shuffle(on) => {
@@ -412,8 +444,9 @@ impl Session<'_> {
             .started
             .is_some_and(|at| at.elapsed() >= Duration::from_secs(1));
         if let (true, Some(time)) = (settled, status.time) {
-            s.offset = song_offset(time, position, s.offset);
-            s.offset_known = true;
+            if !s.on_position(time, position) {
+                self.refresh_at = Some(Instant::now() + SECOND_LOOK);
+            }
         } else if s.started.is_some() {
             self.refresh_at = Some(Instant::now() + Duration::from_millis(1300));
         }
@@ -720,6 +753,30 @@ mod tests {
         assert_eq!(song_offset(2.0, 2.0, 90.0), 0.0);
     }
 
+    #[test]
+    fn the_previous_songs_position_is_not_believed() {
+        let mut s = Stream {
+            id: 2,
+            started: None,
+            offset: 0.0,
+            offset_known: true,
+            offset_claim: None,
+        };
+        // Just after the change the server still names the end of the song before.
+        assert!(!s.on_position(27.0, 1.3));
+        assert_eq!(s.offset, 0.0);
+        assert!(s.on_position(4.0, 3.8));
+        assert_eq!(s.offset, 0.0);
+        // A jump made there is said again.
+        assert!(!s.on_position(92.0, 2.0));
+        assert!(s.on_position(94.0, 4.5));
+        assert_eq!(s.offset, 90.0);
+        // Two different claims in a row are no agreement.
+        assert!(!s.on_position(200.0, 5.0));
+        assert!(!s.on_position(30.0, 6.0));
+        assert_eq!(s.offset, 90.0);
+    }
+
     /// The server's side of a session: the player's socket, and a control port that names the song.
     struct Server {
         socket: TcpStream,
@@ -906,6 +963,17 @@ mod tests {
         assert_eq!(server.event().await, "STMc");
         assert!(matches!(next().await, Command::Load { stream: 3, .. }));
         assert!(matches!(next().await, Command::NowPlaying(n) if n.offset == Some(61.0)));
+
+        // Stopped by the server after a long pause: the rest starts where it was.
+        server.message(b"strm", &strm(b'q', 0, [0; 4], "")).await;
+        assert_eq!(server.event().await, "STMf");
+        assert_eq!(next().await, Command::Stop);
+        reports.send(Report::PlayOn(30.9)).unwrap();
+        assert_eq!(server.commands.recv().await.unwrap(), r#"["play"]"#);
+        server.message(b"strm", &start).await;
+        assert_eq!(server.event().await, "STMc");
+        assert!(matches!(next().await, Command::Load { stream: 4, .. }));
+        assert!(matches!(next().await, Command::NowPlaying(n) if n.offset == Some(30.0)));
 
         drop(server);
         assert!(task.await.unwrap().is_err(), "the connection is gone");

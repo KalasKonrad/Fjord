@@ -11,6 +11,8 @@
 //   handle             one command from the server, on the UI thread: load, enqueue, stop, now_playing …
 //   tick → after_tick  the 16 ms tick's part: what the player did, reported to the server (locked), and
 //                      what follows from it (after the lock)
+//   hold / play_on     the server stops a player that was paused for half a minute: the song stays as
+//                      paused, and Play asks the server for the rest
 //   linger             a song ended or the server stopped it: the music bar and the screen's inhibits stay
 //                      for a moment, since the next song usually comes at once
 //   dropped            tear_down_player: something else plays now, or the user stopped it → the server stops
@@ -80,6 +82,8 @@ struct Stream {
     started: bool,
     buffered: bool,
     paused: bool,
+    /// The server stopped it while it was paused (`hold`).
+    held: bool,
     /// Where in the song it starts.
     offset: f64,
     title: Option<String>,
@@ -97,6 +101,7 @@ impl Stream {
             started: false,
             buffered: false,
             paused: !autoplay,
+            held: false,
             offset,
             title: None,
             length_known: false,
@@ -158,6 +163,14 @@ impl Session {
         if let Some(link) = &self.link {
             link.report(report);
         }
+    }
+
+    /// Whether the server takes `Next`, `PlayOn` and the like. (A test has no link, and reads what was
+    /// reported.)
+    fn can_control(&self) -> bool {
+        self.link
+            .as_ref()
+            .map_or(cfg!(test), |link| link.can_control())
     }
 
     /// Forgets the stream without a word to the server.
@@ -372,7 +385,7 @@ fn handle(ctx: &Ctx, epoch: u64, command: Command) {
         Command::Pause => set_paused(ctx, &g, true),
         Command::Stop => {
             let mut vs = ctx.video.lock().unwrap();
-            if vs.ma.playing() {
+            if vs.ma.playing() && !hold(&mut vs) {
                 info!("music assistant: stopped by the server");
                 linger(&mut vs, LINGER_STOPPED);
             }
@@ -514,6 +527,45 @@ fn enqueue(ctx: &Ctx, w: &MainWindow, stream: u64, url: String, autoplay: bool) 
         }
     }
     load(ctx, w, stream, &url, autoplay);
+}
+
+/// Music Assistant stops a player that was paused for a while (30 s unless set otherwise) and remembers
+/// the place: the song stays on screen, paused as it is. False when it wasn't, or when the server can't be asked
+/// to go on (MPD).
+fn hold(vs: &mut VideoState) -> bool {
+    let ma = &mut vs.ma;
+    let can_control = ma.can_control();
+    let Some(s) = ma.stream.as_mut().filter(|s| s.started && s.paused) else {
+        return false;
+    };
+    if !can_control {
+        return false;
+    }
+    info!("music assistant: stopped by the server while paused — the song stays");
+    s.held = true;
+    if ma.next.take().is_some()
+        && let Some(p) = vs.player.as_mut()
+    {
+        p.cancel_pending();
+    }
+    true
+}
+
+/// Play, or Pause again, on a song the server stopped meanwhile: it sends the rest as a new stream.
+/// False when that isn't so: the player's own turn.
+pub(crate) fn play_on(vs: &mut VideoState) -> bool {
+    if !vs.ma.stream.as_ref().is_some_and(|s| s.held) {
+        return false;
+    }
+    let shown = vs.player.as_ref().and_then(|p| vs.ma.shown(&p.observed()));
+    let to = shown.map_or(0.0, |(position, _)| position.floor());
+    vs.ma.seek = Some(Seek {
+        to,
+        at: Instant::now(),
+        sent: true,
+    });
+    vs.ma.report(Report::PlayOn(to));
+    true
 }
 
 /// Ends the stream but keeps what's on screen, and the screen on, until `after_tick`'s Idle.
@@ -709,7 +761,7 @@ pub(crate) fn tick(vs: &mut VideoState, poll: &PollResult) -> Option<Step> {
                 reports.push(Report::Ready(s.id));
             }
         }
-        if o.paused != s.paused {
+        if o.paused != s.paused && !s.held {
             s.paused = o.paused;
             // A stream that waits for the server's go isn't paused.
             if s.started {
@@ -812,7 +864,7 @@ pub(crate) fn button(
     if !vs.ma.active() {
         return false;
     }
-    if vs.ma.link.as_ref().is_some_and(Link::can_control) {
+    if vs.ma.can_control() {
         vs.ma.report(report);
     } else {
         show_toast(
@@ -843,7 +895,7 @@ fn change_order(ctx: &Ctx, report: Report, change: impl FnOnce(&mut NowPlaying))
         return false;
     }
     let mut vs = ctx.video.lock().unwrap();
-    if vs.ma.link.as_ref().is_some_and(Link::can_control)
+    if vs.ma.can_control()
         && let Some(w) = ctx.window.upgrade()
     {
         change(&mut vs.ma.now);
@@ -1292,5 +1344,55 @@ mod tests {
         assert_eq!(stops(), 3);
         // Next, Previous: Jellyfin's again.
         assert!(!button(&ctx.video, &ctx.window, Report::Next));
+    }
+
+    /// Paused for so long that the server stopped the player: the song stays, and Play asks for the
+    /// rest from where it was.
+    #[test]
+    fn a_long_pause_keeps_the_song() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = MainWindow::new().unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let ctx = ctx(&w, &rt);
+        let load = |stream| Command::Load {
+            stream,
+            url: song(20),
+            autoplay: true,
+        };
+        let pause = |on| {
+            let vs = ctx.video.lock().unwrap();
+            vs.player.as_ref().unwrap().set_paused(on);
+        };
+        handle(&ctx, 0, load(1));
+        run_until_reported(&ctx, Report::Started(1));
+        assert!(!play_on(&mut ctx.video.lock().unwrap()));
+        run_until(&ctx, "a second of it", |vs| {
+            let p = vs.player.as_ref().unwrap();
+            p.observed().time_pos > 1.1
+        });
+        pause(true);
+        run_until_reported(&ctx, Report::Paused);
+        handle(&ctx, 0, Command::Stop);
+        {
+            let mut vs = ctx.video.lock().unwrap();
+            assert!(vs.ma.playing() && !vs.ma.lingering());
+            assert!(play_on(&mut vs));
+            assert!(
+                matches!(vs.ma.reported.last(), Some(Report::PlayOn(at)) if *at >= 1.0),
+                "{:?}",
+                vs.ma.reported.last()
+            );
+        }
+        // The rest of it.
+        handle(&ctx, 0, load(2));
+        {
+            let vs = ctx.video.lock().unwrap();
+            assert!(vs.ma.stream.as_ref().unwrap().offset >= 1.0);
+        }
+        run_until_reported(&ctx, Report::Started(2));
+        assert!(!play_on(&mut ctx.video.lock().unwrap()));
+        // Stopped while it plays: it goes.
+        handle(&ctx, 0, Command::Stop);
+        assert!(ctx.video.lock().unwrap().ma.lingering());
     }
 }
