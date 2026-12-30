@@ -6,13 +6,13 @@ A native Jellyfin frontend for Linux built with Rust and Slint. Uses the mpv ren
 
 ## Completed
 
-Version history: [CHANGELOG.md](CHANGELOG.md) (git tags `v0.1.0`–`v0.5.2`). Implementation detail per feature: `DEVLOG.md` (dated sections). Each version's live tests are summed up in DEVLOG → "0.5.x live tests".
+Version history: [CHANGELOG.md](CHANGELOG.md) (git tags `v0.1.0`–`v0.5.3`). Implementation detail per feature: `DEVLOG.md` (dated sections). Each version's live tests are summed up in DEVLOG → "0.5.x live tests".
 
 ---
 
-## 0.5.2 (branch `release-0.5.2`)
+## 0.5.3 (branch `release-0.5.3`)
 
-**Released 2026-11-21** (`v0.5.2`): game controller support and pad rebinding, the player's controls with the remote, MPRIS, a light theme and accent color, the Upscaler and HD video in 4K, Settings regrouped, and the fixes of the test week (#45, #46, the code review, the pickers' server check). Live tests: DEVLOG → "0.5.2 live tests".
+**Released 2026-12-30** (`v0.5.3`): night blue as the default look, Quick Connect sign-in, key hints, a sidebar with everything in view and the server's own libraries, following other Jellyfin apps, and the bug checks of December (profiles, Discover, Seerr, resuming, a taken sound output). Shipped with part of its live tests open: the list below stays until they're ticked.
 
 ---
 
@@ -93,7 +93,7 @@ Version history: [CHANGELOG.md](CHANGELOG.md) (git tags `v0.1.0`–`v0.5.2`). Im
   - **Gaps:** no yt-dlp → only server trailer files unless another extractor is found. The UI effects (glow, blurred backgrounds, card rows) may be heavy for cheap TV-box GPUs.
   - **Phones:** touch and portrait layouts for most screens — much more than the TV version. TV first, then phones.
   - **Size:** about 1–2 months to a usable Android TV app after the prototype. The Windows platform gates are shared groundwork. Needs an Android TV device (Fire TV boxes are Android too) and a phone to test.
-- **Streaming music through Music Assistant — planned for after 0.5.3 (researched 2026-12-23).** Optional and off by default, like Seerr; Fjord works as before without it. One connection to the user's own Music Assistant server (<https://www.music-assistant.io>, Apache-2.0) instead of one integration per service: Spotify, Qobuz, Tidal, YouTube Music, radio… It runs Spotify's official player (Soloist) and keeps it up to date, and has accounts per person.
+- **Streaming music through Music Assistant — planned for 0.6.0 (researched 2026-12-23).** Optional and off by default, like Seerr; Fjord works as before without it. One connection to the user's own Music Assistant server (<https://www.music-assistant.io>, Apache-2.0) instead of one integration per service: Spotify, Qobuz, Tidal, YouTube Music, radio… It runs Spotify's official player (Soloist) and keeps it up to date, and has accounts per person.
   - **First, before any code:** try the server by itself — Spotify with the Soloist engine, its web player in a browser on the HTPC, its Spotify Connect plugin with that player picked on a phone, a Jam (unconfirmed), the Party plugin. Worth building only if it's good to use.
   - **Interface:** WebSocket `/ws` (`auth` with a token, then commands with a `message_id`; events come unasked), `POST /api` for single commands, `GET /info` for `schema_version`; each server documents its own version at `/api-docs` (guide: <https://contributors.music-assistant.io/api/>). Verify against a live server before modeling.
   - **Step 1 — connect and control.** A `fjord-music-assistant` crate (no Slint), a Settings → Integrations entry, a token per profile (stored encrypted). Search, playlists, albums, favorites and the queue as their own area; the music bar, Now Playing and MPRIS show and control the chosen player. Needs a "who is playing" switch behind the music bar's callbacks (today they go straight to mpv), one player stopping before the other starts (sound output, passthrough), the screen and idle inhibits, `reset_session_state`.

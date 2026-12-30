@@ -18,7 +18,7 @@ resolver = "3"
 # Assistant shows it). Distinct from FJORD_BUILD_ID (build.rs) which
 # identifies the exact commit a binary was built from and changes on every
 # commit — that one exists for HTPC log triage, this one is for humans.
-version = "0.5.3"
+version = "0.6.0-nightly"
 edition = "2024"
 authors = ["KalasKonrad"]
 
