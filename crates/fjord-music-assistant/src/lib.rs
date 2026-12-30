@@ -14,11 +14,13 @@
 //   fetch_cover    a cover's bytes, size-limited
 //   slimproto.rs   Squeezelite: Fjord connects to the server (the recommended one)
 //   discovery.rs   finds a Squeezelite server on the network
+//   mdns.rs        its lookup by the server's announced name, also in another network at home
 //   jsonrpc.rs     the Squeezelite server's control port: what plays, next/previous/seek …
 //   mpd.rs         MPD: the server connects to Fjord
 // ─────────────────────────────────────────────────────────────────────────────
 mod discovery;
 mod jsonrpc;
+mod mdns;
 mod mpd;
 mod slimproto;
 

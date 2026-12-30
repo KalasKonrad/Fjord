@@ -3187,7 +3187,7 @@ The first part of streaming music (PLAN → 0.6.0): Fjord shows up in Music Assi
 
 **Two protocols, one code path.** `fjord-music-assistant` (no Slint, no mpv) turns both into the same few `Command`s (load, enqueue, pause, resume, stop, seek, volume, now playing) and takes `Report`s back (ready, started, received, ended, the user's buttons).
 
-- *Squeezelite* (slimproto, TCP 3483): Fjord connects to the server, found by a UDP broadcast or by its address. Recommended: lossless, exact titles with length and cover, and the buttons in Fjord work, through the same server's control port (JSON-RPC, 9000).
+- *Squeezelite* (slimproto, TCP 3483): Fjord connects to the server, found by itself (section below) or by its address. Recommended: lossless, exact titles with length and cover, and the buttons in Fjord work, through the same server's control port (JSON-RPC, 9000).
 - *MPD* (TCP 6600): Fjord is the server and Music Assistant connects. There is no way back for next/previous/shuffle/repeat, no title besides what the stream carries (ICY, a setting of the player in Music Assistant), no cover, no length. Only the home network may connect, or only the address in Settings.
 - Sendspin, Music Assistant's own new protocol, stays for later: its Rust crate isn't finished. A third link type would only need its own file in the crate.
 
@@ -3203,6 +3203,17 @@ The first part of streaming music (PLAN → 0.6.0): Fjord shows up in Music Assi
 **Limits.** No cover in the desktop's media widget (MPRIS gets covers only as files) and no lyrics. After a film the display keeps the film's mode until the music ends, as with Jellyfin's music.
 
 **Tested:** the crate against made-up servers and clients; the app's part with the real mpv (null output) and the real window: two songs without a gap, the buttons, a stop, something else starting; the whole chain with aioslimproto's server and python-mpd2's client. The settings rows and the dialog in offscreen pictures at text size Normal and Huge. Not live-tested with Music Assistant itself.
+
+### Music Assistant in another network at home (2026-12-30, branch `release-0.6.0`)
+
+First try on the HTPC: "no server answered". The HTPC and the server are in two networks behind one router, and the Squeezelite question goes to 255.255.255.255, which never leaves its own. (Not the firewall, as first thought: ufw logs what it drops, and there was nothing.) The server also announces itself over mDNS (`_mass._tcp`), and the router relays that between the two — the user's finding.
+
+`mdns.rs` asks for that name beside the broadcast; whoever is found first counts. The announced port (8095) is the web interface's, so only the IPv4 address is taken and then asked directly on UDP 3483 like a typed one, for the control port. A typed address still skips the search.
+
+- **Own socket on port 5353**, bound to the group's address with `SO_REUSEADDR`: it works beside Avahi's and systemd-resolved's, and leaves messages for this computer alone to them. From another port the answers would come straight back from an address we never sent to, which ufw drops; to the group they are let in. Asking Avahi over D-Bus would have needed Avahi on every machine.
+- Usually one message has everything (PTR, SRV, A); a relay may split it, so what's missing is asked for in turn. Goodbyes (lifetime 0) don't count. Names in a message may only point backwards, and at most 8 instances and hosts are kept.
+
+Tested with the real server: from the HTPC, with ufw on, nothing by broadcast, the right address by name in 0.04–0.09 s (about 1 s when asked again at once: the server answers a repeated question at most once a second); from the dev machine, in the server's network, both.
 
 ### The Resume button's width (2026-12-24, branch `release-0.5.3`)
 

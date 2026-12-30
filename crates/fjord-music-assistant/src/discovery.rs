@@ -1,22 +1,29 @@
 // ── fjord-music-assistant · discovery.rs ─────────────────────────────────────
-//   Finding the Squeezelite server: one UDP question to the typed host, or to the whole network
-//   (a firewall may drop those answers: then the address has to be typed).
+//   Finding the Squeezelite server: one UDP question to the typed host, or to the whole network — and
+//   beside that by the name the server announces (mdns.rs), which also reaches another network at home.
 //   Server         where to connect, and its control port
-//   find           the typed host (reachable or not: connecting tells), or whoever answers first
+//   find           the typed host, or whoever is found first
+//   at             a known host: its control port (reachable or not: connecting tells)
+//   first          two searches at once, the first that finds something
 //   request / parse_answer  the "e…" question and "E…" answer: 4-byte key, 1-byte length, value
 // ─────────────────────────────────────────────────────────────────────────────
 use std::collections::HashMap;
+use std::future::Future;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use tokio::net::UdpSocket;
 use tracing::debug;
 
+use crate::mdns;
+
 /// The Squeezelite port, both for the link and for discovery.
 pub(crate) const SLIMPROTO_PORT: u16 = 3483;
 /// Where the control port is unless the server says otherwise.
 const DEFAULT_JSON_PORT: u16 = 9000;
 const ANSWER_WAIT: Duration = Duration::from_secs(2);
+/// For an announced name: long enough to ask three times.
+const NAME_WAIT: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Server {
@@ -26,31 +33,62 @@ pub(crate) struct Server {
 }
 
 pub(crate) async fn find(typed: Option<&str>) -> Result<Server> {
-    find_at(typed, SLIMPROTO_PORT).await
+    match typed {
+        Some(host) => Ok(at(host, SLIMPROTO_PORT).await),
+        None => first(on_this_network(), by_its_name()).await,
+    }
 }
 
-async fn find_at(typed: Option<&str>, port: u16) -> Result<Server> {
-    let asked = ask(typed.unwrap_or("255.255.255.255"), port, typed.is_none()).await;
-    match (typed, asked) {
-        (Some(host), Ok((_, answer))) => Ok(Server {
-            host: host.to_string(),
-            port,
-            json_port: json_port(&answer),
-        }),
-        (Some(host), Err(e)) => {
-            debug!("music assistant: no discovery answer from the set server ({e:#})");
-            Ok(Server {
-                host: host.to_string(),
-                port,
-                json_port: DEFAULT_JSON_PORT,
-            })
+async fn on_this_network() -> Result<Server> {
+    let (host, answer) = ask("255.255.255.255", SLIMPROTO_PORT, true).await?;
+    Ok(Server {
+        host,
+        port: SLIMPROTO_PORT,
+        json_port: json_port(&answer),
+    })
+}
+
+async fn by_its_name() -> Result<Server> {
+    let Ok(address) = tokio::time::timeout(NAME_WAIT, mdns::find_address()).await else {
+        bail!("no server answered");
+    };
+    let address = address?;
+    debug!("music assistant: found by its announced name");
+    Ok(at(&address.to_string(), SLIMPROTO_PORT).await)
+}
+
+async fn at(host: &str, port: u16) -> Server {
+    let json_port = match ask(host, port, false).await {
+        Ok((_, answer)) => json_port(&answer),
+        Err(e) => {
+            debug!("music assistant: the server didn't tell its control port ({e:#})");
+            DEFAULT_JSON_PORT
         }
-        (None, Ok((from, answer))) => Ok(Server {
-            host: from,
-            port,
-            json_port: json_port(&answer),
-        }),
-        (None, Err(e)) => Err(e),
+    };
+    Server {
+        host: host.to_string(),
+        port,
+        json_port,
+    }
+}
+
+async fn first<T>(
+    a: impl Future<Output = Result<T>>,
+    b: impl Future<Output = Result<T>>,
+) -> Result<T> {
+    tokio::pin!(a, b);
+    tokio::select! {
+        found = &mut a => match found {
+            Ok(found) => Ok(found),
+            Err(_) => b.await,
+        },
+        found = &mut b => match found {
+            Ok(found) => Ok(found),
+            Err(e) => {
+                debug!("music assistant: not found by its name ({e:#})");
+                a.await
+            }
+        },
     }
 }
 
@@ -136,6 +174,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_first_search_that_finds_it_counts() {
+        let search = |ms: u64, found: Option<u8>| async move {
+            tokio::time::sleep(Duration::from_millis(ms)).await;
+            found.context("nothing")
+        };
+        let both = |a, b| async move { first(a, b).await.ok() };
+        assert_eq!(both(search(1, Some(1)), search(60, Some(2))).await, Some(1));
+        assert_eq!(both(search(60, Some(1)), search(1, Some(2))).await, Some(2));
+        // One that ends with nothing leaves it to the other.
+        assert_eq!(both(search(1, None), search(20, Some(2))).await, Some(2));
+        assert_eq!(both(search(20, Some(1)), search(1, None)).await, Some(1));
+        assert_eq!(both(search(1, None), search(1, None)).await, None);
+    }
+
+    #[tokio::test]
     async fn a_typed_server_tells_its_control_port() {
         let server = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let port = server.local_addr().unwrap().port();
@@ -145,7 +198,7 @@ mod tests {
             assert_eq!(&buf[..len], b"eIPAD\0NAME\0JSON\0VERS\0");
             server.send_to(b"EJSON\x049100", from).await.unwrap();
         });
-        let found = find_at(Some("127.0.0.1"), port).await.unwrap();
+        let found = at("127.0.0.1", port).await;
         assert_eq!(
             found,
             Server {

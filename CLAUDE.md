@@ -43,8 +43,8 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
 - `crates/fjord-api` — Jellyfin REST client (`client.rs`), Bonfire plugin endpoints (`bonfire.rs`), models. No Slint, no mpv.
 - `crates/fjord-player` — libmpv wrapper: `Player`, `MpvRenderCtx`, `PlayerConfig` (`mpv.rs`). No Slint, no HTTP.
 - `crates/fjord-seerr` — Seerr REST client + models. No Slint, no Jellyfin coupling.
-- `crates/fjord-music-assistant` — Fjord as a player of a Music Assistant server: Squeezelite (slimproto + JSON-RPC) and
-  MPD, both as the same `Command`s and `Report`s. No Slint, no mpv.
+- `crates/fjord-music-assistant` — Fjord as a player of a Music Assistant server: Squeezelite (slimproto + JSON-RPC;
+  found by broadcast and mDNS) and MPD, both as the same `Command`s and `Report`s. No Slint, no mpv.
 - `crates/fjord-app` — the binary: `ui/*.slint` + `src/*.rs`, one module per screen/concern.
 
 `fjord-app/src` at a glance:
