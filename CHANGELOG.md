@@ -31,10 +31,16 @@ are bumped together as one step, not separately.
   Off by default: Settings → Integrations → "Play Music Assistant's music".
   Jellyfin's music still plays without it.
 
+## [0.5.4] — 2026-12-30
+
+A security fix. Please update.
+
 ### Fixed
-- **Security:** a specially made address from a server (a stream or a trailer
-  link) could make the player run a command. Addresses are now only ever
-  opened.
+
+- **Security:** a specially made address could make the player run a command on
+  your computer, even start a program. Such an address could only come from your
+  own Jellyfin server or from a trailer link, not from a normal film or song.
+  All earlier versions have the problem. Addresses are now only ever opened.
 
 ## [0.5.3] — 2026-12-30
 

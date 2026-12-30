@@ -9,7 +9,7 @@
 # Bumped as the last step of every release: pkgver, then sha256sums
 # (`updpkgsums`, or `sha256sum` of the downloaded tarball).
 pkgname=fjord-bin
-pkgver=0.5.3
+pkgver=0.5.4
 pkgrel=1
 pkgdesc="Jellyfin media frontend with smooth mpv playback on NVIDIA legacy hardware (pre-built release)"
 arch=('x86_64')
@@ -22,7 +22,7 @@ conflicts=('fjord' 'fjord-git' 'fjord-bin-nightly')
 install=../fjord.install
 options=('!debug' '!strip') # already stripped by CI
 source=("fjord-$pkgver-x86_64.tar.gz::$url/releases/download/v$pkgver/fjord-x86_64.tar.gz")
-sha256sums=('c7a91ac6802bade0dec945fbfc0e152020d772f31270fc3c40d04ae7f3246aaa')
+sha256sums=('e7f583198cecba3d5870451bae47655161db3142d1b032c8e2dfd33a24084246')
 
 package() {
     cd "$srcdir/fjord-bin"
