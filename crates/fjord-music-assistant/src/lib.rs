@@ -1,7 +1,8 @@
 // ── fjord-music-assistant · lib.rs ───────────────────────────────────────────
 //   Fjord as a player of a Music Assistant server. The server picks the songs and sends the sound;
-//   this crate only speaks its two player protocols and turns both into the same few commands. No
-//   Slint, no mpv: the app plays what it's told and reports back.
+//   this crate speaks its two player protocols and turns both into the same few commands. No
+//   Slint, no mpv: the app plays what it's told and reports back. Also the way to a signed-in
+//   person's library there.
 //   Command        server → player: load / enqueue a stream, pause, resume, stop, seek, volume, what
 //                  plays, how the link is doing
 //   Report         player → server: ready, started, paused, received to the end, ended …, and the
@@ -10,15 +11,20 @@
 //   LinkConfig     which protocol, with what it needs
 //   Link           one running link (its task ends when it's dropped); report / set_position; can_control
 //   Clock          the playing stream's position, as the app last told it (shared with the link's task)
-//   host_of        the host in what a user types as a server address
+//   host_of        the host in what a user types as a server address; find_host = a server at home
 //   fetch_cover    a cover's bytes, size-limited
 //   slimproto.rs   Squeezelite: Fjord connects to the server (the recommended one)
 //   discovery.rs   finds a Squeezelite server on the network
 //   mdns.rs        its lookup by the server's announced name, also in another network at home
 //   jsonrpc.rs     the Squeezelite server's control port: what plays, next/previous/seek …
 //   mpd.rs         MPD: the server connects to Fjord
+//   api.rs / items.rs / events.rs  the signed-in side: a person's library, search, favorites and the
+//                  queue, over the server's own API (`Client`), and what changed there (`Listener`)
 // ─────────────────────────────────────────────────────────────────────────────
+pub mod api;
 mod discovery;
+pub mod events;
+pub mod items;
 mod jsonrpc;
 mod mdns;
 mod mpd;
@@ -274,6 +280,11 @@ pub fn host_of(typed: &str) -> Option<String> {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ':'));
     ok.then(|| host.to_ascii_lowercase())
+}
+
+/// A server on the home network, for when nobody typed its address.
+pub async fn find_host() -> anyhow::Result<String> {
+    Ok(discovery::find(None).await?.host)
 }
 
 /// A cover larger than this isn't one.

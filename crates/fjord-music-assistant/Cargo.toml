@@ -13,3 +13,6 @@ anyhow.workspace = true
 tracing.workspace = true
 # mDNS shares its port with the system's own; tokio can't set that. (Tokio's own dependency.)
 socket2 = "0.6"
+# The server's events (events.rs); the same as fjord-app's for Jellyfin's.
+tokio-tungstenite = { version = "0.24", features = ["native-tls"] }
+futures-util = "0.3"

@@ -1387,11 +1387,13 @@ name = "fjord-music-assistant"
 version = "0.6.0-nightly"
 dependencies = [
  "anyhow",
+ "futures-util",
  "reqwest",
  "serde",
  "serde_json",
  "socket2",
  "tokio",
+ "tokio-tungstenite",
  "tracing",
 ]
 
