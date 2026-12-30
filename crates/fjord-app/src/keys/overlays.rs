@@ -11,7 +11,7 @@
 //   handle_sidebar_profile_menu_keys  the sidebar quick-menu rows
 //   handle_connect_seerr_keys  ConnectSeerrScreen zones (✕, URL, tabs, method fields/button)
 //   handle_music_assistant_server_keys  its address dialog: ✕, the field (own keys), Save
-//   handle_ma_sign_in_keys  its sign-in dialog: ✕, the two ways (Left/Right), Sign In (fields: own keys)
+//   handle_ma_sign_in_keys  its sign-in dialog: ✕, the three ways (Left/Right), Sign In (fields: own keys)
 //   handle_manage_profiles_keys  tile row + "+" tile, ✕ button
 //   handle_bonfire_group_keys  BonfireGroupScreen zones (profile::existing_bonfire_group_zones),
 //                              join-code typing/Backspace
@@ -643,8 +643,8 @@ pub(crate) fn handle_ma_sign_in_keys(g: &crate::AppState, key: &str, ctrl: bool)
         key::UP => g.invoke_ma_sign_in_step(-1),
         key::DOWN => g.invoke_ma_sign_in_step(1),
         key::LEFT | key::RIGHT if zone == 1 => {
-            g.set_ma_sign_in_method(1 - g.get_ma_sign_in_method());
-            g.set_ma_sign_in_error("".into());
+            let by = if key == key::RIGHT { 1 } else { -1 };
+            g.invoke_ma_sign_in_pick(g.get_ma_sign_in_method() + by);
         }
         key::RETURN => {
             g.set_kb_activate_pulse(g.get_kb_activate_pulse().wrapping_add(1));

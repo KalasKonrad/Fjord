@@ -103,7 +103,7 @@
 //                         -error, open-music-assistant-server, music-assistant-server-save
 //   Its library          (ma_library/, per profile) ma-signed-in, ma-account; the sign-in dialog:
 //                         show-ma-sign-in, ma-sign-in-zone/-zones/-method/-address/-user/-password/-token/
-//                         -error/-busy, open-/close-ma-sign-in, ma-sign-in-step/-submit, ma-sign-out (+ its
+//                         -error/-busy/-waiting, open-/close-ma-sign-in, ma-sign-in-step/-pick/-submit, ma-sign-out (+ its
 //                         confirm: show-ma-sign-out-confirm/-focused)
 //   Seerr integration     settings-seerr-enabled, seerr-connected/-label (connected implies enabled),
 //                         seerr-unencrypted, open-connect-seerr, seerr-disconnect; streaming/discover region,
@@ -2271,24 +2271,28 @@ export global AppState {
     // The sign-in dialog (ma_sign_in.slint). Rust reads and empties the texts.
     in-out property <bool> show-ma-sign-in: false;
     in-out property <int> ma-sign-in-zone: 0;
-    in-out property <int> ma-sign-in-method: 0; // 0 user name and password, 1 token
+    in-out property <int> ma-sign-in-method: 0; // 0 Home Assistant, 1 user name and password, 2 token
     in-out property <string> ma-sign-in-address: "";
     in-out property <string> ma-sign-in-user: "";
     in-out property <string> ma-sign-in-password: "";
     in-out property <string> ma-sign-in-token: "";
     in-out property <string> ma-sign-in-error: "";
     in property <bool> ma-sign-in-busy: false;
-    // -1 ✕, 0 the address, 1 the two ways, 2 user name or token, 3 password, 4 Sign In.
+    // The web browser is open, and Fjord waits for the login in it (busy too).
+    in property <bool> ma-sign-in-waiting: false;
+    // -1 ✕, 0 the address, 1 the three ways, 2 user name or token, 3 password, 4 Sign In.
     out property <[ZoneSlot]> ma-sign-in-zones: [
         { id: -1, stop: true },
         { id: 0, stop: true },
         { id: 1, stop: true },
-        { id: 2, stop: true },
-        { id: 3, stop: ma-sign-in-method == 0 },
+        { id: 2, stop: ma-sign-in-method != 0 },
+        { id: 3, stop: ma-sign-in-method == 1 },
         { id: 4, stop: true },
     ];
     callback open-ma-sign-in();
     callback close-ma-sign-in();
+    // One of the three ways (past the ends: nothing).
+    callback ma-sign-in-pick(int);
     callback ma-sign-in-step(int);
     callback ma-sign-in-submit();
     in-out property <bool> show-ma-sign-out-confirm: false;

@@ -3245,6 +3245,20 @@ Step 2 of the streaming music (PLAN → 0.6.0). Fjord already was a player there
 
 **Tested:** unit tests for the crate (a stand-in server that records what it's asked) and the app (dialog, keys through Search and the queue panel, menu rows, the pause with the real mpv); by script against the test server: signing in and out, all rows, pages, menu, playlists, search, the queue by keys and mouse, a song change, a pause of 35 s. Not live-tested with the user's own server, Spotify, or on the HTPC.
 
+### Signing in to Music Assistant through Home Assistant (2026-12-30, branch `release-0.6.0`)
+
+First try with the user's own server: "Login failed". Whoever uses Music Assistant inside Home Assistant has a user there that Home Assistant's login made (`get_or_create_ha_user`), without a password of its own, so `auth/login` can only refuse. The server gives the same answer for an unknown name, a wrong password and such an account.
+
+**How it works** (checked in the server's source, 2.11.3): `auth/providers` lists a provider of type `homeassistant`; `auth/authorization_url` with its id and a `return_url` gives the page to open. The person logs in to Home Assistant, that sends the browser to the server's `/auth/callback`, and the server sends it on to the `return_url` with `?code=<a sign-in>`. A `return_url` on 127.0.0.1 is trusted without a question (`is_allowed_redirect_url`). The server keeps a started sign-in for ten minutes.
+
+**Fjord's side** (`browser.rs` in the crate): it listens on 127.0.0.1, a port of the system's choice, for as long as the dialog waits. The path is a random UUID only the server and the browser know: another web page that finds the port can't sign Fjord in as somebody else. What comes back is swapped for a token of Fjord's own and signed out at once, as with a password, so what's left in the browser's history is worthless. Browsers open connections they don't use, so each one is read by itself.
+
+**The browser** (`web_browser.rs`): `xdg-open` gets only a parsed http(s) address, because it came from the server and xdg-open takes no `--`. A browser that's running already can't come to the front by itself on Wayland; Fjord asks the compositor for an activation token first (winit's `request_activation_token`, answered as `ActivationTokenDone` in activity.rs) and passes it on in `XDG_ACTIVATION_TOKEN`.
+
+The dialog offers Home Assistant first, then password and token. A refused password says where to go when the server has Home Assistant. On the HTPC this way needs a keyboard and mouse once; with only the remote a password set in Music Assistant (profile → Security) is easier.
+
+**Tested:** the crate against a stand-in server and browser (strangers at the port, an empty code, a sign-in the server doesn't know); the dialog's keys and giving up; pictures of the dialog. The user's server offers it and its login page answers. Not live-tested: a whole login, and the browser coming to the front.
+
 ### The Resume button's width (2026-12-24, branch `release-0.5.3`)
 
 Found in the screenshots for the night blue look: "Resume from 0:42:10" ran from edge to edge of its button. Every `FjordButton` has a fixed or a layout's width except this one, whose label varies: it got its layout's preferred width, which has no padding. `FjordButton.label-width` (icon + text) lets a button size itself by its label; Resume is that + 2 × `sp-lg`, about Play's margins. Padding inside `FjordButton` instead would have squeezed the buttons with a tight fixed width.

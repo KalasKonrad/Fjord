@@ -14,7 +14,8 @@
 //                            real wl_display/wl_surface once the winit Window exists, handed to
 //                            hdr::spawn_worker and video_surface::set_wayland_handles; (3) the
 //                            window-state log: fullscreen/maximized changes as winit reports them
-//                            (KDE's configure), each saying whether Fjord asked for it. Pure
+//                            (KDE's configure), each saying whether Fjord asked for it; (4) the
+//                            desktop's answer to web_browser.rs, which hands the focus over. Pure
 //                            observation: always EventResult::Propagate.
 //   set_fullscreen           every fullscreen change Fjord makes (toggle key/double-click, Launch
 //                            fullscreen, Settings save): logs it and notes the request, so the
@@ -201,6 +202,9 @@ impl CustomApplicationHandler for FjordApplicationHandler {
         }
         if let WindowEvent::CursorMoved { position, .. } = event {
             self.clock.note_pointer(position.x, position.y);
+        }
+        if let WindowEvent::ActivationTokenDone { token, .. } = event {
+            crate::web_browser::focus_token(token);
         }
 
         // Fullscreen/maximized as the compositor last configured them. A state change resizes the

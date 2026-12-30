@@ -20,8 +20,10 @@
 //   mpd.rs         MPD: the server connects to Fjord
 //   api.rs / items.rs / events.rs  the signed-in side: a person's library, search, favorites and the
 //                  queue, over the server's own API (`Client`), and what changed there (`Listener`)
+//   browser.rs     signing in there through Home Assistant, in the web browser (`BrowserLogin`)
 // ─────────────────────────────────────────────────────────────────────────────
 pub mod api;
+pub mod browser;
 mod discovery;
 pub mod events;
 pub mod items;

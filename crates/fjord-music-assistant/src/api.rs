@@ -3,11 +3,13 @@
 //   for playing — that's the player protocols; here a person signs in and picks music.
 //   ServerInfo / find_server / candidates  GET /info at the addresses a typed one can mean; one that
 //                  sends on to another (http → https) is known by that one from then on
-//   sign_in        user name + password → a token of Fjord's own that keeps (needs sign_out to end it)
+//   sign_in        user name + password → a token of Fjord's own that keeps (needs sign_out to end it);
+//                  own_token = its second half, also for the sign-in in the web browser (browser.rs)
 //   Client         one signed-in person: library lists, one item, its songs/albums, search, favorites,
 //                  playlists, players (my_player = Fjord itself) and queues, covers
 //   is_cover_id / split_uri  what a cover's id and an item's address look like
-//   ApiError       what the server refused: its text for people, `is_signed_out` for a dead token
+//   ApiError       what the server refused: its text for people, `is_signed_out` for a dead token,
+//                  `is_refused` for a user name and password that aren't right
 //   Unit tests run it against a stand-in on 127.0.0.1 that records what it's asked
 // ─────────────────────────────────────────────────────────────────────────────
 use std::time::Duration;
@@ -53,6 +55,12 @@ impl std::error::Error for ApiError {}
 pub fn is_signed_out(e: &anyhow::Error) -> bool {
     e.downcast_ref::<ApiError>()
         .is_some_and(|e| e.status == 401)
+}
+
+/// The server took the question but not the user name and password.
+pub fn is_refused(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<ApiError>()
+        .is_some_and(|e| e.status == 200)
 }
 
 /// What the server tells anyone.
@@ -269,6 +277,11 @@ pub async fn sign_in(base: &str, user: &str, password: &str, name: &str) -> Resu
         .into());
     };
     let person = answer.get("user").and_then(User::parse).unwrap_or_default();
+    Ok((own_token(base, short, name).await?, person))
+}
+
+/// The `short` sign-in becomes a token of Fjord's own, and is over.
+pub(crate) async fn own_token(base: &str, short: &str, name: &str) -> Result<Client> {
     let visit = Client::new(base, short)?;
     let token = visit
         .call("auth/token/create", json!({ "name": name }))
@@ -279,7 +292,7 @@ pub async fn sign_in(base: &str, user: &str, password: &str, name: &str) -> Resu
     }
     let token = token?;
     let token = token.as_str().context("the server gave no token")?;
-    Ok((Client::new(base, token)?, person))
+    Client::new(base, token)
 }
 
 /// What to do with the music `Client::play` names.
@@ -349,7 +362,7 @@ impl Client {
     }
 
     /// One command; the answer is its bare result.
-    async fn call(&self, command: &str, args: Value) -> Result<Value> {
+    pub(crate) async fn call(&self, command: &str, args: Value) -> Result<Value> {
         let mut req = self
             .http
             .post(format!("{}/api", self.base))
@@ -646,7 +659,7 @@ pub fn split_uri(uri: &str) -> Option<(&str, Kind, &str)> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::sync::{Arc, Mutex};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -714,9 +727,9 @@ mod tests {
 
     /// A stand-in for the server: answers each command with what `answer` says, and keeps what it
     /// was asked (command, args, token).
-    type Asked = Arc<Mutex<Vec<(String, Value, String)>>>;
+    pub(crate) type Asked = Arc<Mutex<Vec<(String, Value, String)>>>;
 
-    async fn server(answer: fn(&str, &str) -> (u16, Value)) -> (String, Asked) {
+    pub(crate) async fn server(answer: fn(&str, &str) -> (u16, Value)) -> (String, Asked) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let asked: Asked = Asked::default();
@@ -830,9 +843,9 @@ mod tests {
         .await;
         let e = sign_in(&base, "usera", "wrong", "Fjord").await.unwrap_err();
         assert_eq!(e.to_string(), "Login failed: Invalid username or password");
-        assert!(!is_signed_out(&e));
+        assert!(!is_signed_out(&e) && is_refused(&e));
         let e = Client::new(&base, "old").unwrap().me().await.unwrap_err();
-        assert!(is_signed_out(&e));
+        assert!(is_signed_out(&e) && !is_refused(&e));
         assert_eq!(e.to_string(), "Authentication required");
     }
 

@@ -90,6 +90,7 @@ mod trickplay;
 mod ui_watch;
 mod upscaler;
 mod video_surface;
+mod web_browser;
 mod ws;
 
 pub(crate) use discover::{detect_yt_dlp, trailer_ytdl_format};

@@ -25,7 +25,8 @@ Run both formatters before committing (`cargo fmt --check` must be clean). `slin
 `cargo install slint-lsp --version <Fjord's Slint version> --locked` (in `~/.cargo/bin`); reinstall it when
 Slint is upgraded. Formatting-only commits go in `.git-blame-ignore-revs`.
 
-Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), `kscreen-doctor` (display sync).
+Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), `kscreen-doctor` (display sync),
+`xdg-open` (the web browser).
 
 ## Where to look
 
@@ -45,7 +46,8 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
 - `crates/fjord-seerr` — Seerr REST client + models. No Slint, no Jellyfin coupling.
 - `crates/fjord-music-assistant` — Fjord as a player of a Music Assistant server: Squeezelite (slimproto + JSON-RPC;
   found by broadcast and mDNS) and MPD, both as the same `Command`s and `Report`s. And that server's own API for a
-  signed-in person (`api.rs`, `events.rs`, `items.rs`: library, search, playlists, queues). No Slint, no mpv.
+  signed-in person (`api.rs`, `events.rs`, `items.rs`: library, search, playlists, queues; `browser.rs`: signing in through
+  Home Assistant). No Slint, no mpv.
 - `crates/fjord-app` — the binary: `ui/*.slint` + `src/*.rs`, one module per screen/concern.
 
 `fjord-app/src` at a glance:
@@ -97,6 +99,7 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
   (Wayland color-management worker), `video_surface.rs` (video subsurface) + `dmabuf_plane.rs` (its own 10-bit
   buffers), `display_sync.rs` (kscreen-doctor mode matching), `activity.rs` (winit event tap: idle detection +
   Wayland handles + the window-state log; every fullscreen change Fjord makes goes through `activity::set_fullscreen`), `pipewire_fix.rs`, `appearance.rs` (the desktop's light/dark preference, freedesktop portal),
+  `web_browser.rs` (opens a page in the person's browser: http(s) only, with the focus handed over),
   `gamepad.rs` (game pads via gilrs → the key each input stands for, through `AppState.handle-key`), `upscaler.rs`
   (Settings' Upscaler → mpv's `scale` or the bundled FSR 1 shader, `assets/shaders/FSR.glsl`, MIT), `mpris.rs`
   (MPRIS on the session bus: what's playing for the desktop; its media keys/widget/KDE Connect commands → the keys'

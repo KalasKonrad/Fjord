@@ -1,12 +1,13 @@
 // ── fjord-app · ma_sign_in.slint ─────────────────────────────────────────────
 //   MaSignInScreen      a profile's sign-in to the Music Assistant server (Settings → Integrations), a
-//                       free-floating overlay like ConnectSeerrScreen: the address, two ways to sign in
-//                       (user name and password | a token made in Music Assistant), Sign In, ✕. The
+//                       free-floating overlay like ConnectSeerrScreen: the address, three ways to sign in
+//                       (through Home Assistant in the web browser | user name and password | a token made in
+//                       Music Assistant), Sign In (Open the Browser Again while it waits for it), ✕. The
 //                       texts live in AppState (ma-sign-in-*), so ma_library/login.rs reads them itself.
 //   DialogField         one of its text fields: native focus and own keys, by the zone it stands for; Enter
 //                       opens the on-screen keyboard, or goes on (the last field signs in) with that off
 //   FieldKeys           a key of the on-screen keyboard on its way to the field that has it
-//   D-pad zones         ma-sign-in-zone / -zones (app_state.slint): -1 ✕, 0 the address, 1 the two ways
+//   D-pad zones         ma-sign-in-zone / -zones (app_state.slint): -1 ✕, 0 the address, 1 the three ways
 //                       (Left/Right), 2 user name or token, 3 password, 4 Sign In; moved by
 //                       ma-sign-in-step (Rust), the buttons' keys in keys/overlays.rs
 // ─────────────────────────────────────────────────────────────────────────────
@@ -131,8 +132,7 @@ export component MaSignInScreen inherits Rectangle {
 
     function pick-method(method: int) {
         AppState.ma-sign-in-zone = 1;
-        AppState.ma-sign-in-method = method;
-        AppState.ma-sign-in-error = "";
+        AppState.ma-sign-in-pick(method);
         // The keyboard may have been typing into the other way's field, which is gone now.
         if AppState.onscreen-keyboard-target != "ma-address" {
             AppState.show-onscreen-keyboard = false;
@@ -196,28 +196,27 @@ export component MaSignInScreen inherits Rectangle {
 
             HorizontalLayout {
                 spacing: Theme.sp-sm;
-                TabButton {
-                    label: "Password";
-                    active: AppState.ma-sign-in-method == 0;
+                for way[i] in ["Home Assistant", "Password", "Token"]: TabButton {
+                    label: way;
+                    active: AppState.ma-sign-in-method == i;
                     kbd-focused: AppState.ma-sign-in-zone == 1;
-                    clicked => { root.pick-method(0); }
-                }
-
-                TabButton {
-                    label: "Token";
-                    active: AppState.ma-sign-in-method == 1;
-                    kbd-focused: AppState.ma-sign-in-zone == 1;
-                    clicked => { root.pick-method(1); }
+                    clicked => { root.pick-method(i); }
                 }
             }
 
-            if AppState.ma-sign-in-method == 0: DialogField {
+            if AppState.ma-sign-in-method == 0: Text {
+                text: AppState.ma-sign-in-waiting ? "Log in to Home Assistant in the browser window. Fjord goes on by itself." : "Opens the web browser on this computer. Log in to Home Assistant there, with a keyboard or mouse, and Fjord is signed in.";
+                color: AppState.ma-sign-in-waiting ? Theme.text : Theme.text-muted;
+                font-size: Theme.fs-sm * AppState.text-scale;
+                wrap: word-wrap;
+            }
+            if AppState.ma-sign-in-method == 1: DialogField {
                 zone: 2;
                 target: "ma-user";
                 placeholder: "User name in Music Assistant";
                 text <=> AppState.ma-sign-in-user;
             }
-            if AppState.ma-sign-in-method == 0: DialogField {
+            if AppState.ma-sign-in-method == 1: DialogField {
                 zone: 3;
                 target: "ma-password";
                 placeholder: "Password";
@@ -225,13 +224,13 @@ export component MaSignInScreen inherits Rectangle {
                 last: true;
                 text <=> AppState.ma-sign-in-password;
             }
-            if AppState.ma-sign-in-method == 1: Text {
-                text: "For an account without a password of its own, such as one from Home Assistant: open your profile in Music Assistant, make a long-lived token and type it here.";
+            if AppState.ma-sign-in-method == 2: Text {
+                text: "Open your profile in Music Assistant, then Security, make a long-lived token there and paste it here.";
                 color: Theme.text-muted;
                 font-size: Theme.fs-sm * AppState.text-scale;
                 wrap: word-wrap;
             }
-            if AppState.ma-sign-in-method == 1: DialogField {
+            if AppState.ma-sign-in-method == 2: DialogField {
                 zone: 2;
                 target: "ma-token";
                 placeholder: "Token";
@@ -241,8 +240,8 @@ export component MaSignInScreen inherits Rectangle {
             }
 
             FjordButton {
-                text: AppState.ma-sign-in-busy ? "Signing in…" : "Sign In";
-                enabled: !AppState.ma-sign-in-busy;
+                text: AppState.ma-sign-in-waiting ? "Open the Browser Again" : AppState.ma-sign-in-busy ? "Signing in…" : "Sign In";
+                enabled: !AppState.ma-sign-in-busy || AppState.ma-sign-in-waiting;
                 kbd-focused: AppState.ma-sign-in-zone == 4;
                 clicked => {
                     AppState.ma-sign-in-zone = 4;
