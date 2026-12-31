@@ -1118,15 +1118,9 @@ fn report_position(vs: &mut VideoState, t: &Tick) {
         // was open, so its lyrics panel looked frozen / didn't scroll.
         if (g.get_show_lyrics() || g.get_show_now_playing())
             && g.get_is_audio_playing()
-            && let Some(lyrics) = vs.lyrics.as_ref()
+            && !vs.lyric_lines().is_empty()
         {
-            let pos_ms = (pos * 1000.0) as u64;
-            // Find last line whose start_ms ≤ current position.
-            let new_idx = lyrics
-                .iter()
-                .rposition(|(ms, _)| *ms > 0 && *ms <= pos_ms)
-                .map(|i| i as i32)
-                .unwrap_or(-1);
+            let new_idx = active_line(vs.lyric_lines(), pos);
             if g.get_lyrics_active_idx() != new_idx {
                 g.set_lyrics_active_idx(new_idx);
             }
@@ -1884,8 +1878,7 @@ fn poll_player(vs: &mut VideoState, t: &Tick, out: &mut TickOut) {
         vs.item_id = Some(qi.id.clone());
         vs.now_playing = Some(qi.clone());
         vs.current_is_audio = true;
-        vs.lyrics = None;
-        vs.lyrics_available = false;
+        vs.lyrics.clear();
         vs.last_known_pos_ticks = 0;
         out.gapless_commit = Some((qi, generation, old_id, old_ticks));
     }

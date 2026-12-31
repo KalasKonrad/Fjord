@@ -3277,6 +3277,16 @@ Tried on the HTPC, the first music area didn't convince: Music Assistant's rows 
 
 **Tested:** unit tests (the modes and what each shows, the keys through Search's rows and the list, songs from there on, own files once, the albums' artists); pictures drawn offscreen (Normal; Small with Large text as on the HTPC) with made-up names; read-only requests against the user's server for the counts and times above. Not live-tested.
 
+### Lyrics for Music Assistant's songs (2026-12-31, branch `release-0.6.0`)
+
+The server has them as `metadata/get_track_lyrics`, which wants the whole song (not its address) and answers `[plain, LRC]`. It asks its sources one after the other: 5 sampled songs took 10 ms, 0.5 s, 0.9 s, 29 s and 30 s; two had timed lines, one plain ones. So Now Playing says "Looking for lyrics…" (`lyrics-loading`) and the answer counts only while that song still plays.
+
+`ma_library::lyrics::follow` is told by the queue (`queue.rs` asks for it at every change there) which song plays, by its id *in the queue*: a jump in the song opens a new stream but is the same entry, so its lyrics stay. They live in `VideoState.ma.lyrics`, not in `VideoState.lyrics`, because every new stream goes through `reset_video_state_for_playback`, which empties that one. `lyric_lines()` picks. A song skipped within 1.5 s isn't asked for.
+
+Jellyfin's lyrics were fetched and shown by two copies of the same code (a fresh start, a gapless change) and cleared by three; `playback/lyrics.rs` has it once now.
+
+**Tested:** unit tests (the sung line, the button that goes away, whose lyrics they are, the LRC reader). Not live-tested.
+
 ### Music: square covers (2026-12-31, branch `release-0.6.0`)
 
 First step of reworking the music area ("i think the implementation is bad, you culd not do a better desingn?"): music was drawn as film posters — a third of every cover cut off, the title on it.

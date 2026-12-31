@@ -352,7 +352,7 @@ export component NowPlayingScreen inherits Rectangle {
                 clip: true;
 
                 if !AppState.lyrics-available: Text {
-                    text: "No lyrics available";
+                    text: AppState.lyrics-loading ? "Looking for lyrics…" : "No lyrics available";
                     color: Theme.dark-text-subtle;
                     font-size: Theme.fs-base * AppState.text-scale;
                     horizontal-alignment: center;

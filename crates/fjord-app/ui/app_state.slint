@@ -184,7 +184,7 @@
 //   Queue                 queue-count/-repeat-mode/-shuffle, playlist callbacks; show-queue-panel, queue-items,
 //                         queue-panel-cursor/-col, queue-move, queue-more, queue-on-server,
 //                         refresh-server-queue; open-queue-panel (mouse entry, like the 'q' key)
-//   Lyrics                show-lyrics, lyrics-available, lyrics-lines ([LyricEntry]), lyrics-active-idx, toggle-lyrics
+//   Lyrics                show-lyrics, lyrics-available, lyrics-loading, lyrics-lines ([LyricEntry]), lyrics-active-idx, toggle-lyrics
 //   Callbacks — context   open-context-menu, context-mark-played, context-toggle-fav, context-play-from-start
 //   Callbacks — misc      show-controls, cancel-auto-advance, play-next-ep, close-detail/series/album/artist, refocus
 //   Callbacks — keys      handle-key (main dispatch), keybinding-reset-defaults
@@ -2898,6 +2898,7 @@ export global AppState {
     // ── Lyrics (Phase 52) ─────────────────────────────────────────────────────
     in-out property <bool> show-lyrics:      false; // lyrics overlay visible
     in-out property <bool> lyrics-available: false; // server returned lyric data
+    in-out property <bool> lyrics-loading:   false; // Music Assistant looks for them (up to half a minute)
     in-out property <[LyricEntry]> lyrics-lines:     [];   // populated by Rust from get_lyrics
     in-out property <int> lyrics-active-idx: -1;  // currently-playing line (-1 = none)
     callback toggle-lyrics();                               // 9/♪ button or L key

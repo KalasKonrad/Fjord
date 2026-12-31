@@ -20,6 +20,7 @@
 //   search.rs      the music Search finds
 //   play.rs        plays on this Fjord, now or later
 //   queue.rs       what's coming on this Fjord, in the queue panel
+//   lyrics.rs      the lyrics of the song that plays
 //   edit.rs        favorites, playlists
 //   covers.rs      pictures
 // ─────────────────────────────────────────────────────────────────────────────
@@ -43,6 +44,7 @@ mod covers;
 pub(crate) mod edit;
 pub(crate) mod grid;
 mod login;
+pub(crate) mod lyrics;
 pub(crate) mod pages;
 pub(crate) mod play;
 pub(crate) mod queue;

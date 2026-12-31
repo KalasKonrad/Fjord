@@ -20,7 +20,7 @@ use slint::Global;
 use tracing::debug;
 
 use super::rows::Place;
-use super::{Account, Ctx, ask, covers, item_id, play};
+use super::{Account, Ctx, ask, covers, item_id, lyrics, play};
 use crate::playback::{self, VideoState};
 use crate::{AppState, MainWindow, QueueEntry, short_error, show_toast};
 
@@ -164,13 +164,14 @@ pub(super) fn changed(ctx: &Ctx, account: &Arc<Account>, queue: &str) {
 /// Asks for the queue once the events for it stop coming; only the last request counts.
 pub(crate) fn refresh(ctx: &Ctx, video: &Video) {
     let Some(account) = ctx.account() else {
-        // Signed out: only the song that plays is known then.
+        // Signed out: only the song that plays is known then, and no answer about it comes any more.
         let mut vs = video.lock().unwrap();
         if vs.ma.coming.take().is_some()
             && let Some(w) = ctx.window.upgrade()
         {
             let g = AppState::get(&w);
             g.set_music_bar_album_id("".into());
+            g.set_lyrics_loading(false);
             crate::push_queue_display(&vs, &g);
         }
         return;
@@ -228,6 +229,9 @@ pub(crate) fn refresh(ctx: &Ctx, video: &Video) {
                 return;
             }
             vs.ma.coming = Some(coming);
+            if let Some(playing) = items.first() {
+                lyrics::follow(&ctx2, &video, &mut vs, &g, playing);
+            }
             g.set_music_bar_album_id(album.unwrap_or_default().into());
             crate::push_queue_display(&vs, &g);
             drop(vs);

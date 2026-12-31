@@ -69,6 +69,7 @@ pub(crate) struct Session {
     cover: Option<SharedPixelBuffer<Rgba8Pixel>>,
     /// What's coming, as far as the profile's account there may know it.
     pub(crate) coming: Option<crate::ma_library::queue::Coming>,
+    pub(crate) lyrics: crate::ma_library::lyrics::Lyrics,
     volume: Option<u8>,
     seek: Option<Seek>,
     stopped_here: Option<Instant>,
@@ -735,6 +736,7 @@ pub(crate) fn queue_entries(
 pub(crate) fn tick(vs: &mut VideoState, poll: &PollResult) -> Option<Step> {
     if !vs.ma.active() {
         vs.ma.coming = None;
+        vs.ma.lyrics = Default::default();
         return std::mem::take(&mut vs.ma.shown).then_some(Step::NotOurs);
     }
     if let Some(until) = vs.ma.linger_until {

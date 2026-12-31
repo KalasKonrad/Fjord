@@ -47,6 +47,9 @@ are bumped together as one step, not separately.
   have. Search in the sidebar shows films and shows, songs, artists, albums,
   playlists and stations in rows. What isn't in your library says where it's
   from.
+- **Lyrics** for songs from Music Assistant too: in Now Playing and behind the
+  music bar's ♪, following the song when they have times. The server looks for
+  them in several places, which can take half a minute.
 - The options menu plays music next or adds it to the queue, to your favorites
   or to a playlist.
 - **Put the queue in order.** In the queue panel, Right on a song leads to

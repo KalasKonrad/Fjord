@@ -346,13 +346,7 @@ pub(crate) fn apply_audio_track(
         g.set_music_bar_quality_long("".into());
         g.set_music_bar_pos(0.0);
         g.set_music_bar_elapsed("0:00".into());
-        g.set_lyrics_available(false);
-        g.set_show_lyrics(false);
-        g.set_lyrics_active_idx(-1);
-        g.set_lyrics_lines(ModelRc::new(VecModel::<crate::LyricEntry>::default()));
-        if g.get_music_bar_focused() == 9 {
-            g.set_music_bar_focused(8);
-        }
+        show_lyrics(&g, &[]);
     }
     let client = video.lock().unwrap().client.as_ref().map(Arc::clone);
     let Some(client) = client else { return };
@@ -392,45 +386,7 @@ pub(crate) fn apply_audio_track(
             }
         });
     }
-    // Lyrics (generation-guarded, single lock scope)
-    {
-        let ww_lyr = ww.clone();
-        let video_lyr = Arc::clone(video);
-        let id_lyr = qi.id.clone();
-        rt.spawn(async move {
-            if let Ok(Some(lines)) = client.get_lyrics(&id_lyr).await {
-                {
-                    let mut vs = video_lyr.lock().unwrap();
-                    if vs.playback_generation != my_gen {
-                        return;
-                    }
-                    vs.lyrics = Some(lines.clone());
-                    vs.lyrics_available = true;
-                }
-                let vid_ui = Arc::clone(&video_lyr);
-                let _ = slint::invoke_from_event_loop(move || {
-                    if vid_ui.lock().unwrap().playback_generation != my_gen {
-                        return;
-                    }
-                    if let Some(w) = ww_lyr.upgrade() {
-                        let g = AppState::get(&w);
-                        if g.get_is_audio_playing() {
-                            let entries: Vec<crate::LyricEntry> = lines
-                                .into_iter()
-                                .map(|(ms, text)| crate::LyricEntry {
-                                    text: text.as_str().into(),
-                                    start_ms: ms as i32,
-                                })
-                                .collect();
-                            g.set_lyrics_lines(ModelRc::new(VecModel::from(entries)));
-                            g.set_lyrics_available(true);
-                            g.set_lyrics_active_idx(-1);
-                        }
-                    }
-                });
-            }
-        });
-    }
+    spawn_lyrics(client, qi.id.clone(), video, ww, rt, my_gen);
 }
 
 #[cfg(test)]

@@ -24,7 +24,7 @@
 //     apply_track_preferences  sub/audio languages to mpv before the file loads
 //     spawn_display_sync_prestart  the pre-decode display switch (20 s cap), then the deferred load
 //     show_playing_ui       the music bar (audio) or the fullscreen player (video)
-//     spawn_music_cover / spawn_lyrics  a song's cover (+ blur) and synced lyrics
+//     spawn_music_cover  a song's cover (+ blur); its lyrics: lyrics.rs
 //     player_init_failed    clear segments, reset the UI, toast
 //   prestart_still_current  the prestart task's staleness check — generation unchanged AND a player
 //                           still set
@@ -153,6 +153,14 @@ pub(crate) fn start_playback(
                     rt_handle,
                     my_gen,
                 );
+                spawn_lyrics(
+                    Arc::clone(&client_art),
+                    item_id_art.clone(),
+                    video,
+                    window_weak,
+                    rt_handle,
+                    my_gen,
+                );
                 spawn_music_cover(
                     client_art,
                     &item_id_art,
@@ -162,7 +170,6 @@ pub(crate) fn start_playback(
                     rt_handle,
                     my_gen,
                 );
-                spawn_lyrics(&item_id_art, video, window_weak, rt_handle, my_gen);
             }
             steps.mark("fetches started");
             debug!("play start on the UI thread: {}", steps.summary());
@@ -635,16 +642,8 @@ pub(crate) fn show_playing_ui(
             g.set_music_bar_pos(0.0);
             g.set_music_bar_elapsed("0:00".into());
             g.set_music_bar_total("0:00".into());
-            // Clear lyrics for the new track; lyrics fetch will re-populate.
-            g.set_lyrics_available(false);
-            g.set_show_lyrics(false);
-            g.set_lyrics_active_idx(-1);
-            g.set_lyrics_lines(ModelRc::new(VecModel::<crate::LyricEntry>::default()));
-            // The ♪ button (slot 9) un-renders while lyrics-available is
-            // false — move focus off it so it can't sit on a hidden button.
-            if g.get_music_bar_focused() == 9 {
-                g.set_music_bar_focused(8);
-            }
+            // Its own come with spawn_lyrics.
+            show_lyrics(&g, &[]);
         } else {
             // Video: fullscreen player as before.
             g.set_is_audio_playing(false);
@@ -697,78 +696,6 @@ fn spawn_music_cover(
                     }
                 }
             });
-        }
-    });
-}
-
-// ── spawn_lyrics ──────────────────────────────────────────────────────────────
-/// Fetch lyrics (Jellyfin 10.9+; gracefully absent when 404).
-fn spawn_lyrics(
-    item_id_art: &str,
-    video: &Arc<Mutex<VideoState>>,
-    window_weak: &slint::Weak<MainWindow>,
-    rt_handle: &tokio::runtime::Handle,
-    my_gen: u64,
-) {
-    let client_lyr = Arc::clone(
-        video
-            .lock()
-            .unwrap()
-            .client
-            .as_ref()
-            .expect("client just set"),
-    );
-    let item_id_lyr = item_id_art.to_string();
-    let video_lyr = Arc::clone(video);
-    let ww_lyr = window_weak.clone();
-    rt_handle.spawn(async move {
-        match client_lyr.get_lyrics(&item_id_lyr).await {
-            Ok(Some(lines)) => {
-                // Check generation and write in ONE lock scope — a
-                // separate check/write pair let a new start_playback
-                // slip between them and get the old track's lyrics.
-                {
-                    let mut vs = video_lyr.lock().unwrap();
-                    if vs.playback_generation != my_gen {
-                        return;
-                    }
-                    vs.lyrics = Some(lines.clone());
-                    vs.lyrics_available = true;
-                }
-                let vid_ui = Arc::clone(&video_lyr);
-                let _ = slint::invoke_from_event_loop(move || {
-                    // Same guard for the UI push (is-audio-playing alone
-                    // can't tell one track from the next).
-                    if vid_ui.lock().unwrap().playback_generation != my_gen {
-                        return;
-                    }
-                    if let Some(w) = ww_lyr.upgrade() {
-                        let g = AppState::get(&w);
-                        if g.get_is_audio_playing() {
-                            use slint::{ModelRc, VecModel};
-                            let entries: Vec<crate::LyricEntry> = lines
-                                .into_iter()
-                                .map(|(ms, text)| crate::LyricEntry {
-                                    text: text.as_str().into(),
-                                    start_ms: ms as i32,
-                                })
-                                .collect();
-                            g.set_lyrics_lines(ModelRc::new(VecModel::from(entries)));
-                            g.set_lyrics_available(true);
-                            g.set_lyrics_active_idx(-1);
-                        }
-                    }
-                });
-            }
-            Ok(None) => {
-                debug!(
-                    "no lyrics for {} (not found or server too old)",
-                    item_id_lyr
-                );
-            }
-            Err(e) => {
-                debug!("lyrics fetch failed for {}: {:#}", item_id_lyr, e);
-            }
         }
     });
 }

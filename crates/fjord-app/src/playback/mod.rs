@@ -3,6 +3,7 @@
 //     queue    playlist/queue stepping, repeat/shuffle, resolve_true_next_episode (+ its tests)
 //     inhibit  screensaver / KDE power / systemd sleep inhibitors
 //     tracks   track list model, time formatting, apply_audio_track
+//     lyrics   the playing song's lyrics: show_lyrics, Jellyfin's (spawn_lyrics), active_line
 //     render   wire_rendering_notifier + FBO helpers (GL thread)
 //     stall    stall-recovery budget + next_stall_step
 //     hitch    HitchWatch: brief choppiness mid-playback, for the log
@@ -80,6 +81,7 @@ fn ss(s: &str) -> SharedString {
 
 mod hitch;
 mod inhibit;
+mod lyrics;
 mod queue;
 mod render;
 mod stall;
@@ -89,6 +91,7 @@ mod tracks;
 
 pub(crate) use hitch::*;
 pub(crate) use inhibit::*;
+pub(crate) use lyrics::*;
 pub(crate) use queue::*;
 pub(crate) use render::*;
 pub(crate) use stall::*;
@@ -344,9 +347,8 @@ pub(crate) struct VideoState {
     // open or no music plays) — with the last input, drives the auto-open (timer.rs
     // music_auto_open): any close path needs a fresh idle stretch before it opens again.
     pub music_idle_since: Option<Instant>,
-    // Lyrics for the current Audio track (populated by get_lyrics; None = no/unknown lyrics).
-    pub lyrics: Option<Vec<(u64, String)>>,
-    pub lyrics_available: bool,
+    /// Of the song from Jellyfin that plays; empty = none, or not known yet (`lyric_lines`).
+    pub lyrics: Vec<LyricLine>,
     // Gapless: the QueueItem appended into mpv's playlist for a seamless
     // transition. Set by the timer's preload check; consumed on TrackChanged;
     // dropped (with Player::cancel_pending) whenever the upcoming order changes.
@@ -453,8 +455,7 @@ impl Default for VideoState {
             startup_snapshot_ticks: 0,
             now_playing: None,
             music_idle_since: None,
-            lyrics: None,
-            lyrics_available: false,
+            lyrics: Vec::new(),
             preloaded_next: None,
             gapless_retry_cooldown: 0,
             ma: Default::default(),
@@ -800,10 +801,7 @@ pub(crate) fn reset_playback_ui(w: &MainWindow) {
     g.set_delay_osd_text("".into());
     g.set_sub_delay_ms(0);
     g.set_audio_delay_ms(0);
-    g.set_show_lyrics(false);
-    g.set_lyrics_available(false);
-    g.set_lyrics_active_idx(-1);
-    g.set_lyrics_lines(ModelRc::new(VecModel::<crate::LyricEntry>::default()));
+    show_lyrics(&g, &[]);
     g.set_show_now_playing(false);
     if g.get_playback_from_detail() {
         g.set_show_detail(true);
@@ -1008,8 +1006,7 @@ pub(crate) fn reset_video_state_for_playback(
     vs.chapter_load_attempts = 0;
     vs.chapter_osd_ticks = 0;
     vs.delay_osd_ticks = 0;
-    vs.lyrics = None;
-    vs.lyrics_available = false;
+    vs.lyrics.clear();
     vs.preloaded_next = None; // fresh player — no pending entry
 }
 
