@@ -7,7 +7,7 @@
 //   item             a card or a menu row: a song plays now and what was coming stays; an album, playlist,
 //                    artist or station replaces the queue
 //   similar          songs like a song, album, artist or playlist, without an end
-//   list / artist_songs   Play All, or a song in the list: the list from there on
+//   list / artist_songs   Play All, Shuffle, or a song in the list: the list from there on
 //   with_songs       an artist without songs of their own there: their albums
 //   player           Fjord's own player on the server (kept until the players change)
 //   start            the request: the same one again while it's on its way is one press too many
@@ -38,6 +38,14 @@ fn is_song(address: &str) -> bool {
     matches!(split_uri(address), Some((_, Kind::Track, _)))
 }
 
+/// An album, artist or playlist: songs in an order.
+fn is_list(address: &str) -> bool {
+    matches!(
+        split_uri(address),
+        Some((_, Kind::Album | Kind::Artist | Kind::Playlist, _))
+    )
+}
+
 /// A card's Enter / click: a song or a station plays, anything else opens its page.
 pub(crate) fn press(ctx: &Ctx, address: &str) {
     match split_uri(address) {
@@ -59,20 +67,23 @@ fn from_there(list: &ModelRc<CardItem>, at: usize) -> Vec<String> {
 pub(crate) fn library_press(ctx: &Ctx, g: &AppState, at: usize, address: &str) {
     if g.get_library_list() && g.get_library_query().is_empty() {
         let songs = from_there(&g.get_library_display(), at);
-        start(ctx, songs, Enqueue::Replace, None);
+        start(ctx, songs, Enqueue::Replace, None, None);
     } else {
         press(ctx, address);
     }
 }
 
 pub(crate) fn item(ctx: &Ctx, address: &str, when: When) {
+    if when == When::Now && is_list(address) {
+        return list(ctx, address, None, Some(false));
+    }
     let how = match when {
         When::Now if is_song(address) => Enqueue::Play,
         When::Now => Enqueue::Replace,
         When::Next => Enqueue::Next,
         When::Last => Enqueue::Add,
     };
-    start(ctx, vec![address.into()], how, None);
+    start(ctx, vec![address.into()], how, None, None);
 }
 
 pub(crate) fn similar(ctx: &Ctx, address: &str) {
@@ -99,10 +110,11 @@ pub(crate) fn similar(ctx: &Ctx, address: &str) {
     );
 }
 
-/// The whole list, from `song` on when that's given.
-pub(crate) fn list(ctx: &Ctx, address: &str, song: Option<&str>) {
+/// The whole list, from `song` on when that's given. `shuffled`: starting with any of its songs, or in
+/// its order; None = as the queue's Shuffle is.
+pub(crate) fn list(ctx: &Ctx, address: &str, song: Option<&str>, shuffled: Option<bool>) {
     let song = song.map(str::to_string);
-    start(ctx, vec![address.into()], Enqueue::Replace, song);
+    start(ctx, vec![address.into()], Enqueue::Replace, song, shuffled);
 }
 
 /// The artist page's songs, from `song` on.
@@ -112,7 +124,7 @@ pub(crate) fn artist_songs(ctx: &Ctx, song: &str) {
     };
     let songs = pages::artist_songs(&w);
     let from = songs.iter().position(|s| s == song).unwrap_or(0);
-    start(ctx, songs[from..].to_vec(), Enqueue::Replace, None);
+    start(ctx, songs[from..].to_vec(), Enqueue::Replace, None, None);
 }
 
 pub(super) async fn player(ctx: &Ctx, account: &Account) -> Result<String> {
@@ -154,9 +166,15 @@ async fn with_songs(client: &Client, addresses: Vec<String>) -> Vec<String> {
     albums.into_iter().map(|a| a.uri).collect()
 }
 
-pub(super) type Request = (Vec<String>, Enqueue, Option<String>);
+pub(super) type Request = (Vec<String>, Enqueue, Option<String>, Option<bool>);
 
-fn start(ctx: &Ctx, addresses: Vec<String>, how: Enqueue, from: Option<String>) {
+fn start(
+    ctx: &Ctx,
+    addresses: Vec<String>,
+    how: Enqueue,
+    from: Option<String>,
+    shuffled: Option<bool>,
+) {
     let Some(account) = ctx.account() else {
         // Its page is still open.
         let text = "Sign in to Music Assistant to play its music (Settings → Integrations)";
@@ -166,7 +184,7 @@ fn start(ctx: &Ctx, addresses: Vec<String>, how: Enqueue, from: Option<String>) 
     if addresses.is_empty() {
         return;
     }
-    let request: Request = (addresses.clone(), how, from.clone());
+    let request: Request = (addresses.clone(), how, from.clone(), shuffled);
     {
         let mut starting = account.starting.lock().unwrap();
         if starting.as_ref() == Some(&request) {
@@ -182,7 +200,7 @@ fn start(ctx: &Ctx, addresses: Vec<String>, how: Enqueue, from: Option<String>) 
             let addresses = with_songs(&account.client, addresses).await;
             let from = from.as_deref();
             let client = &account.client;
-            client.play(&queue, &addresses, how, from, None).await
+            client.play(&queue, &addresses, how, from, shuffled).await
         },
         {
             let ctx = ctx.clone();

@@ -722,12 +722,12 @@ pub(crate) fn wire_artist(
         let video_paa = Arc::clone(&video);
         let ww_paa = window.as_weak();
         let rt_paa = rt.handle().clone();
-        AppState::get(&window).on_play_artist_all(move || {
+        AppState::get(&window).on_play_artist_all(move |shuffled| {
             let Some(w) = ww_paa.upgrade() else { return };
             let g = AppState::get(&w);
             if let Some(artist) = ma_library::uri(&g.get_artist_id()) {
                 let ctx = ma_library::Ctx::new(&state_paa, &ww_paa, &rt_paa);
-                ma_library::play::list(&ctx, artist, None);
+                ma_library::play::list(&ctx, artist, None, Some(shuffled));
                 return;
             }
             let albums = g.get_artist_albums();
@@ -769,7 +769,9 @@ pub(crate) fn wire_artist(
                 }
                 let rt3 = tokio::runtime::Handle::current();
                 let _ = slint::invoke_from_event_loop(move || {
-                    crate::music::play_all(tracks, config, client, &video2, &ww3, &rt3, &state3);
+                    crate::music::play_all(
+                        tracks, shuffled, config, client, &video2, &ww3, &rt3, &state3,
+                    );
                 });
             });
         });

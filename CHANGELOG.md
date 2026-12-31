@@ -47,6 +47,9 @@ are bumped together as one step, not separately.
   have. Search in the sidebar shows films and shows, songs, artists, albums,
   playlists and stations in rows. What isn't in your library says where it's
   from.
+- **Shuffle** beside Play All on an album's, playlist's and artist's page, and in
+  their options menu: starts with any of the songs, not always the first. Play
+  All now always plays in order, from the first.
 - **Lyrics** for songs from Music Assistant too: in Now Playing and behind the
   music bar's ♪, following the song when they have times. The server looks for
   them in several places, which can take half a minute.

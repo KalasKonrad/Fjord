@@ -3,11 +3,11 @@
 //                the title is in the header), cover art + metadata + tracklist
 //                album-focused-track: int (focused track index)
 //                album-back-focused: bool (Back button has focus)
-//                album-btn-focused: int (-1=none, 0=▶ Play All, 1=♥, 2=bio)
+//                album-btn-focused: int (-1=none, 0=▶ Play All, 1=⇌ Shuffle, 2=♥, 3=bio)
 //                album-overview-expanded: bool (collapsible bio below header)
 //                Enter on track → play-album-track; C → open-context-menu
 //                ♥/✓ buttons toggle fav/played
-//                ▶ Play All button → play-album-all callback
+//                ▶ Play All / ⇌ Shuffle → play-album-all(false / true)
 //                Back → close-album
 //                Multi-disc separators: track rows are positioned by each TrackItem's
 //                precomputed row-y-px (not a VerticalLayout) so a "Disc N" label can sit
@@ -15,7 +15,7 @@
 //                index (album.rs::media_items_to_tracks computes the values).
 //                Empty (album-loaded and no tracks): "This playlist is empty" / "This album has
 //                no tracks" where the list would be.
-//   Mouse = keys focus-btn(n): ▶ Play All / ♥ clicks focus the button (Back off)
+//   Mouse = keys focus-btn(n): a click on ▶ Play All / ⇌ Shuffle / ♥ focuses the button (Back off)
 // ─────────────────────────────────────────────────────────────────────────────
 import { Theme } from "theme.slint";
 import { AppState } from "app_state.slint";
@@ -151,24 +151,33 @@ export component AlbumScreen inherits StackPage {
                             vertical-stretch: 1;
                         }
 
-                        // ▶ Play All + ♥ action buttons
+                        // ▶ Play All, ⇌ Shuffle, ♥
                         HorizontalLayout {
                             spacing: Theme.sp-md;
                             alignment: start;
                             FjordButton {
                                 icon-left: "▶";
                                 text: "Play All";
-                                height: 34px;
+                                height: 38px;
                                 width: 110px * AppState.text-scale;
                                 kbd-focused: AppState.album-btn-focused == 0;
-                                clicked => { root.focus-btn(0); AppState.play-album-all(); }
+                                clicked => { root.focus-btn(0); AppState.play-album-all(false); }
+                            }
+
+                            FjordButton {
+                                icon-left: "⇌";
+                                text: "Shuffle";
+                                height: 38px;
+                                width: 110px * AppState.text-scale;
+                                kbd-focused: AppState.album-btn-focused == 1;
+                                clicked => { root.focus-btn(1); AppState.play-album-all(true); }
                             }
 
                             IconCircleButton {
                                 icon: "❤";
                                 active: AppState.album-is-favorite;
-                                kbd-focused: AppState.album-btn-focused == 1;
-                                clicked => { root.focus-btn(1); AppState.toggle-album-fav(); }
+                                kbd-focused: AppState.album-btn-focused == 2;
+                                clicked => { root.focus-btn(2); AppState.toggle-album-fav(); }
                             }
                         }
                     }
@@ -179,7 +188,7 @@ export component AlbumScreen inherits StackPage {
             if AppState.album-overview != "": StorylineSection {
                 text: AppState.album-overview;
                 expanded <=> AppState.album-overview-expanded;
-                kbd-focused: AppState.album-btn-focused == 2;
+                kbd-focused: AppState.album-btn-focused == 3;
             }
 
             // ── Track list ────────────────────────────────────────────────────

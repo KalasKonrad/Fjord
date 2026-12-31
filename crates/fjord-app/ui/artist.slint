@@ -4,10 +4,10 @@
 //                 the focused album row or track (kb-y from the laid-out positions)
 //                 artist-focused: int (focused album card flat index)
 //                 artist-back-focused: bool (Back button has focus)
-//                 artist-btn-focused: int (-1=none, 0=▶ Play All, 1=♥, 2=bio)
+//                 artist-btn-focused: int (-1=none, 0=▶ Play All, 1=⇌ Shuffle, 2=♥, 3=bio)
 //                 artist-overview-expanded: bool (collapsible bio below header)
 //                 Enter on card → open-detail (open_item.rs); C → context menu; Back → close-artist
-//                 ▶ Play All → play-artist-all; ♥ → toggle-artist-fav
+//                 ▶ Play All / ⇌ Shuffle → play-artist-all(false / true); ♥ → toggle-artist-fav
 //                 Title column: a plain Rectangle fixed at the portrait's 160px, width from
 //                 root.width (not parent.width — binding loop), the button row pinned at
 //                 y = parent.height - 38px.
@@ -101,7 +101,7 @@ export component ArtistScreen inherits StackPage {
                         }
 
                         // Plain Rectangle fixed at 160px (the circular portrait): title/meta at the top, the
-                        // ▶ Play All / ♥ row pinned at `y: parent.height - 38px` (IconCircleButton's 38px sets the
+                        // ▶ Play All / ⇌ Shuffle / ♥ row pinned at `y: parent.height - 38px` (IconCircleButton's 38px sets the
                         // row height) — neither depends on the other's size; top-anchored like the other detail
                         // screens (same fix as detail.slint).
                         Rectangle {
@@ -132,7 +132,7 @@ export component ArtistScreen inherits StackPage {
                                 }
                             }
 
-                            // ▶ Play All + ♥ action buttons
+                            // ▶ Play All, ⇌ Shuffle, ♥
                             HorizontalLayout {
                                 x: 0;
                                 y: parent.height - 38px;
@@ -141,17 +141,26 @@ export component ArtistScreen inherits StackPage {
                                 FjordButton {
                                     icon-left: "▶";
                                     text: "Play All";
-                                    height: 34px;
+                                    height: 38px;
                                     width: 110px * AppState.text-scale;
                                     kbd-focused: AppState.artist-btn-focused == 0;
-                                    clicked => { root.focus-btn(0); AppState.play-artist-all(); }
+                                    clicked => { root.focus-btn(0); AppState.play-artist-all(false); }
+                                }
+
+                                FjordButton {
+                                    icon-left: "⇌";
+                                    text: "Shuffle";
+                                    height: 38px;
+                                    width: 110px * AppState.text-scale;
+                                    kbd-focused: AppState.artist-btn-focused == 1;
+                                    clicked => { root.focus-btn(1); AppState.play-artist-all(true); }
                                 }
 
                                 IconCircleButton {
                                     icon: "❤";
                                     active: AppState.artist-is-favorite;
-                                    kbd-focused: AppState.artist-btn-focused == 1;
-                                    clicked => { root.focus-btn(1); AppState.toggle-artist-fav(); }
+                                    kbd-focused: AppState.artist-btn-focused == 2;
+                                    clicked => { root.focus-btn(2); AppState.toggle-artist-fav(); }
                                 }
                             }
                         }
@@ -163,7 +172,7 @@ export component ArtistScreen inherits StackPage {
             if AppState.artist-overview != "": StorylineSection {
                 text: AppState.artist-overview;
                 expanded <=> AppState.artist-overview-expanded;
-                kbd-focused: AppState.artist-btn-focused == 2;
+                kbd-focused: AppState.artist-btn-focused == 3;
             }
 
             Rectangle {

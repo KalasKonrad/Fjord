@@ -25,7 +25,8 @@
 //                                   (then refresh_series_next_up), favourite, play from start
 //                                   (series → next up; BoxSet toasts), Jellyfin-menu Watchlist row
 //   existing_jellyfin_menu_rows / existing_discover_menu_rows  which row ids exist, in on-screen
-//                                   order — Jellyfin: 0 Resume, 1–6 fixed, 7 Add to Playlist
+//                                   order — Jellyfin: 0 Resume, 1–6 fixed, 12 Shuffle (an album,
+//                                   artist or playlist: is_song_list), 7 Add to Playlist
 //                                   (music), 9 Remove from Playlist, 8 Watchlist, 6 View Details
 //                                   last (a Season: 4/5/6; View Details = open-detail, the
 //                                   open_item.rs router); Discover: 1 Request/Edit, 2 Cancel,
@@ -41,6 +42,7 @@
 //   Something of Music Assistant's ("ma:" ids) has rows of its own (no Resume, played mark or
 //   Watchlist, but 10 Play Similar Songs and 11 Add to / Remove from Library), and every handler here
 //   hands it to ma_library.
+//   play_song_list                  an album's, artist's or playlist's songs, in order or shuffled
 //   Queue:
 //   find_title_in_state / find_title_in_models  title fallbacks by id
 //   enqueue_item / enqueue_fetched / queue_from_context_menu  Play Next = the queue's front, Add to
@@ -793,6 +795,21 @@ pub(crate) fn wire_context_menu(
         });
     }
 
+    // ── context-play-shuffled: an album, artist or playlist, from any of its songs ──
+    {
+        let (state, video) = (Arc::clone(&state), Arc::clone(&video));
+        let (ww, rt) = (window.as_weak(), rt_handle.clone());
+        AppState::get(window).on_context_play_shuffled(move |id| {
+            if let Some(address) = ma_library::uri(&id) {
+                let ctx = ma_library::Ctx::new(&state, &ww, &rt);
+                ma_library::play::list(&ctx, address, None, Some(true));
+            } else if let Some(w) = ww.upgrade() {
+                let kind = AppState::get(&w).get_context_menu_item_type().to_string();
+                play_song_list(id.into(), kind, true, &state, &video, &ww, &rt);
+            }
+        });
+    }
+
     // ── Only something of Music Assistant's has these rows ───────────────────
     {
         let (state, ww, rt) = (Arc::clone(&state), window.as_weak(), rt_handle.clone());
@@ -830,9 +847,6 @@ pub(crate) fn wire_context_menu(
             let s  = state.lock().unwrap();
             let Some(client) = s.client.as_ref().map(Arc::clone) else { return };
 
-            // Music containers: a raw album/artist/playlist id has no stream —
-            // handing it to mpv opened the VIDEO player on a dead URL. Build the
-            // track playlist and start the music player instead (Play All).
             let ctype = ww.upgrade()
                 .map(|w| AppState::get(&w).get_context_menu_item_type().to_string())
                 .unwrap_or_default();
@@ -843,28 +857,9 @@ pub(crate) fn wire_context_menu(
                 crate::show_toast(ww.clone(), "Open the collection to play an item".to_string());
                 return;
             }
-            if matches!(ctype.as_str(), "MusicAlbum" | "MusicArtist" | "Playlist") {
-                let mut config = s.player_config();
+            if is_song_list(&ctype) {
                 drop(s);
-                config.start_position_secs = None;
-                let video2 = Arc::clone(&video);
-                let ww2    = ww.clone();
-                let rt2    = rt.clone();
-                let state2 = Arc::clone(&state);
-                rt.spawn(async move {
-                    let tracks = match music_container_tracks(&client, &id, &ctype).await {
-                        Ok(v) if !v.is_empty() => v,
-                        Ok(_)  => { crate::show_toast(ww2, "No tracks to play".to_string()); return; }
-                        Err(e) => {
-                            warn!("play-from-start container tracks: {e:#}");
-                            crate::show_toast(ww2, "Couldn't play — check your server connection".to_string());
-                            return;
-                        }
-                    };
-                    let _ = slint::invoke_from_event_loop(move || {
-                        crate::music::play_all(tracks, config, client, &video2, &ww2, &rt2, &state2);
-                    });
-                });
+                play_song_list(id, ctype, false, &state, &video, &ww, &rt);
                 return;
             }
 
@@ -928,6 +923,49 @@ pub(crate) fn wire_context_menu(
             });
         });
     }
+}
+
+/// An album, artist or playlist: it has no stream of its own (its id given to mpv opened the video
+/// player on a dead address), so its songs are played.
+fn is_song_list(item_type: &str) -> bool {
+    matches!(item_type, "MusicAlbum" | "MusicArtist" | "Playlist")
+}
+
+fn play_song_list(
+    id: String,
+    item_type: String,
+    shuffled: bool,
+    state: &Arc<Mutex<FjordState>>,
+    video: &Arc<Mutex<VideoState>>,
+    ww: &slint::Weak<MainWindow>,
+    rt: &tokio::runtime::Handle,
+) {
+    let s = state.lock().unwrap();
+    let Some(client) = s.client.as_ref().map(Arc::clone) else {
+        return;
+    };
+    let mut config = s.player_config();
+    drop(s);
+    config.start_position_secs = None;
+    let (state, video, ww, rt2) = (Arc::clone(state), Arc::clone(video), ww.clone(), rt.clone());
+    rt.spawn(async move {
+        let tracks = match music_container_tracks(&client, &id, &item_type).await {
+            Ok(v) if !v.is_empty() => v,
+            Ok(_) => {
+                crate::show_toast(ww, "No tracks to play".to_string());
+                return;
+            }
+            Err(e) => {
+                warn!("play {item_type}: {e:#}");
+                let text = "Couldn't play — check your server connection";
+                crate::show_toast(ww, text.to_string());
+                return;
+            }
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            crate::music::play_all(tracks, shuffled, config, client, &video, &ww, &rt2, &state);
+        });
+    });
 }
 
 // ── Queue helpers ─────────────────────────────────────────────────────────────
@@ -1251,7 +1289,11 @@ fn existing_jellyfin_menu_rows(g: &AppState) -> Vec<i32> {
         if item_type.as_str() == "Radio" {
             return vec![1, 5];
         }
-        let mut rows = vec![1, 2, 3, 10, 5];
+        let mut rows = vec![1];
+        if is_song_list(&item_type) {
+            rows.push(12);
+        }
+        rows.extend([2, 3, 10, 5]);
         if is_music_type(item_type.as_str()) {
             rows.push(7);
         }
@@ -1274,7 +1316,11 @@ fn existing_jellyfin_menu_rows(g: &AppState) -> Vec<i32> {
     if g.get_context_menu_resume_pct() > 0.0 && !g.get_context_menu_has_played() {
         rows.push(0);
     }
-    rows.extend([1, 2, 3, 4, 5]);
+    rows.push(1);
+    if is_song_list(&item_type) {
+        rows.push(12);
+    }
+    rows.extend([2, 3, 4, 5]);
     if is_music_type(item_type.as_str()) {
         rows.push(7);
     }
@@ -1348,12 +1394,13 @@ pub(crate) fn menu_rows(g: &AppState) -> Vec<MenuRow> {
         let on = g.get_context_menu_on_watchlist();
         let theirs = is_music_assistants(g);
         let song = g.get_context_menu_item_type() == "Audio";
+        let songs = is_song_list(&g.get_context_menu_item_type());
         let add = g.get_context_menu_library() == 1;
         existing_jellyfin_menu_rows(g)
             .into_iter()
             .map(|id| match id {
                 0 => menu_row(0, "⏵", SYMBOLS, "Resume"),
-                1 if theirs => menu_row(1, "▶", SYMBOLS, "Play"),
+                1 if theirs || songs => menu_row(1, "▶", SYMBOLS, "Play"),
                 6 if theirs && song => menu_row(6, INFO, SYMBOLS, "View Album"),
                 1 => menu_row(1, "▶", SYMBOLS, "Play from Start"),
                 2 => menu_row(2, "⏭", SYMBOLS, "Play Next"),
@@ -1366,6 +1413,7 @@ pub(crate) fn menu_rows(g: &AppState) -> Vec<MenuRow> {
                 9 => menu_row(9, "✕", SYMBOLS, "Remove from Playlist"),
                 8 => menu_row(8, star(on), SYMBOLS, watch_label(on)),
                 10 => menu_row(10, "♫", "Adwaita Sans", "Play Similar Songs"),
+                12 => menu_row(12, "⇌", "Noto Sans Math", "Shuffle"),
                 11 if add => menu_row(11, "+", "", "Add to Library"),
                 11 => menu_row(11, "✕", SYMBOLS, "Remove from Library"),
                 _ => menu_row(6, INFO, SYMBOLS, "View Details"),
@@ -1415,6 +1463,7 @@ pub(crate) fn activate(g: &AppState, id: i32) {
         9 => g.invoke_playlist_remove_entry(g.get_context_menu_playlist_index()),
         10 => g.invoke_context_play_similar(id_s),
         11 => g.invoke_context_library(id_s),
+        12 => g.invoke_context_play_shuffled(id_s),
         _ => {}
     }
     g.set_show_context_menu(false);
@@ -1874,6 +1923,11 @@ mod menu_tests {
             let all = start.iter().chain(more);
             all.map(|s| s.to_string()).collect()
         };
+        let shuffled = |more: &[&str]| -> Vec<String> {
+            let mut all = with(more);
+            all.insert(1, "Shuffle".into());
+            all
+        };
         assert_eq!(
             labels("ma:library://track/1", "Audio", false),
             with(&["Add to Playlist", "View Album"])
@@ -1884,13 +1938,13 @@ mod menu_tests {
         );
         assert_eq!(
             labels("ma:library://album/1", "MusicAlbum", false),
-            with(&["Add to Playlist", "View Details"])
+            shuffled(&["Add to Playlist", "View Details"])
         );
         for (state, row) in [(1, "Add to Library"), (2, "Remove from Library")] {
             g.set_context_menu_library(state);
             assert_eq!(
                 labels("ma:x://album/1", "MusicAlbum", false),
-                with(&["Add to Playlist", row, "View Details"])
+                shuffled(&["Add to Playlist", row, "View Details"])
             );
         }
         g.set_context_menu_library(0);
@@ -1903,6 +1957,29 @@ mod menu_tests {
         );
         // A Jellyfin album keeps its own.
         let theirs = labels("0123", "MusicAlbum", false);
-        assert!(theirs.contains(&"Play from Start".into()), "{theirs:?}");
+        assert!(theirs.contains(&"Mark as Played".into()), "{theirs:?}");
+    }
+
+    #[test]
+    fn a_list_of_songs_can_be_shuffled() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = MainWindow::new().unwrap();
+        let g = AppState::get(&w);
+        for id in ["0123", "ma:library://x/1"] {
+            g.set_context_menu_item_id(id.into());
+            for (kind, shuffle) in [
+                ("MusicAlbum", true),
+                ("MusicArtist", true),
+                ("Playlist", true),
+                ("Audio", false),
+                ("Radio", false),
+            ] {
+                g.set_context_menu_item_type(kind.into());
+                let rows = menu_rows(&g);
+                assert_eq!(rows[0].id, 1, "{kind}");
+                let second = rows[1].label.as_str();
+                assert_eq!(second == "Shuffle", shuffle, "{id} {kind}: {second}");
+            }
+        }
     }
 }

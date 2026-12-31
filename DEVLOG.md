@@ -3277,6 +3277,16 @@ Tried on the HTPC, the first music area didn't convince: Music Assistant's rows 
 
 **Tested:** unit tests (the modes and what each shows, the keys through Search's rows and the list, songs from there on, own files once, the albums' artists); pictures drawn offscreen (Normal; Small with Large text as on the HTPC) with made-up names; read-only requests against the user's server for the counts and times above. Not live-tested.
 
+### Shuffle on album, playlist and artist (2026-12-31, branch `release-0.6.0`)
+
+"add an play shuffle to album and playlist? so it not always start att the first song". Shuffle existed only as the queue's switch, and Play All with it on still began with song 1 (`rebuild_shuffle_order` keeps the current song first).
+
+`play-album-all` / `play-artist-all` take a bool now. `music::queue_up` puts the songs in the playlist, picks the first one (any, or number one) and sets the switch: Shuffle on, Play All **off** — with both buttons side by side, "Play All" that plays all but the first in a random order would be odd. Enter on a song leaves the switch as it is. Music Assistant: `play_media`'s `shuffle` argument, which mixes the whole list when no `start_item` is given. The options menu has the row too (12, `is_song_list`), and a list's "Play from Start" is "Play" there.
+
+The header's buttons are ▶ ⇌ ♥ and the bio 0–3 (`keys/page_header.rs` names them). The album page built its queue entries twice by hand; `queue_items` does it for both.
+
+**Tested:** unit tests (starts, order, the switch, the header's keys, the menu's rows). Not live-tested.
+
 ### Symbols in the middle of their buttons (2026-12-31, branch `release-0.6.0`)
 
 "why are not the paus/play and nect track … centerd in the circel?" A text is centred by its line, and Noto Sans Symbols 2 draws its symbols well above that: 0.118 em (⏮ ⏸ ⏭) to 0.152 em (🔊) — 2–3px on a 38px button, 4–5px on Now Playing's large one. The other two fonts are off by up to 0.08 em, in both directions.

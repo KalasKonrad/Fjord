@@ -1106,7 +1106,7 @@ export global AppState {
     in-out property <int> now-playing-ctrl-focused:   2;     // 0=Album 1=Prev 2=Play/Pause 3=Next 4=Shuffle 5=Repeat 6=VolDown 7=VolUp
     in-out property <int> now-playing-strip-focused:  0;     // index into queue-items
     callback open-now-playing(); // Rust resets focus state then sets show-now-playing=true
-    callback play-album-all();
+    callback play-album-all(/* shuffled */ bool);
 
     // Fjord's icon: the sidebar and the pickers; the packages install the same file.
     out property <image> app-logo: @image-url("../../../assets/fjord_02.svg");
@@ -1474,7 +1474,7 @@ export global AppState {
     in-out property <bool> album-has-played:    false;
     in-out property <int> album-open-gen:      0;   // stale-request guard
     in-out property <bool> album-is-playlist:    false; // AlbumScreen shows a playlist: pos numbering, ✕ remove, Delete key
-    in-out property <int> album-btn-focused:   -1;  // -1=none, 0=♥, 1=✓
+    in-out property <int> album-btn-focused:   -1;  // -1=none, 0=▶ Play All, 1=⇌ Shuffle, 2=♥, 3=bio
     in-out property <bool> album-overview-expanded: false;
 
     // ── Artist screen state ───────────────────────────────────────────────────
@@ -1490,7 +1490,7 @@ export global AppState {
     in-out property <bool> artist-back-focused: false;
     in-out property <int> artist-open-gen:     0;   // stale-request guard
     in-out property <bool> artist-is-favorite:  false;
-    in-out property <int> artist-btn-focused:  -1;  // -1=none, 0=▶ Play All, 1=♥
+    in-out property <int> artist-btn-focused:  -1;  // -1=none, 0=▶ Play All, 1=⇌ Shuffle, 2=♥, 3=bio
     in-out property <bool> artist-overview-expanded: false;
     // Tracks: audio files lying directly in the artist's folder, in no album (untagged files —
     // Jellyfin links them to the folder, not to the artist; artist.rs, client get_folder_tracks).
@@ -1500,7 +1500,7 @@ export global AppState {
     in-out property <int> artist-track-focused: 0;
 
     callback toggle-artist-fav;
-    callback play-artist-all;
+    callback play-artist-all(/* shuffled */ bool);
     // Plays the artist's Tracks from this one on (the rest follow, like an album).
     callback play-artist-track(/* track-id */ string);
 
@@ -2934,6 +2934,7 @@ export global AppState {
     callback context-mark-played(string, bool);       // id, currently-played → Rust toggles
     callback context-toggle-fav(string, bool);        // id, currently-favorite → Rust toggles
     callback context-play-from-start(string);
+    callback context-play-shuffled(string);          // an album, artist or playlist, from any of its songs
     callback context-play-similar(string);            // songs like that one, without an end
     callback context-library(string);                 // into the library or out of it (context-menu-library)
     // Discover context menu — takes the whole card (id/item-type/title/availability/request-id/

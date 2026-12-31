@@ -13,17 +13,17 @@
 //                         parallel; generation-, session- and page_open-guarded (a cancelled open
 //                         neither shows nor reports an error) commit shows the page (and sets
 //                         album-loaded — the empty-playlist line); a cache hit revalidates
-//   handle_key            header (← Back / ▶ + ♥ / bio: keys::header_keys, shared with the artist
+//   handle_key            header (← Back / ▶ ⇌ ♥ / bio: keys::header_keys, shared with the artist
 //                         page) / track list; Up from track 0 → keys::list_up_to_header; C →
 //                         context menu; Delete → playlist-remove-entry (playlists); Enter →
 //                         play-album-track; Down at the last track → false
 //   play_tracks           Enter on a track: the whole list becomes the playlist from that track (album/
-//                         playlist page, the artist page's Tracks)
+//                         playlist page, the artist page's Tracks); queue_items = the rows as queue entries
 //   Music Assistant's albums and playlists ("ma:" ids) are filled in by ma_library::pages; the
 //   callbacks below hand them to ma_library.
 //   wire_album            callbacks moved from main() (0.5.0 step 3): album / playlist screen (the
 //                         page is opened through open_item.rs's router — no open-album callback)
-//   wire_album_play_all   callbacks moved from main() (0.5.0 step 3): Play all on the album screen
+//   wire_album_play_all   Play All and Shuffle on the album screen
 // ─────────────────────────────────────────────────────────────────────────────
 use std::sync::{Arc, Mutex};
 
@@ -569,8 +569,7 @@ pub(crate) fn play_tracks(
     ww: &slint::Weak<MainWindow>,
     rt: &tokio::runtime::Handle,
 ) {
-    let count = tracks.row_count();
-    if count == 0 {
+    if tracks.row_count() == 0 {
         return;
     }
     let s = state.lock().unwrap();
@@ -580,61 +579,51 @@ pub(crate) fn play_tracks(
     let mut config = s.player_config();
     drop(s);
     config.start_position_secs = None;
-    let meta = |t: &crate::TrackItem| {
-        let artist = if t.artist.is_empty() {
-            fallback_artist.clone()
-        } else {
-            t.artist.to_string()
-        };
-        let album = if t.album_id.is_empty() {
-            fallback_album_id.clone()
-        } else {
-            t.album_id.to_string()
-        };
-        (artist, album)
-    };
-    let mut start_idx = 0usize;
+    let songs = queue_items(&tracks, &fallback_artist, &fallback_album_id);
+    let start_idx = songs.iter().rposition(|s| s.id == track_id).unwrap_or(0);
+    let start = songs[start_idx].clone();
     {
         let mut vs = video.lock().unwrap();
         // Rebuild the playlist but keep vs.queue (Phase 56).
-        vs.playlist.clear();
-        vs.shuffle_order.clear();
-        for i in 0..count {
-            if let Some(t) = tracks.row_data(i) {
-                if t.id.as_str() == track_id {
-                    start_idx = i;
-                }
-                vs.playlist.push(crate::playback::QueueItem {
-                    id: t.id.to_string(),
-                    item_type: "Audio".into(),
-                    series_id: None,
-                    title: t.title.to_string(),
-                    audio_meta: Some(meta(&t)),
-                });
-            }
-        }
+        vs.playlist = songs;
         vs.playlist_index = start_idx;
         crate::playback::rebuild_shuffle_order(&mut vs);
         crate::push_queue_display(&vs, g);
     }
-    if let Some(t) = tracks.row_data(start_idx) {
-        let url = client.direct_play_url(track_id);
-        crate::playback::start_playback(
-            url,
-            track_id.to_string(),
-            "Audio",
-            t.title.to_string(),
-            config,
-            client,
-            None,
-            Some(meta(&t)),
-            video,
-            ww,
-            rt,
-            state,
-            None,
-        );
-    }
+    crate::playback::start_playback(
+        client.direct_play_url(track_id),
+        track_id.to_string(),
+        "Audio",
+        start.title,
+        config,
+        client,
+        None,
+        start.audio_meta,
+        video,
+        ww,
+        rt,
+        state,
+        None,
+    );
+}
+
+/// The rows as queue entries. One without an artist / album of its own (an album's) has the page's.
+fn queue_items(
+    tracks: &ModelRc<crate::TrackItem>,
+    artist: &str,
+    album_id: &str,
+) -> Vec<crate::playback::QueueItem> {
+    let or = |own: &str, page: &str| if own.is_empty() { page } else { own }.to_string();
+    tracks
+        .iter()
+        .map(|t| crate::playback::QueueItem {
+            id: t.id.to_string(),
+            item_type: "Audio".into(),
+            series_id: None,
+            title: t.title.to_string(),
+            audio_meta: Some((or(&t.artist, artist), or(&t.album_id, album_id))),
+        })
+        .collect()
 }
 
 // ── wire_album (moved from main(), 0.5.0 step 3) ─────────────────────────
@@ -670,7 +659,7 @@ pub(crate) fn wire_album(
             let g = AppState::get(&w);
             if let Some(list) = ma_library::uri(&g.get_album_id()) {
                 let ctx = ma_library::Ctx::new(&state_pt, &ww, &rt_handle);
-                ma_library::play::list(&ctx, list, ma_library::uri(&track_id));
+                ma_library::play::list(&ctx, list, ma_library::uri(&track_id), None);
                 return;
             }
             play_tracks(
@@ -842,7 +831,7 @@ pub(crate) fn wire_album(
 }
 
 // ── wire_album_play_all (moved from main(), 0.5.0 step 3) ────────────────
-/// Wires Play all on the album screen: play_album_all.
+/// Wires Play All and Shuffle on the album screen: play_album_all.
 pub(crate) fn wire_album_play_all(
     window: &crate::MainWindow,
     state: &std::sync::Arc<std::sync::Mutex<crate::config::FjordState>>,
@@ -859,17 +848,16 @@ pub(crate) fn wire_album_play_all(
         let video_pa = Arc::clone(&video);
         let ww_pa = window.as_weak();
         let rt_pa = rt.handle().clone();
-        AppState::get(&window).on_play_album_all(move || {
+        AppState::get(&window).on_play_album_all(move |shuffled| {
             let Some(w) = ww_pa.upgrade() else { return };
             let g = AppState::get(&w);
             let tracks = g.get_album_tracks();
-            let count = tracks.row_count();
-            if count == 0 {
+            if tracks.row_count() == 0 {
                 return;
             }
             if let Some(list) = ma_library::uri(&g.get_album_id()) {
                 let ctx = ma_library::Ctx::new(&state_pa, &ww_pa, &rt_pa);
-                ma_library::play::list(&ctx, list, None);
+                ma_library::play::list(&ctx, list, None, Some(shuffled));
                 return;
             }
             let s = state_pa.lock().unwrap();
@@ -878,62 +866,11 @@ pub(crate) fn wire_album_play_all(
             };
             let mut config = s.player_config();
             drop(s);
-            let album_id = g.get_album_id().to_string();
-            let artist = g.get_album_artist().to_string();
-            // Populate the full playlist (all tracks) before starting track 0.
-            {
-                let mut vs = video_pa.lock().unwrap();
-                // Rebuild the playlist but keep vs.queue (Phase 56).
-                vs.playlist.clear();
-                vs.playlist_index = 0;
-                vs.shuffle_order.clear();
-                for i in 0..count {
-                    if let Some(t) = tracks.row_data(i) {
-                        // Playlist rows carry their own artist + owning album id
-                        // (music-bar art); album rows fall back to screen context.
-                        let t_art = if t.artist.is_empty() {
-                            artist.clone()
-                        } else {
-                            t.artist.to_string()
-                        };
-                        let t_alb = if t.album_id.is_empty() {
-                            album_id.clone()
-                        } else {
-                            t.album_id.to_string()
-                        };
-                        vs.playlist.push(crate::playback::QueueItem {
-                            id: t.id.to_string(),
-                            item_type: "Audio".into(),
-                            series_id: None,
-                            title: t.title.to_string(),
-                            audio_meta: Some((t_art, t_alb)),
-                        });
-                    }
-                }
-                crate::playback::rebuild_shuffle_order(&mut vs);
-                push_queue_display(&vs, &g);
-            }
-            if let Some(t) = tracks.row_data(0) {
-                let track_id = t.id.to_string();
-                let title = t.title.to_string();
-                let url = client.direct_play_url(&track_id);
-                let t_art = if t.artist.is_empty() {
-                    artist
-                } else {
-                    t.artist.to_string()
-                };
-                let t_alb = if t.album_id.is_empty() {
-                    album_id
-                } else {
-                    t.album_id.to_string()
-                };
-                let audio_meta = Some((t_art, t_alb));
-                config.start_position_secs = None;
-                start_playback(
-                    url, track_id, "Audio", title, config, client, None, audio_meta, &video_pa,
-                    &ww_pa, &rt_pa, &state_pa, None,
-                );
-            }
+            config.start_position_secs = None;
+            let songs = queue_items(&tracks, &g.get_album_artist(), &g.get_album_id());
+            crate::music::play_all(
+                songs, shuffled, config, client, &video_pa, &ww_pa, &rt_pa, &state_pa,
+            );
         });
     }
 }

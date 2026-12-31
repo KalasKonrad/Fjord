@@ -741,12 +741,34 @@ pub(crate) fn keep_queue_col(g: &AppState) {
     }
 }
 
+/// Puts songs in the queue's place; the one to start with.
+fn queue_up(
+    vs: &mut crate::playback::VideoState,
+    tracks: Vec<crate::playback::QueueItem>,
+    shuffled: bool,
+) -> Option<crate::playback::QueueItem> {
+    let start = match shuffled {
+        true => crate::playback::shuffle_indices(tracks.len())
+            .first()
+            .copied()?,
+        false => 0,
+    };
+    let first = tracks.get(start)?.clone();
+    vs.playlist = tracks;
+    vs.playlist_index = start;
+    vs.shuffle = shuffled;
+    crate::playback::rebuild_shuffle_order(vs);
+    Some(first)
+}
+
 /// Plays fetched `tracks` from the first (UI thread): they become the playlist, songs queued before
-/// stay in the queue and follow after (Phase 56). Nothing when another profile has come while they
-/// were fetched: its queue isn't theirs.
+/// stay in the queue and follow after (Phase 56). `shuffled` turns Shuffle on and starts with any of
+/// them; without it Shuffle is off: they play in their order, from the first. Nothing when another
+/// profile has come while they were fetched: its queue isn't theirs.
 #[allow(clippy::too_many_arguments)] // start_playback's own list
 pub(crate) fn play_all(
     tracks: Vec<crate::playback::QueueItem>,
+    shuffled: bool,
     config: fjord_player::PlayerConfig,
     client: std::sync::Arc<fjord_api::JellyfinClient>,
     video: &std::sync::Arc<std::sync::Mutex<crate::playback::VideoState>>,
@@ -762,19 +784,18 @@ pub(crate) fn play_all(
         );
         return;
     }
-    let Some(first) = tracks.first().cloned() else {
-        return;
-    };
-    {
+    let first = {
         let mut vs = video.lock().unwrap();
-        vs.playlist = tracks;
-        vs.playlist_index = 0;
-        vs.shuffle_order.clear();
-        crate::playback::rebuild_shuffle_order(&mut vs);
+        let Some(first) = queue_up(&mut vs, tracks, shuffled) else {
+            return;
+        };
         if let Some(w) = ww.upgrade() {
-            push_queue_display(&vs, &AppState::get(&w));
+            let g = AppState::get(&w);
+            g.set_queue_shuffle(shuffled);
+            push_queue_display(&vs, &g);
         }
-    }
+        first
+    };
     crate::playback::start_playback(
         client.direct_play_url(&first.id),
         first.id,
@@ -857,6 +878,35 @@ mod tests {
     use crate::config::FjordState;
     use crate::playback::{QueueItem, VideoState, start_playback};
 
+    #[test]
+    fn shuffle_starts_with_any_song_and_play_all_with_the_first() {
+        let song = |i: usize| QueueItem {
+            id: i.to_string(),
+            item_type: "Audio".into(),
+            series_id: None,
+            title: String::new(),
+            audio_meta: None,
+        };
+        let songs: Vec<_> = (0..8).map(song).collect();
+        let mut vs = VideoState::default();
+        let mut starts = std::collections::HashSet::new();
+        for _ in 0..200 {
+            let first = queue_up(&mut vs, songs.clone(), true).unwrap();
+            assert!(vs.shuffle);
+            assert_eq!(first.id, vs.playlist[vs.playlist_index].id);
+            assert_eq!(vs.shuffle_order[0], vs.playlist_index);
+            let mut all = vs.shuffle_order.clone();
+            all.sort();
+            assert_eq!(all, (0..8).collect::<Vec<_>>());
+            starts.insert(first.id);
+        }
+        assert!(starts.len() > 3, "{starts:?}");
+        // Play All after it: in order, from the first.
+        assert_eq!(queue_up(&mut vs, songs, false).unwrap().id, "0");
+        assert!(!vs.shuffle && vs.shuffle_order.is_empty() && vs.playlist_index == 0);
+        assert!(queue_up(&mut vs, Vec::new(), true).is_none());
+    }
+
     /// Play All (or Play) pressed, then the profile switched while the server was asked: the
     /// answer starts nothing in the next profile and leaves its playlist alone.
     #[test]
@@ -888,6 +938,7 @@ mod tests {
         let old = client("a");
         play_all(
             late,
+            false,
             config.clone(),
             Arc::clone(&old),
             &video,

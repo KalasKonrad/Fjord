@@ -1,6 +1,6 @@
 // ── fjord-app · keys/page_header.rs ──────────────────────────────────────────
 //   MusicPage           the album/playlist page and the artist page share one header — ← Back,
-//                       then ▶ Play All + ♥ (btn 0/1), then the bio (btn 2, only when there is one),
+//                       then ▶ Play All, ⇌ Shuffle and ♥, then the bio (only when there is one),
 //                       then the page's own list (tracks / album grid) — as one table of their
 //                       AppState fields and actions
 //   header_keys         keys while the header has the focus; None = the list has it (Left from
@@ -9,6 +9,12 @@
 // ─────────────────────────────────────────────────────────────────────────────
 use super::Action;
 use crate::AppState;
+
+/// The header's buttons (album-btn-focused / artist-btn-focused); -1 = the list has the keys.
+const PLAY: i32 = 0;
+const SHUFFLE: i32 = 1;
+const FAVORITE: i32 = 2;
+const BIO: i32 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MusicPage {
@@ -31,7 +37,6 @@ impl MusicPage {
         }
     }
 
-    /// The focused header button: 0 ▶ Play All, 1 ♥, 2 the bio; -1 = the list.
     fn btn(self, g: &AppState) -> i32 {
         match self {
             MusicPage::Album => g.get_album_btn_focused(),
@@ -60,10 +65,10 @@ impl MusicPage {
         }
     }
 
-    fn play_all(self, g: &AppState) {
+    fn play_all(self, g: &AppState, shuffled: bool) {
         match self {
-            MusicPage::Album => g.invoke_play_album_all(),
-            MusicPage::Artist => g.invoke_play_artist_all(),
+            MusicPage::Album => g.invoke_play_album_all(shuffled),
+            MusicPage::Artist => g.invoke_play_artist_all(shuffled),
         }
     }
 
@@ -97,7 +102,7 @@ impl MusicPage {
     }
 }
 
-/// The header's keys (← Back, ▶ Play All / ♥, the bio). `None` while the list has the focus —
+/// The header's keys (← Back, the buttons, the bio). `None` while the list has the focus —
 /// the page's own handler takes the key then.
 pub(crate) fn header_keys(page: MusicPage, action: &Action, g: &AppState) -> Option<bool> {
     if page.back_focused(g) {
@@ -109,7 +114,7 @@ pub(crate) fn header_keys(page: MusicPage, action: &Action, g: &AppState) -> Opt
             // Right from Back → ▶, like Down (9b: no dead keys at the edges).
             Action::Down | Action::Right => {
                 page.set_back_focused(g, false);
-                page.set_btn(g, 0);
+                page.set_btn(g, PLAY);
                 true
             }
             Action::Up => false, // let focus_bar_on_up have it
@@ -123,9 +128,9 @@ pub(crate) fn header_keys(page: MusicPage, action: &Action, g: &AppState) -> Opt
     Some(match action {
         Action::Left => {
             match btn {
-                1 => page.set_btn(g, 0),
+                SHUFFLE | FAVORITE => page.set_btn(g, btn - 1),
                 // Left from ▶ → Back (like Series/Season — Back sits top-left).
-                0 => {
+                PLAY => {
                     page.set_btn(g, -1);
                     page.set_back_focused(g, true);
                 }
@@ -134,22 +139,23 @@ pub(crate) fn header_keys(page: MusicPage, action: &Action, g: &AppState) -> Opt
             true
         }
         Action::Right => {
-            if btn == 0 {
-                page.set_btn(g, 1);
+            if btn < FAVORITE {
+                page.set_btn(g, btn + 1);
             }
             true
         }
         Action::Confirm => {
             match btn {
-                0 => page.play_all(g),
-                1 => page.toggle_fav(g),
+                PLAY => page.play_all(g, false),
+                SHUFFLE => page.play_all(g, true),
+                FAVORITE => page.toggle_fav(g),
                 _ => page.toggle_bio(g),
             }
             true
         }
         Action::Up => {
-            if btn == 2 {
-                page.set_btn(g, 0); // bio → ▶ Play All
+            if btn == BIO {
+                page.set_btn(g, PLAY);
             } else {
                 page.set_btn(g, -1);
                 page.set_back_focused(g, true);
@@ -157,8 +163,8 @@ pub(crate) fn header_keys(page: MusicPage, action: &Action, g: &AppState) -> Opt
             true
         }
         Action::Down => {
-            if btn <= 1 && page.has_bio(g) {
-                page.set_btn(g, 2); // buttons → bio
+            if btn != BIO && page.has_bio(g) {
+                page.set_btn(g, BIO);
             } else {
                 page.set_btn(g, -1);
                 page.enter_list(g);
@@ -176,7 +182,7 @@ pub(crate) fn header_keys(page: MusicPage, action: &Action, g: &AppState) -> Opt
 
 /// Up from the list's first row: the bio (it sits between the header and the list), else ▶ Play All.
 pub(crate) fn list_up_to_header(page: MusicPage, g: &AppState) {
-    page.set_btn(g, if page.has_bio(g) { 2 } else { 0 });
+    page.set_btn(g, if page.has_bio(g) { BIO } else { PLAY });
 }
 
 #[cfg(test)]
@@ -190,14 +196,16 @@ mod tests {
         let w = crate::MainWindow::new().unwrap();
         let g = crate::AppState::get(&w);
         for page in [MusicPage::Album, MusicPage::Artist] {
-            // Back → Down → ▶ → Right → ♥ → Down: no bio → the list.
+            // Back → Down → ▶ → Right → ⇌ → Right → ♥ → Down: no bio → the list.
             page.set_back_focused(&g, true);
             assert_eq!(header_keys(page, &Action::Down, &g), Some(true));
             assert_eq!((page.back_focused(&g), page.btn(&g)), (false, 0));
-            header_keys(page, &Action::Right, &g);
-            assert_eq!(page.btn(&g), 1);
-            header_keys(page, &Action::Right, &g);
-            assert_eq!(page.btn(&g), 1, "♥ is the last button");
+            for at in [SHUFFLE, FAVORITE, FAVORITE] {
+                header_keys(page, &Action::Right, &g);
+                assert_eq!(page.btn(&g), at, "♥ is the last button");
+            }
+            header_keys(page, &Action::Left, &g);
+            assert_eq!(page.btn(&g), SHUFFLE);
             header_keys(page, &Action::Down, &g);
             assert_eq!(page.btn(&g), -1);
             assert_eq!(
@@ -221,7 +229,7 @@ mod tests {
         g.set_album_overview("A bio".into());
         g.set_album_btn_focused(0);
         header_keys(MusicPage::Album, &Action::Down, &g);
-        assert_eq!(g.get_album_btn_focused(), 2);
+        assert_eq!(g.get_album_btn_focused(), BIO);
         g.set_album_focused_track(5);
         header_keys(MusicPage::Album, &Action::Down, &g);
         assert_eq!(
@@ -229,6 +237,6 @@ mod tests {
             (-1, 0)
         );
         list_up_to_header(MusicPage::Album, &g);
-        assert_eq!(g.get_album_btn_focused(), 2);
+        assert_eq!(g.get_album_btn_focused(), BIO);
     }
 }
