@@ -1,11 +1,12 @@
 // ── fjord-app · buttons.slint ────────────────────────────────────────────────
-//   FjordButton        accent / danger push button; kbd-focused ring; optional icon-left/-right; both
-//                      buttons take FocusGlow's `on-dark` (dark fills and text in the player/Now Playing)
-//                      (pinned to Noto Sans Symbols 2, so the label keeps the chosen text font)
+//   IconText           a symbol in its own bundled font, its middle in the middle of its place
+//                      (AppState.icon-font / icon-lift, checked against the fonts by icons.rs)
+//   FjordButton        accent / danger push button; kbd-focused ring; optional icon-left/-right (IconText,
+//                      so the label keeps the chosen text font); both buttons take FocusGlow's `on-dark`
+//                      (dark fills and text in the player/Now Playing)
 //                      label-width (icon + text): for a button sized by its label
-//   IconCircleButton   circle button (`size`, 38px default; the glyph scales), accent when active; per-icon pinned fonts (Adwaita Sans
-//                      for ♥/✓, Noto Sans Math for ⇌ ⋮ ≡ ☾, Noto Sans Symbols 2 otherwise); also Now
-//                      Playing's transport row
+//   IconCircleButton   circle button with a symbol (`size`, 38px default; the glyph scales), accent when
+//                      active; also Now Playing's transport row
 //   TabButton          tab pill (Bonfire admin, Dashboard rows editor); ring only on the active tab
 //   ConfirmDialog      generic dim-backdrop confirm/cancel modal; keyboard driven by the calling screen
 // ─────────────────────────────────────────────────────────────────────────────
@@ -13,12 +14,38 @@ import { Theme } from "theme.slint";
 import { AppState } from "app_state.slint";
 import { FocusGlow, FocusHalo, PressPulse } from "focus.slint";
 
+// ── Icon ──────────────────────────────────────────────────────────────────────
+// A symbol whose middle is the middle of its place: the fonts draw most of them above the middle of
+// their line. Font and correction come from the symbol (AppState.icon-font / icon-lift), whatever
+// Settings' text font is — some of those have competing glyphs.
+export component IconText inherits Rectangle {
+    in property <string> icon;
+    in property <length> size;
+    in property <brush> tint;
+
+    preferred-width: glyph.preferred-width;
+    preferred-height: glyph.preferred-height;
+
+    glyph := Text {
+        x: 0;
+        y: AppState.icon-lift(root.icon) * root.size;
+        width: parent.width;
+        height: parent.height;
+        text: root.icon;
+        color: root.tint;
+        font-size: root.size;
+        font-weight: 600;
+        font-family: AppState.icon-font(root.icon);
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
 // ── Accent button ─────────────────────────────────────────────────────────────
 export component FjordButton inherits FocusGlow {
     in property <string> text;
-    // Optional icon glyph(s) in their own Text pinned to Noto Sans Symbols 2 (like every
-    // icon), so a button like "▶ Play" doesn't push the WORD through Noto (no Latin
-    // coverage → uncontrolled fallback). icon-left/icon-right for prefix ("▶ Play") and
+    // Optional icon glyph(s) in a text of their own (IconText), so a button like "▶ Play" doesn't
+    // push the WORD through a symbol font (no Latin coverage → uncontrolled fallback). icon-left/icon-right for prefix ("▶ Play") and
     // suffix ("30s ▶▶"); both empty by default.
     in property <string> icon-left:  "";
     in property <string> icon-right: "";
@@ -50,13 +77,10 @@ export component FjordButton inherits FocusGlow {
     label := HorizontalLayout {
         alignment: center;
         spacing: Theme.sp-sm;
-        if root.icon-left != "": Text {
-            text: root.icon-left;
-            color: root.enabled ? Theme.text-bright : (root.on-dark ? Theme.dark-text-subtle : Theme.text-subtle);
-            font-size: Theme.fs-base * AppState.text-scale;
-            font-weight: 600;
-            font-family: "Noto Sans Symbols 2";
-            vertical-alignment: center;
+        if root.icon-left != "": IconText {
+            icon: root.icon-left;
+            tint: root.enabled ? Theme.text-bright : (root.on-dark ? Theme.dark-text-subtle : Theme.text-subtle);
+            size: Theme.fs-base * AppState.text-scale;
         }
         if root.text != "": Text {
             text: root.text;
@@ -65,13 +89,10 @@ export component FjordButton inherits FocusGlow {
             font-weight: 600;
             vertical-alignment: center;
         }
-        if root.icon-right != "": Text {
-            text: root.icon-right;
-            color: root.enabled ? Theme.text-bright : (root.on-dark ? Theme.dark-text-subtle : Theme.text-subtle);
-            font-size: Theme.fs-base * AppState.text-scale;
-            font-weight: 600;
-            font-family: "Noto Sans Symbols 2";
-            vertical-alignment: center;
+        if root.icon-right != "": IconText {
+            icon: root.icon-right;
+            tint: root.enabled ? Theme.text-bright : (root.on-dark ? Theme.dark-text-subtle : Theme.text-subtle);
+            size: Theme.fs-base * AppState.text-scale;
         }
     }
 }
@@ -134,28 +155,13 @@ export component IconCircleButton inherits FocusGlow {
         active: root.kbd-focused;
     }
 
-    Text {
-        x: 0;
-        y: 0;
+    IconText {
         width: parent.width;
         height: parent.height;
-        text: root.icon;
+        icon: root.icon;
         // White on the accent fill; text colour on a plain one (dark: about the same white).
-        color: root.active ? Theme.text-bright : (root.on-dark ? Theme.dark-text : Theme.text);
-        font-size: 20px * AppState.text-scale * root.size / 38px;
-        font-weight: 600;
-        // Hard-pinned regardless of Settings → Interface → Text font: ♥/✓ always
-        // render via Adwaita Sans specifically (the deliberately-chosen
-        // style for those two), every other icon this component shows
-        // (the now_playing.slint transport row: ⏮▶⏸⏭⇌↺🔉🔊) always
-        // via the bundled Noto Sans Symbols2 fallback font. Several
-        // candidate text fonts turned out to have their own competing
-        // glyphs for common icons like these — pinning explicitly means
-        // icon appearance never depends on which text font is active.
-        font-family: (root.icon == "❤" || root.icon == "✓") ? "Adwaita Sans"
-            : (root.icon == "⇌" || root.icon == "⋮" || root.icon == "≡" || root.icon == "☾") ? "Noto Sans Math" : "Noto Sans Symbols 2";
-        horizontal-alignment: center;
-        vertical-alignment: center;
+        tint: root.active ? Theme.text-bright : (root.on-dark ? Theme.dark-text : Theme.text);
+        size: 20px * AppState.text-scale * root.size / 38px;
     }
 
     ta := TouchArea {

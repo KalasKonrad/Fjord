@@ -59,6 +59,8 @@ mod halo;
 mod hdr;
 mod hero;
 mod home;
+#[cfg(test)]
+mod icons;
 mod key_hints;
 mod keys;
 mod libraries;

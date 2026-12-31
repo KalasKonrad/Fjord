@@ -66,6 +66,8 @@ are bumped together as one step, not separately.
   with the title and artist below, artists have round pictures: on the Music
   page, in the library, on an artist's page and in Search.
 - The songs in the queue panel are lined up.
+- The symbols in the round buttons (play, next, volume …) sit in the middle, not
+  a little above it.
 - The search box over the music library's albums also finds them by artist.
 
 ### Fixed

@@ -313,7 +313,8 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
   for ♥ ✓). Pin `font-family` on icon `Text` — also when the glyph comes from Rust data into an ordinary text: a
   glyph the text font lacks makes the first frame that draws it search the system fonts (660 ms dev, ~1.4 s HTPC).
   Verify coverage with `fc-query --format='%{charset}'`.
-  No U+FE0E variation selectors, no color emoji.
+  No U+FE0E variation selectors, no color emoji. A symbol on a button is an `IconText` (font and centring from
+  `AppState.icon-font` / `icon-lift`; add a new one there and to `icons.rs`'s test).
 
 ## Slint gotchas (full write-ups in SLINT.md)
 - Keyboard-scrollable lists: `Flickable` only. Don't bind `content-y` (kills mouse wheel) — compute `kb-y`

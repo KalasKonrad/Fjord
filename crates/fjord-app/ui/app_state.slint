@@ -162,7 +162,8 @@
 //                         focus-line-width, focus-press-width, focus-glow, glow-1/-2/-3 + glow-reach + glow-color (the
 //                         glow strength's halos, cast by widgets.slint FocusGlow), settings-focus-glow-on →
 //                         sidebar-glow / row-glow + focus-halo(radius, layers) (FocusHalo's image, halo.rs),
-//                         focus-scale; the ring helpers ring-width / nav-ring-width / glow-ring-width;
+//                         focus-scale; icon-font / icon-lift (IconText's symbols); the ring helpers
+//                         ring-width / nav-ring-width / glow-ring-width;
 //                         zoom(focused) for focused pictures; the room for it: zoom-pad(size) + row-h(card-h),
 //                         zoom-grow(size) (photo above its name), card-edge (the sidebar screens' left
 //                         edge, the grids' sides)
@@ -2157,6 +2158,26 @@ export global AppState {
     // `pressed` = mouse press or the keyboard PressPulse (`ta.pressed || pulse.pulsing`).
     //   bar-ring-width / bar-glow-ring-width  the bottom bars' own (not hidden by bar-focus)
     // Everything but the bars shows no focus while a bar has the keys (bar-focus).
+    // The bundled font a symbol is in: one that isn't in its font is looked for in the system's, by
+    // the first frame that draws it. (tests: icons.rs)
+    public pure function icon-font(icon: string) -> string {
+        return icon == "❤" || icon == "♥" || icon == "✓" || icon == "↺" || icon == "↺¹" ? "Adwaita Sans"
+            : icon == "⇌" || icon == "⋮" || icon == "≡" || icon == "☾" || icon == "♪" ? "Noto Sans Math"
+            : "Noto Sans Symbols 2";
+    }
+    // How far above its line's middle the font draws it, as a part of the font size.
+    public pure function icon-lift(icon: string) -> float {
+        return icon == "▶" || icon == "▶▶" || icon == "◀◀" || icon == "▼" || icon == "▲" || icon == "■" || icon == "⛔" ? 0.13
+            : icon == "🔉" || icon == "🔊" ? 0.152
+            : icon == "★" || icon == "☆" ? 0.18
+            : icon == "✕" ? 0.088
+            : icon == "↺" || icon == "↺¹" ? 0.083
+            : icon == "❤" || icon == "♥" || icon == "♪" ? 0
+            : icon == "✓" ? -0.028
+            : icon == "☾" ? 0.031
+            : icon == "⇌" || icon == "⋮" || icon == "≡" ? -0.044
+            : 0.118;
+    }
     public pure function ring-width(focused: bool, pressed: bool) -> length {
         pressed ? focus-press-width : focused && !bar-focus ? (row-glow ? focus-line-width : focus-width) : 0px
     }

@@ -3277,6 +3277,14 @@ Tried on the HTPC, the first music area didn't convince: Music Assistant's rows 
 
 **Tested:** unit tests (the modes and what each shows, the keys through Search's rows and the list, songs from there on, own files once, the albums' artists); pictures drawn offscreen (Normal; Small with Large text as on the HTPC) with made-up names; read-only requests against the user's server for the counts and times above. Not live-tested.
 
+### Symbols in the middle of their buttons (2026-12-31, branch `release-0.6.0`)
+
+"why are not the paus/play and nect track … centerd in the circel?" A text is centred by its line, and Noto Sans Symbols 2 draws its symbols well above that: 0.118 em (⏮ ⏸ ⏭) to 0.152 em (🔊) — 2–3px on a 38px button, 4–5px on Now Playing's large one. The other two fonts are off by up to 0.08 em, in both directions.
+
+`IconText` (buttons.slint) moves the symbol by `AppState.icon-lift(icon)`; `icon-font(icon)` is the one place that knows its font now. The numbers are measured: `icons.rs` reads the bundled fonts in a test (ttf-parser, already in the tree) and fails for a symbol that isn't in the font named or is more than 0.02 em off. It found two that weren't in theirs (↺ and ♪), so the system's fonts were searched for them.
+
+**Tested:** the unit test; pictures drawn offscreen (Now Playing, the album page; Normal and Huge text). Not live-tested.
+
 ### Similar songs, into and out of the library (2026-12-31, branch `release-0.6.0`)
 
 Two more rows in the options menu of Music Assistant's things (`context_menu.rs`: 10 and 11).
