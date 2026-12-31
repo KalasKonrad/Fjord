@@ -8,7 +8,7 @@
 //             somewhere, in any order: "song artist" finds the song
 //   BEGINS    a rank up to it: what was typed is the title, or how it begins
 //   Typos     words with a letter wrong, missing or swapped — asked for only when nothing fits without
-//   find      the ones that fit, best first
+//   ranks     the ones that fit and how well, best first
 // ─────────────────────────────────────────────────────────────────────────────
 use icu_normalizer::DecomposingNormalizerBorrowed;
 
@@ -359,18 +359,18 @@ pub(crate) fn ranks<T: Named>(query: &Query, all: &[T], typos: Typos) -> Vec<(u3
     found
 }
 
-/// The places of the ones that fit, best first; those with typos when there are no others.
-pub(crate) fn find<T: Named>(query: &Query, all: &[T]) -> Vec<usize> {
-    let mut found = ranks(query, all, Typos::None);
-    if found.is_empty() {
-        found = ranks(query, all, Typos::Allowed);
-    }
-    found.into_iter().map(|(_, i)| i).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The places of the ones that fit, best first; those with typos when there are no others.
+    fn find<T: Named>(query: &Query, all: &[T]) -> Vec<usize> {
+        let mut found = ranks(query, all, Typos::None);
+        if found.is_empty() {
+            found = ranks(query, all, Typos::Allowed);
+        }
+        found.into_iter().map(|(_, i)| i).collect()
+    }
 
     struct Thing(&'static str, [&'static str; 2], i32);
 

@@ -2,8 +2,8 @@
 //   BrowseScreen  the sidebar's Search (was Browse All): 70px top bar (Back at x/y 16 like every page) with the keyboard-driven
 //                 search bar (browse-query, caret at browse-query-cursor)
 //                 + scrollable list; on-screen keyboard window-centered, target-guarded
-//   Rows           signed in to Music Assistant, a search shows rows of cards instead of the list:
-//                 films and shows, then the music (AppState.browse-rows / found-rows, drawn by CardRows)
+//   Rows           with words in the field, rows of cards instead of the list: films, music, episodes,
+//                 people … (AppState.browse-rows / found-rows, search.rs; drawn by CardRows)
 //   Mouse = keys   a row's click and right-click (context menu) select it first
 // ─────────────────────────────────────────────────────────────────────────────
 import { Theme } from "theme.slint";
@@ -95,8 +95,8 @@ export component BrowseScreen inherits Rectangle {
                         }
 
                         // Beside what's found already; with nothing on the screen yet it's said there.
-                        if AppState.browse-rows && AppState.ma-search-note != "" && results.found: Text {
-                            text: AppState.ma-search-note;
+                        if AppState.browse-rows && AppState.found-note != "" && results.found: Text {
+                            text: AppState.found-note;
                             color: Theme.text-subtle;
                             font-size: Theme.fs-sm * AppState.text-scale;
                             vertical-alignment: center;
@@ -165,9 +165,11 @@ export component BrowseScreen inherits Rectangle {
     // without a layout of theirs left it almost no height.
     results := Rectangle {
         // There's a row to show.
-        out property <bool> found: AppState.found-videos.length > 0 || AppState.ma-found-songs.length > 0
-            || AppState.ma-found-artists.length > 0 || AppState.ma-found-albums.length > 0
-            || AppState.ma-found-playlists.length > 0 || AppState.ma-found-radios.length > 0;
+        out property <bool> found: AppState.found-videos.length > 0 || AppState.found-songs.length > 0
+            || AppState.found-artists.length > 0 || AppState.found-albums.length > 0
+            || AppState.found-playlists.length > 0 || AppState.found-radios.length > 0
+            || AppState.found-episodes.length > 0 || AppState.found-people.length > 0
+            || AppState.found-collections.length > 0;
         x: 0;
         y: 70px;
         width: root.width;
@@ -211,17 +213,6 @@ export component BrowseScreen inherits Rectangle {
                     }
                 }
             }
-
-            // A search that found nothing says so (the list used to just go blank). Results land async,
-            // but the previous list stays until they do, so this can't flash mid-search.
-            if AppState.browse-query != "" && AppState.media-items.length == 0: Text {
-                text: "No results for \"\{AppState.browse-query}\"";
-                color: Theme.text-muted;
-                font-size: Theme.fs-base * AppState.text-scale;
-                horizontal-alignment: center;
-                y: parent.height / 3;
-                width: parent.width;
-            }
         }
 
         // Only while they're looked at: a hidden copy would follow every dashboard's focus.
@@ -229,6 +220,7 @@ export component BrowseScreen inherits Rectangle {
             width: parent.width;
             height: parent.height;
             view-h: results.height;
+            only-near: true;
             rows: AppState.found-rows;
             row-order: AppState.found-row-order;
             focused-card: AppState.focused-card;
@@ -239,8 +231,8 @@ export component BrowseScreen inherits Rectangle {
             }
         }
 
-        if AppState.browse-rows && AppState.ma-search-note != "" && !results.found: Text {
-            text: AppState.ma-search-note;
+        if AppState.browse-rows && AppState.found-note != "" && !results.found: Text {
+            text: AppState.found-note;
             color: Theme.text-muted;
             font-size: Theme.fs-base * AppState.text-scale;
             horizontal-alignment: center;

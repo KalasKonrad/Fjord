@@ -2,7 +2,7 @@
 //   Music Assistant's rows on the Music page: what was played last, playlists, favorites, new albums and
 //   songs, artists, radio stations. New albums are also Home's music row while all music is from there.
 //   Card / card_items   an item as a card (any thread) → CardItem, with the picture that's known already
-//                       (cards_and_wanted: which pictures are missing is the caller's);
+//                       (cards_and_wanted: which pictures are missing is the caller's; made: only the cards);
 //                       a cover has a badge only for a service's things, a list says it of each (origin.rs)
 //   Place               rows, the library's grid or its list of songs: how large the pictures are, and which
 //                       cards get them
@@ -134,6 +134,16 @@ pub(super) fn cards_and_wanted(
     cards: Vec<Card>,
     place: Place,
 ) -> (ModelRc<CardItem>, Vec<(String, String)>) {
+    let (fresh, wanted) = made(account, old, cards, place);
+    (crate::apply_cards_preserving_identity(old, fresh), wanted)
+}
+
+pub(super) fn made(
+    account: &Account,
+    old: &ModelRc<CardItem>,
+    cards: Vec<Card>,
+    place: Place,
+) -> (Vec<CardItem>, Vec<(String, String)>) {
     let mut wanted = Vec::new();
     let fresh = cards
         .into_iter()
@@ -169,7 +179,7 @@ pub(super) fn cards_and_wanted(
             }
         })
         .collect();
-    (crate::apply_cards_preserving_identity(old, fresh), wanted)
+    (fresh, wanted)
 }
 
 type Get = fn(&AppState) -> ModelRc<CardItem>;
@@ -195,7 +205,7 @@ const HOME_ROW: i32 = 4;
 /// Every model a card of Music Assistant's can be in (context_menu::card_models lists them too).
 pub(crate) fn models(g: &AppState) -> Vec<ModelRc<CardItem>> {
     let mut all: Vec<_> = ROWS.iter().map(|(get, _)| get(g)).collect();
-    all.extend(super::search::models(g));
+    all.extend(crate::search::models(g));
     all.extend(super::grid::models(g));
     all.push(g.get_artist_albums());
     all

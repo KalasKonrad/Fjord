@@ -294,18 +294,23 @@ GET /Items/{itemId}/Similar?userId={userId}
     &Fields=Overview
 ```
 
-### Server-side search
+### Server-side search **[used]**
 ```
 GET /Items?userId={userId}
-    &searchTerm=<query>
+    &SearchTerm=<words>
     &Recursive=true
-    &IncludeItemTypes=Movie,Series,Episode
-    &Fields=Overview
+    &IncludeItemTypes=Episode
     &EnableUserData=true
-    &Limit=50
+    &EnableTotalRecordCount=false
+    &Limit=24
 ```
-Server searches titles, sort names, and original titles. Debounce keystrokes
-before firing (~300 ms).
+`search_items`, one type per request: with several types the limit is for all of them together, and
+one kind can take it all. Verified live on 12.4 (2026-12-31) for `Episode`, `Audio`, `MusicAlbum`,
+`MusicArtist`, `Playlist`, `BoxSet` and `Movie`; people need `/Persons` (below). What it finds: names,
+sort names and original titles that have the words **as one piece**. Capital letters and signs don't
+matter and the last word can be unfinished, but words in another order find nothing, and only the name
+is looked at (an album's name finds no songs). 90–250 ms each; six at the same time took 170 ms.
+Debounce typing (Fjord: 250 ms).
 
 ---
 
@@ -487,6 +492,9 @@ GET /Persons
     &Fields=ProviderIds
     &Limit=8
 ```
+Finds like `/Items?SearchTerm=` (Search asks for 24). The items are `Type: "Person"`, most with a
+`Primary` image; `/Items?Ids={personId}` returns them too.
+
 **Real bug, live-diagnosed 2026-08-19** — `Person` items are NOT part of the
 recursive library-folder tree `GET /Items` walks. The
 obvious-looking `GET /Items?IncludeItemTypes=Person&

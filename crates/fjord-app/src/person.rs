@@ -466,7 +466,7 @@ async fn resolve_local_person(
         debug!("resolve_local_person({tmdb_id}): cache hit -> {cached:?}");
         return cached;
     }
-    let candidates = match client.search_persons_by_name(name).await {
+    let candidates = match client.search_persons_by_name(name, 8).await {
         Ok(v) => v,
         Err(e) => {
             warn!("search_persons_by_name({name:?}): {e:#}");

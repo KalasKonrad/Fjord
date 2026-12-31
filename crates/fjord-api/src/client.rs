@@ -5,8 +5,8 @@
 //                   /UserPlayedItems, /UserFavoriteItems — Jellyfin 10.9+; no /Users/{id}/… aliases)
 //     library       get_all_items, get_all_movies, get_all_series (paginated), get_item_detail,
 //                   get_item_with_position (the same from a list request: /Items/{id} can have an
-//                   old resume position — for playing and Resume), search_items,
-//                   get_similar_items, get_all_boxsets, get_boxset_items,
+//                   old resume position — for playing and Resume), search_items (one type's, by
+//                   name), get_similar_items, get_all_boxsets, get_boxset_items,
 //                   get_person_filmography, search_persons_by_name (GET /Persons),
 //                   get_items_by_ids (chunked Ids= batches, light Fields — WS delta merge),
 //                   get_items_by_ids_detailed (same, get_item_detail's Fields — detail cache)
@@ -1021,13 +1021,13 @@ impl JellyfinClient {
     /// aren't in the library folder tree, so that always returns nothing (verified against a live
     /// server). Same ItemsResponse envelope. `UserId=` scopes to what the profile can see
     /// (accepted live; its filtering wasn't tested with a restricted profile).
-    pub async fn search_persons_by_name(&self, name: &str) -> Result<Vec<MediaItem>> {
+    pub async fn search_persons_by_name(&self, name: &str, limit: u32) -> Result<Vec<MediaItem>> {
         let mut url = self.api_url("/Persons")?;
         url.query_pairs_mut()
             .append_pair("SearchTerm", name)
             .append_pair("UserId", &self.user_id)
             .append_pair("Fields", "ProviderIds")
-            .append_pair("Limit", "8");
+            .append_pair("Limit", &limit.to_string());
         Ok(self
             .http
             .get(url)
@@ -1063,18 +1063,21 @@ impl JellyfinClient {
             .items)
     }
 
-    /// Server-side title search across movies, series, and episodes.
-    pub async fn search_items(&self, query: &str, limit: usize) -> Result<Vec<MediaItem>> {
+    /// The items of one type (`Episode`, `Audio`, `MusicAlbum` …) with `text` in their name, as one piece.
+    /// People: `search_persons_by_name`.
+    pub async fn search_items(
+        &self,
+        item_type: &str,
+        text: &str,
+        limit: u32,
+    ) -> Result<Vec<MediaItem>> {
         let mut url = self.user_api_url("/Items")?;
         url.query_pairs_mut()
-            .append_pair("searchTerm", query)
+            .append_pair("SearchTerm", text)
             .append_pair("Recursive", "true")
-            .append_pair("IncludeItemTypes", "Movie,Series,Episode")
-            .append_pair(
-                "Fields",
-                "SeriesId,SeriesName,IndexNumber,ParentIndexNumber,UserData",
-            )
+            .append_pair("IncludeItemTypes", item_type)
             .append_pair("EnableUserData", "true")
+            .append_pair("EnableTotalRecordCount", "false")
             .append_pair("Limit", &limit.to_string());
         Ok(self
             .http
@@ -1679,6 +1682,31 @@ mod tests {
         assert_eq!(position(alone), None);
         let listed = client.get_item_with_position("1").await.unwrap();
         assert_eq!(position(listed), Some(901.0));
+    }
+
+    /// A search asks for one type; people are only in a list of their own.
+    #[tokio::test]
+    async fn a_search_asks_for_one_type() {
+        let client = server(|line| {
+            let named = |name: &str| {
+                let item = json!({ "Id": "1", "Name": name, "Type": "X" });
+                (200, json!({ "Items": [item], "TotalRecordCount": 1 }))
+            };
+            let words = line.contains("SearchTerm=paper+boat&");
+            let few = line.contains("&Limit=7");
+            if words && few && line.contains("&IncludeItemTypes=Episode&") {
+                named("an episode")
+            } else if words && few && line.starts_with("GET /Persons?") {
+                named("a person")
+            } else {
+                (404, json!(null))
+            }
+        })
+        .await;
+        let found = client.search_items("Episode", "paper boat", 7).await;
+        assert_eq!(found.unwrap()[0].name, "an episode");
+        let found = client.search_persons_by_name("paper boat", 7).await;
+        assert_eq!(found.unwrap()[0].name, "a person");
     }
 
     /// Another version of a film is in no list; a deleted item stays a 404 (its card is removed).

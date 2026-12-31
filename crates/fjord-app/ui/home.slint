@@ -25,7 +25,7 @@
 //   CardRows              the rows of a [DashRow] in row-order, scrolled by kb-y; `stagger` builds
 //                         them one row per frame (Discover, whose first frame built every row at once, and
 //                         the Music page with Music Assistant's rows); DashRow.source behind the title; also
-//                         what Search found (browse.slint);
+//                         what Search found (browse.slint), with `only-near`: cards only for the rows in view and the next;
 //                         the count built is mirrored to AppState.discover-rows-mounted (ui_watch trace)
 //   DashboardView         Home, TV Shows, Movies, Collections and Music — one component: title bar,
 //                         the hero (HeroBand between title bar and rows when AppState.hero-active;
@@ -841,6 +841,12 @@ export component CardRows inherits Rectangle {
     // don't change.
     in property <bool> stagger: false;
     property <int> mounted: root.stagger ? 1 : 99;
+    // Only the rows in view and the next ones beside them have cards: with every letter typed, Search's
+    // rows get other ones.
+    in property <bool> only-near: false;
+    pure function near(row-y: length, row-h: length) -> bool {
+        !root.only-near || (row-y < root.view-h - fl.content-y + row-h && row-y + 2 * row-h > -fl.content-y)
+    }
     // Mirrored for ui_watch's frame trace (which frame built which row).
     init => {
         if root.stagger {
@@ -903,8 +909,9 @@ export component CardRows inherits Rectangle {
             spacing: 0px;
 
             for s[k] in root.row-order: Rectangle {
+                property <bool> near: root.near(self.y, AppState.row-h(AppState.dash-ch) + Theme.sp-lg);
                 height: row-items(s).length > 0 ? AppState.row-h(AppState.dash-ch) + Theme.sp-lg : 0px;
-                if row-items(s).length > 0 && k < root.mounted: SectionRow {
+                if row-items(s).length > 0 && k < root.mounted && near: SectionRow {
                     x: 0;
                     y: 0;
                     width: parent.width;

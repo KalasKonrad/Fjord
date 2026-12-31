@@ -3313,6 +3313,38 @@ Measured at the real server with the new requests: library 0.6 s, a first answer
 **Tested:** unit tests (the queue of requests, own and theirs, "All" with the real keys, Search's rows), read-only requests,
 pictures drawn offscreen. Not live-tested.
 
+### Search in the sidebar: everything (2026-12-31, branch `release-0.6.0`)
+
+The third part of the better search. Until now the sidebar's Search was a list of film and show names, and rows of cards
+only with Music Assistant. Episodes, people, and the music of a profile without Music Assistant couldn't be found at all.
+
+`search.rs` now fills nine rows for everyone, from three places:
+
+- **what Fjord has**, with every letter: films, shows, collections (`matching.rs`), and the person's music in Music
+  Assistant (`shelves.rs`).
+- **the Jellyfin server**, 250 ms after the last letter (`Lookup`): episodes and people always; collections while their list
+  hasn't been loaded; songs, artists, albums and playlists unless all music comes from Music Assistant (then they'd be there
+  twice; beside it they get the label "Jellyfin"). One request per kind, all at once, because one request for several kinds
+  shares its limit between them. What the server finds and what it doesn't: JELLYFIN.md. Until an answer is there, what
+  still fits of the one before stays; an answer to older words is dropped (`turn`).
+- **the music services** (`find.rs`), as before.
+
+**Order.** The row with the best fit is the first (`Row::fit`, the ranks of `matching.rs`), else `USUAL_ORDER`: an episode's
+title brings Episodes to the top, an actor's name People. What a service has by that name comes after what begins with the
+words among the person's own, and before what only has them somewhere. While the keys are in the rows the order stays as it
+is: an answer that comes late must not move the row out from under them. Typos are looked at once everybody has
+answered and nothing fits.
+
+**The list of names** is only there for the empty field now, so it's never filtered: `populate_browse_async` lost its
+query, and leaving Search nothing has to be built again.
+
+**Drawing.** Nine rows of up to 44 cards, and every letter brings other ones. `CardRows` got `only-near`: only the rows in
+view and the next one beside them have cards. With every card changed, a letter takes 75 ms instead of 106 (Normal), 50
+instead of 116 (Huge), in a test build without optimization that draws offscreen.
+
+**Tested:** unit tests (which rows for which profile, the order, focus, an answer for older words, the requests), read-only
+requests against a server, pictures drawn offscreen with made-up names. Not live-tested.
+
 ### Searching: what fits, and what first (2026-12-31, branch `release-0.6.0`)
 
 "culd we improve the search?" The last log showed why it was asked: two songs searched for in the grid's Artists view

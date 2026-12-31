@@ -58,7 +58,7 @@
 //                         ma-library-found, ma-library-more / library-more / ma-more-note what the
 //                         services have for it, library-former-view)
 //   Browse list           media-items, current-item, browse-query, browse-header-focused, browse-close();
-//                         browse-rows (signed in to Music Assistant: found-rows / -row-order, ma-search-note)
+//                         browse-rows (words in the field: found-rows / -row-order, found-note)
 //   Dashboard data        continue-watching, next-up, recently-added, recently-added-albums, …
 //   Auto-advance          show-next-ep-banner, next-ep-title/-ends-at/-secs
 //   Volume overlay        show-volume-overlay, volume-level, audio-passthrough-active (~1.5 s);
@@ -1010,10 +1010,20 @@ export global AppState {
     in-out property <string> browse-query:  ""; // tracks keyboard search text
     in-out property <int> browse-query-cursor: -1; // caret, see text_field.rs (-1 = end)
     in-out property <bool> browse-header-focused: false;
-    // Signed in to Music Assistant, a search shows rows of cards instead of the list above
-    // (found-rows: films and shows, then the music), with focused-section / focused-card like a
-    // dashboard's (active-nav 5 in nav-rows).
-    out property <bool> browse-rows: music-mode != 0 && browse-query != "";
+    // With words in the field: rows of cards instead of the list above (search.rs), with
+    // focused-section / focused-card like a dashboard's (active-nav 5 in nav-rows).
+    out property <bool> browse-rows: browse-query != "";
+    in-out property <[CardItem]> found-videos: [];
+    in-out property <[CardItem]> found-songs: [];
+    in-out property <[CardItem]> found-artists: [];
+    in-out property <[CardItem]> found-albums: [];
+    in-out property <[CardItem]> found-playlists: [];
+    in-out property <[CardItem]> found-radios: [];
+    in-out property <[CardItem]> found-episodes: [];
+    in-out property <[CardItem]> found-people: [];
+    in-out property <[CardItem]> found-collections: [];
+    // What's still looked for, or why there's nothing ("" = nothing to say).
+    in-out property <string> found-note: "";
     // Leaving Search: the page's Back button and the Back key.
     public function browse-close() {
         browse-header-focused = false;
@@ -2345,9 +2355,7 @@ export global AppState {
     callback music-assistant-server-save(string);
 
     // ── Music Assistant's library (ma_library/): a profile's own account there ──────────
-    // Its rows on the Music page (ma_library/rows.rs) and what a search found (ma_library/search.rs; the
-    // films and shows: search.rs).
-    in-out property <[CardItem]> found-videos: [];
+    // Its rows on the Music page (ma_library/rows.rs).
     in-out property <[CardItem]> ma-recent: [];
     in-out property <[CardItem]> ma-playlists: [];
     in-out property <[CardItem]> ma-favorites: [];
@@ -2355,11 +2363,6 @@ export global AppState {
     in-out property <[CardItem]> ma-new-songs: [];
     in-out property <[CardItem]> ma-artists: [];
     in-out property <[CardItem]> ma-radios: [];
-    in-out property <[CardItem]> ma-found-songs: [];
-    in-out property <[CardItem]> ma-found-artists: [];
-    in-out property <[CardItem]> ma-found-albums: [];
-    in-out property <[CardItem]> ma-found-playlists: [];
-    in-out property <[CardItem]> ma-found-radios: [];
     // The whole library, for the Music grid (ma_library/grid.rs), and what the grid says while it's
     // empty.
     in-out property <[CardItem]> ma-all-artists: [];
@@ -2368,8 +2371,6 @@ export global AppState {
     in-out property <[CardItem]> ma-all-songs: [];
     in-out property <[CardItem]> ma-all-radios: [];
     in-out property <string> ma-library-note: "";
-    // What Search says of the music it looks for ("" = nothing).
-    in-out property <string> ma-search-note: "";
     // Signed in, and Music Assistant on: its rows, pages, search and queue are there.
     in property <bool> ma-signed-in: false;
     in property <string> ma-account: "";
@@ -2641,16 +2642,19 @@ export global AppState {
         // Every Seerr watchlist item, not deduped against Coming Up or the other rows.
         { title: "Watchlist", items: discover-watchlist-mixed, discover: true },
     ];
-    // What a search found (browse-rows).
+    // What a search found (browse-rows; search.rs numbers them, and puts the one with the best fit first).
     out property <[DashRow]> found-rows: [
         { title: "Movies & Shows", items: found-videos, discover: false },
-        { title: "Songs", items: ma-found-songs, discover: false },
-        { title: "Artists", items: ma-found-artists, discover: false },
-        { title: "Albums", items: ma-found-albums, discover: false },
-        { title: "Playlists", items: ma-found-playlists, discover: false },
-        { title: "Radio", items: ma-found-radios, discover: false },
+        { title: "Songs", items: found-songs, discover: false },
+        { title: "Artists", items: found-artists, discover: false },
+        { title: "Albums", items: found-albums, discover: false },
+        { title: "Playlists", items: found-playlists, discover: false },
+        { title: "Radio", items: found-radios, discover: false },
+        { title: "Episodes", items: found-episodes, discover: false },
+        { title: "People", items: found-people, discover: false },
+        { title: "Collections", items: found-collections, discover: false },
     ];
-    out property <[int]> found-row-order: [0, 1, 2, 3, 4, 5];
+    in-out property <[int]> found-row-order: [0, 8, 2, 1, 3, 4, 5, 6, 7];
     // The active dashboard's rows, or Search's (none elsewhere).
     public pure function nav-rows() -> [DashRow] {
         active-nav == 0 ? home-rows : active-nav == 1 ? tv-rows : active-nav == 2 ? movies-rows

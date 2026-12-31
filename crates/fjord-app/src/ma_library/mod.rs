@@ -19,7 +19,7 @@
 //   grid.rs        them in the Music grid, and what a search there finds
 //   find.rs        what a search's words mean: in those lists at once, at the services after a moment
 //   pages.rs       album, playlist and artist on Fjord's own pages
-//   search.rs      the same in the sidebar's Search (crate::search)
+//   search.rs      the music in the sidebar's Search (crate::search)
 //   play.rs        plays on this Fjord, now or later
 //   queue.rs       what's coming on this Fjord, in the queue panel
 //   lyrics.rs      the lyrics of the song that plays
@@ -328,7 +328,11 @@ pub(crate) fn restart(
             if changed {
                 rows::clear(&g);
                 grid::clear(&g);
-                search::clear(&g);
+                if crate::search::open(&g) {
+                    crate::search::typed(&ctx, &w);
+                } else {
+                    crate::search::clear(&ctx.state, &g);
+                }
                 rows::refresh_if_old(&ctx);
                 g.invoke_refresh_server_queue();
             }
@@ -349,7 +353,6 @@ pub(crate) fn reset(g: &AppState) {
     g.set_music_mode(Mode::Jellyfin as i32);
     rows::clear(g);
     grid::clear(g);
-    search::clear(g);
     g.set_ma_signed_in(false);
     g.set_ma_account("".into());
 }

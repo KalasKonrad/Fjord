@@ -90,7 +90,7 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
 - `libraries.rs` — the sidebar's Library entries (Settings "Library shows": the type grids or the server's libraries
   from `/UserViews`) and one library's item ids, which `browse::refresh_library_display` narrows a grid to.
 - `matching.rs` — which things a search's words mean, best first (accents, word order, typos): every search among things
-  Fjord already has goes through it (`Named` + `find`), never a `contains` of its own.
+  Fjord already has goes through it (`Named` + `ranks`), never a `contains` of its own.
 - `ui_watch.rs` — debug log of UI-thread stalls and slow frames (`ui: event loop busy …`, `ui: slow frame …`), and a
   2 s frame trace after every screen change (`ui: trace → …`, `ui: frame #n …`, `ui: trace done …`).
 - `key_hints.rs` — the key-hint pill's text (`AppState.key-hints`; its strip: `hint-bar-h`): the place from the raw tiers + `active_mode()`
@@ -296,6 +296,8 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
   (`ma_library::grid`) is `library-music-assistant` — never narrowed or fetched as Jellyfin's; its views are
   `library-views` (a search opens "All"), songs a list (`library-list`: `SongRow`s for the rows in view) instead of cards. Anything new about
   music has to work in all three.
+- The sidebar's Search is `search.rs`: `ROWS` (their numbers are the index in AppState's `found-rows`) + `USUAL_ORDER`. A new
+  kind of thing: a row there, and in `missing` when only the Jellyfin server knows it.
 - Music is searched for in one place, `ma_library::find::found`: own music in the lists Fjord keeps (`shelves.rs`, at once), the
   services one request at a time (`find::want`). Never a search request of its own: Spotify answers few, and slowly.
 - Music Assistant's things are ordinary items with the id `ma:<address>` (`ma_library::item_id`) and Jellyfin's types.

@@ -102,7 +102,6 @@ fn card_models(g: &AppState) -> Vec<ModelRc<CardItem>> {
         g.get_detail_collection(),
         g.get_series_similar(),
         g.get_person_filmography(),
-        g.get_found_videos(),
     ];
     models.extend(crate::ma_library::rows::models(g));
     models
@@ -294,6 +293,7 @@ pub(crate) fn remove_item_from_all_models(w: &MainWindow, id: &str) {
     g.set_detail_collection(filter(g.get_detail_collection()));
     g.set_series_similar(filter(g.get_series_similar()));
     g.set_person_filmography(filter(g.get_person_filmography()));
+    crate::search::remove(&g, filter);
 }
 
 // Remove cards from curated rows (Next Up, Continue Watching, Not Watched) when an item is
@@ -1311,6 +1311,10 @@ fn existing_jellyfin_menu_rows(g: &AppState) -> Vec<i32> {
     // in context_menu.slint (rows 0/7/8 exclude a Season by construction).
     if item_type.as_str() == "Season" {
         return vec![4, 5, 6];
+    }
+    // Search's.
+    if item_type.as_str() == "Person" {
+        return vec![6];
     }
     let mut rows = Vec::with_capacity(9);
     if g.get_context_menu_resume_pct() > 0.0 && !g.get_context_menu_has_played() {

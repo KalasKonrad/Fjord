@@ -12,14 +12,15 @@
 //                            sort's seed changes only when a sort is applied or a grid opens
 //   update_library_filter    set library-query, then refresh_library_display (#[track_caller]); in Music
 //                            Assistant's grid ma_library::grid::typed comes first
-//   populate_browse_async    filter all_movies + all_series off the UI thread
+//   populate_browse_async    Search's list while its field is empty: all films and shows, named off the UI
+//                            thread
 //   wire_browse              browse + library-search + sort + jump callbacks (edits at the caret
 //                            via text_field.rs); Browse All built once per session
 //                            (browse_populated), first build debounced
 //   focus_field / leave_field_down / enter_results / first_result_or_field  Search's places: the field,
 //                            and below it the list or what was found (AppState.browse-rows)
-//   clear_browse_results     on leaving Browse All (from discover's on_nav_selected): rebuild only
-//                            after a search, reset the search field focus
+//   clear_browse_results     on leaving Search (from discover's on_nav_selected): the field, its focus and
+//                            what was found
 //   handle_key               keyboard dispatch for the browse list / sidebar
 //   NavStop / next_stop      the sidebar's rows as shown (Home's dashboards and Library's entries
 //                            — AppState.library-entries, Grid(i) — always; Library's heading
@@ -266,12 +267,11 @@ fn update_library_filter(ctx: &ma_library::Ctx, w: &MainWindow, query: &str) {
 
 // ── Browse async populate ─────────────────────────────────────────────────────
 
-// Snapshot → tokio task (filter + display_names) → invoke_from_event_loop (set model).
-// A generation counter discards results from superseded queries.
+// Snapshot → tokio task (display_names) → invoke_from_event_loop (set model). A generation counter
+// drops a result when a newer one was asked for.
 fn populate_browse_async(
     ww: slint::Weak<MainWindow>,
     state: Arc<Mutex<FjordState>>,
-    query: String,
     generation: Arc<AtomicU64>,
     rt_handle: &tokio::runtime::Handle,
 ) {
@@ -287,19 +287,12 @@ fn populate_browse_async(
             .collect()
     };
     debug!(
-        "populate_browse_async: generation={my_gen} starting with {} source item(s) (query={query:?})",
+        "populate_browse_async: generation={my_gen} starting with {} source item(s)",
         all.len()
     );
 
-    let is_full_list = query.is_empty();
     rt_handle.spawn(async move {
-        let filtered: Vec<_> = if is_full_list {
-            all
-        } else {
-            let found = matching::find(&Query::new(&query), &all);
-            found.into_iter().map(|i| all[i].clone()).collect()
-        };
-        let names = display_names(&filtered);
+        let names = display_names(&all);
 
         slint::invoke_from_event_loop(move || {
             debug!("populate_browse_async: generation={my_gen} landed after {:.3}s, current_gen={} (stale={})",
@@ -307,10 +300,8 @@ fn populate_browse_async(
             if generation.load(Ordering::Relaxed) != my_gen { return; }
             {
                 let mut s = state.lock().unwrap();
-                s.filtered_items = filtered;
-                // Only the unfiltered build marks Browse All as populated for the session (a search
-                // result is a transient view).
-                if is_full_list { s.browse_populated = true; }
+                s.filtered_items = all;
+                s.browse_populated = true;
             }
             if let Some(w) = ww.upgrade() {
                 AppState::get(&w).set_media_items(to_slint_model(names));
@@ -329,28 +320,23 @@ pub(crate) fn wire_browse(
     let browse_gen = Arc::new(AtomicU64::new(0));
     wire_grid_wait(window);
 
-    // ── Browse list: client-side filter over all_movies + all_series ─────────
+    // ── Search: words → rows (search.rs), none → the list of all films and shows ──
     {
         let state = Arc::clone(&state);
         let generation = Arc::clone(&browse_gen);
         let rt = rt_handle.clone();
         let ww = window.as_weak();
-        AppState::get(window).on_filter_changed(move |query| {
-            if let Some(w) = ww.upgrade() {
-                let g = AppState::get(&w);
-                if g.get_browse_rows() {
-                    crate::search::typed(&ma_library::Ctx::new(&state, &ww, &rt), &w);
-                    return;
-                }
-                crate::search::clear(&g);
+        AppState::get(window).on_filter_changed(move |_| {
+            let Some(w) = ww.upgrade() else { return };
+            let g = AppState::get(&w);
+            if g.get_browse_rows() {
+                crate::search::typed(&ma_library::Ctx::new(&state, &ww, &rt), &w);
+                return;
             }
-            populate_browse_async(
-                ww.clone(),
-                Arc::clone(&state),
-                query.to_string(),
-                Arc::clone(&generation),
-                &rt,
-            );
+            crate::search::clear(&state, &g);
+            if !state.lock().unwrap().browse_populated {
+                populate_browse_async(ww.clone(), Arc::clone(&state), Arc::clone(&generation), &rt);
+            }
         });
     }
     // ── Browse search: keyboard-driven append / backspace / clear ────────────
@@ -392,22 +378,14 @@ pub(crate) fn wire_browse(
         AppState::get(window).on_browse_search_clear(move || {
             let Some(w) = ww.upgrade() else { return };
             let g = AppState::get(&w);
-            // Only a search in the list left just what it found there.
-            let searched = !g.get_browse_query().is_empty() && !g.get_browse_rows();
             g.set_browse_query("".into());
             g.set_current_item(-1);
-            crate::search::clear(&g);
+            crate::search::clear(&state, &g);
             // Built once per session (until a WS LibraryChanged invalidates it, see ws.rs):
             // media_items already holds the list, so arriving again rebuilds nothing (like
-            // discover_landing_fetched) — unless a search left only what it found there.
-            {
-                let mut s = state.lock().unwrap();
-                if searched {
-                    s.browse_populated = false;
-                }
-                if s.browse_populated {
-                    return;
-                }
+            // discover_landing_fetched).
+            if state.lock().unwrap().browse_populated {
+                return;
             }
             // Debounced: this fires whenever the sidebar cursor lands on Browse All, also when just
             // passing through. Rebuilding the ~800-item list model lands on the UI thread and
@@ -431,7 +409,7 @@ pub(crate) fn wire_browse(
                     if g.get_active_nav() != 5 || !g.get_show_browse() {
                         return;
                     }
-                    populate_browse_async(ww2, state2, String::new(), gen2, &rt2);
+                    populate_browse_async(ww2, state2, gen2, &rt2);
                 });
             });
         });
@@ -573,31 +551,13 @@ pub(crate) fn clear_browse_results(state: &Arc<Mutex<FjordState>>, g: &AppState,
     if nav == 5 {
         return;
     }
-    // Leave media-items/filtered_items alone in the common case: the full list is built only
-    // once per session (browse_populated), so wiping it here left Browse All empty on every
-    // later visit. Only after leaving mid-search, rebuild the full list synchronously (cheap)
-    // from all_movies/all_series — the query resets to "" below and a filtered subset would
-    // stay.
-    if !g.get_browse_query().is_empty() && !g.get_browse_rows() {
-        let mut s = state.lock().unwrap();
-        let all: Vec<_> = s
-            .all_movies
-            .iter()
-            .chain(s.all_series.iter())
-            .cloned()
-            .collect();
-        let names = display_names(&all);
-        s.filtered_items = all;
-        drop(s);
-        g.set_media_items(to_slint_model(names));
-    }
     g.set_current_item(-1);
     g.set_browse_query("".into());
     // Reset browse-header-focused on every way of leaving Browse All (mouse or keys): a stale
     // true made keys.rs's raw-key pre-dispatch send arrows to handle_browse_search on the next
     // visit, so Up/Left/Right did nothing.
     g.set_browse_header_focused(false);
-    crate::search::clear(g);
+    crate::search::clear(state, g);
 }
 
 // ── Keyboard dispatch ─────────────────────────────────────────────────────────

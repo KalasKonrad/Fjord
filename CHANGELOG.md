@@ -46,9 +46,11 @@ are bumped together as one step, not separately.
   library now finds everything at once: artists, albums, songs, playlists and
   radio together under "All", what fits best first, and Artists, Albums, Songs …
   narrow it down. Your own music is there while you type; what Spotify and the
-  others have follows about a second after you stop. Search in the sidebar works
-  the same way and shows films and shows, songs, artists, albums, playlists and
-  stations in rows.
+  others have follows about a second after you stop.
+- **Search in the sidebar finds everything.** For every profile, with or without
+  Music Assistant: films and shows, collections, episodes, people and music, a row
+  of cards for each, and the row with the best match first. What Fjord knows
+  already is there with every letter, the rest a moment after you stop typing.
 - **Where your music is from.** Covers of what a service like Spotify has say so,
   your own files' have no label. The list of songs, playlists and an artist's
   songs say it of each song ("Local · FLAC 16/44.1", "Spotify"), an album's page

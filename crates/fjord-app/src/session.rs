@@ -129,6 +129,7 @@ pub(crate) fn reset_session_state(
     // worker, where Weak::upgrade() silently returns None (every g.set_* below used to be a
     // no-op on a switch). One event-loop tick of delay on the UI thread is harmless.
     let video2 = Arc::clone(video);
+    let state2 = Arc::clone(state);
     let window_weak2 = window_weak.clone();
     let _ = slint::invoke_from_event_loop(move || {
         let Some(w) = window_weak2.upgrade() else {
@@ -139,6 +140,7 @@ pub(crate) fn reset_session_state(
         g.set_show_library(false);
         g.set_library_sidebar_focused(false);
         crate::browse::cancel_grid_wait(&g);
+        crate::search::clear(&state2, &g);
         crate::libraries::reset(&g);
         crate::page_open::reset();
         // The stacked pages (Detail, Series, Season, Person, Collection, Album, Artist, Request

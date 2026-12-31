@@ -2258,6 +2258,8 @@ pub(crate) struct FjordState {
     pub albums_fetched: bool,
     pub playlists_fetched: bool,
     pub filtered_items: Vec<MediaItem>,
+    /// What the sidebar's Search asked the server (search.rs).
+    pub search: crate::search::Lookup,
     // True once the unfiltered (query "") Browse All list has been built this session —
     // arriving at nav 5 doesn't rebuild the ~800-item model each time (like
     // movies_fetched / discover_landing_fetched). A WS LibraryChanged that changes
@@ -2537,6 +2539,7 @@ impl FjordState {
             albums_fetched: false,
             playlists_fetched: false,
             filtered_items: vec![],
+            search: Default::default(),
             browse_populated: false,
             series_open_id: String::new(),
             series_season_ids: vec![],
