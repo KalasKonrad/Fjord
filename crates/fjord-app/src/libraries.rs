@@ -8,6 +8,8 @@
 //                   narrowed to its own items only when the type's whole list holds more: another
 //                   library of that kind, or a mixed one (view_id); other kinds (books, photos,
 //                   mixed…) are left out
+//   with_music_assistant  its own entry below them (ma_library/grid.rs) while the profile is signed in
+//                   there; gone while it shows: Music's grid
 //   refresh_entries  the active profile's list → AppState.library-entries: types at once; server:
 //                   the cached list (library_views.json), then /UserViews (saved; dropped if the
 //                   session or the setting changed meanwhile). apply_entries keeps the shown entry.
@@ -64,7 +66,7 @@ pub(crate) fn type_entries() -> Vec<Entry> {
         ("TV Shows", "All Shows", 1),
         ("Movies", "All Movies", 2),
         ("Collections", "Collections", 3),
-        ("Music", "All Artists", 4),
+        ("Music", "All Music", 4),
     ]
     .into_iter()
     .map(|(name, title, nav)| Entry {
@@ -75,6 +77,17 @@ pub(crate) fn type_entries() -> Vec<Entry> {
         music_view: -1,
     })
     .collect()
+}
+
+/// The signed-in profile's library in Music Assistant, on the Music grid.
+fn music_assistant_entry() -> Entry {
+    Entry {
+        name: "Music Assistant".into(),
+        title: "Music Assistant".into(),
+        nav: 4,
+        view_id: crate::ma_library::grid::VIEW_ID.into(),
+        music_view: -1,
+    }
 }
 
 /// The type grid a server library's kind opens (nav, music view), None for a kind Fjord has no
@@ -133,10 +146,41 @@ pub(crate) fn server_entries(views: &[MediaItem]) -> Vec<Entry> {
 /// Puts `entries` into the sidebar. A grid that's showing keeps its entry if the new list has it
 /// (same grid, same library — Playlists stays Playlists, not Music's own entry); otherwise it's no
 /// longer narrowed to a library that's gone from the list, and is redrawn.
-fn set_entries(w: &MainWindow, entries: &[Entry]) {
-    if apply_entries(&AppState::get(w), entries) {
-        crate::browse::refresh_library_display(w);
+fn set_entries(w: &MainWindow, mut entries: Vec<Entry>) {
+    let g = AppState::get(w);
+    let was_music_assistant = g.get_show_library() && g.get_library_music_assistant();
+    if g.get_ma_signed_in() {
+        entries.push(music_assistant_entry());
     }
+    if apply_entries(&g, &entries) {
+        // Its place is taken by the rest of the music.
+        let music = entries.iter().position(|e| e.nav == 4);
+        match music.filter(|_| was_music_assistant) {
+            Some(i) => {
+                let in_grid = !g.get_library_sidebar_focused();
+                g.invoke_sidebar_open_grid(i as i32);
+                g.set_library_sidebar_focused(!in_grid);
+            }
+            None => crate::browse::refresh_library_display(w),
+        }
+    }
+}
+
+/// The profile signed in to Music Assistant or out: its entry comes or goes.
+pub(crate) fn with_music_assistant(w: &MainWindow) {
+    let shown = AppState::get(w).get_library_entries();
+    let others = shown
+        .iter()
+        .filter(|e| e.view_id != crate::ma_library::grid::VIEW_ID)
+        .map(|e| Entry {
+            name: e.name.into(),
+            title: e.title.into(),
+            nav: e.nav,
+            view_id: e.view_id.into(),
+            music_view: e.music_view,
+        })
+        .collect();
+    set_entries(w, others);
 }
 
 /// set_entries without the redraw; true when the shown grid lost its library filter.
@@ -194,7 +238,7 @@ pub(crate) fn refresh_entries(
         _ => {
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(w) = ww.upgrade() {
-                    set_entries(&w, &type_entries());
+                    set_entries(&w, type_entries());
                 }
             });
             return;
@@ -223,7 +267,7 @@ pub(crate) fn refresh_entries(
                     return;
                 }
                 if let Some(w) = ww.upgrade() {
-                    set_entries(&w, &entries);
+                    set_entries(&w, entries);
                 }
             });
         };
@@ -274,6 +318,12 @@ fn narrowed_kind(nav: i32, music_view: i32) -> Option<&'static str> {
     }
 }
 
+/// The server library the grid is narrowed to (Music Assistant's entry has its own lists).
+fn narrowed_to(g: &AppState) -> Option<String> {
+    let view = g.get_library_view_id();
+    (!view.is_empty() && !g.get_library_music_assistant()).then(|| view.into())
+}
+
 struct ViewIds {
     ids: Rc<HashSet<String>>,
     generation: u64,
@@ -290,10 +340,7 @@ static GENERATION: AtomicU64 = AtomicU64::new(0);
 /// The ids the grid shows (browse::refresh_library_display), None when it isn't narrowed. While
 /// they load: an empty set — never the whole type under a library's name.
 pub(crate) fn view_filter(g: &AppState) -> Option<Rc<HashSet<String>>> {
-    let view = g.get_library_view_id().to_string();
-    if view.is_empty() {
-        return None;
-    }
+    let view = narrowed_to(g)?;
     let kind = narrowed_kind(g.get_active_nav(), g.get_library_music_view())?;
     Some(VIEW_IDS.with(|v| {
         v.borrow()
@@ -310,10 +357,7 @@ pub(crate) fn ensure_view_ids(
     ww: slint::Weak<MainWindow>,
     rt: &tokio::runtime::Handle,
 ) {
-    let view = g.get_library_view_id().to_string();
-    if view.is_empty() {
-        return;
-    }
+    let Some(view) = narrowed_to(g) else { return };
     let Some(kind) = narrowed_kind(g.get_active_nav(), g.get_library_music_view()) else {
         return;
     };
@@ -521,5 +565,69 @@ mod tests {
         reset(&g);
         assert_eq!(g.get_library_entry(), -1);
         assert_eq!(g.get_library_entries().row_count(), 4);
+    }
+
+    fn names(g: &AppState) -> Vec<String> {
+        let entries = g.get_library_entries();
+        entries.iter().map(|e| e.name.into()).collect()
+    }
+
+    /// Music Assistant's entry is below the others while the profile is signed in there, whichever
+    /// list they are, and is never narrowed like a server library.
+    #[test]
+    fn music_assistant_has_an_entry_while_signed_in() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = crate::MainWindow::new().unwrap();
+        let g = AppState::get(&w);
+        let types = ["TV Shows", "Movies", "Collections", "Music"];
+        with_music_assistant(&w);
+        assert_eq!(names(&g), types);
+        g.set_ma_signed_in(true);
+        with_music_assistant(&w);
+        with_music_assistant(&w);
+        assert_eq!(names(&g)[..4], types);
+        assert_eq!(names(&g)[4..], ["Music Assistant"]);
+
+        let views = [view("c", "Songs", Some("music"))];
+        set_entries(&w, server_entries(&views));
+        assert_eq!(names(&g), ["Songs", "Music Assistant"]);
+        g.invoke_sidebar_select_grid(1);
+        assert_eq!(g.get_active_nav(), 4);
+        assert!(view_filter(&g).is_none());
+        // The server's list comes again: it stays the shown one.
+        set_entries(&w, type_entries());
+        assert_eq!(g.get_library_entry(), 4);
+        assert!(g.get_library_music_assistant());
+
+        g.set_ma_signed_in(false);
+        set_entries(&w, server_entries(&views));
+        assert_eq!(names(&g), ["Songs"]);
+    }
+
+    /// Signed out while it shows: the rest of the music takes its place, the keys stay where they were.
+    #[test]
+    fn signing_out_opens_the_other_music() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = crate::MainWindow::new().unwrap();
+        let g = AppState::get(&w);
+        for in_grid in [true, false] {
+            g.set_ma_signed_in(true);
+            with_music_assistant(&w);
+            g.invoke_sidebar_open_grid(4);
+            g.set_library_sidebar_focused(!in_grid);
+            assert!(g.get_library_music_assistant());
+            g.set_ma_signed_in(false);
+            with_music_assistant(&w);
+            assert_eq!((g.get_active_nav(), g.get_library_entry()), (4, 3));
+            assert!(g.get_show_library() && !g.get_library_music_assistant());
+            assert_eq!(g.get_library_sidebar_focused(), !in_grid);
+        }
+        // Another grid isn't disturbed.
+        g.set_ma_signed_in(true);
+        with_music_assistant(&w);
+        g.invoke_sidebar_open_grid(1);
+        g.set_ma_signed_in(false);
+        with_music_assistant(&w);
+        assert_eq!((g.get_active_nav(), g.get_library_entry()), (2, 1));
     }
 }

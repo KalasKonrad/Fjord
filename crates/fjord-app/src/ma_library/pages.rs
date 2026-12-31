@@ -15,7 +15,7 @@ use fjord_music_assistant::items::{Item, Kind};
 use slint::{Global, Model, ModelRc, VecModel};
 use tracing::debug;
 
-use super::rows::{Card, card_items};
+use super::rows::{Card, Place, card_items};
 use super::{Account, Ctx, ask, covers, item_id, uri};
 use crate::keys::StackScreen;
 use crate::playback::fmt_secs;
@@ -371,7 +371,7 @@ fn show_artist(ctx: &Ctx, account: &Arc<Account>, g: &AppState, artist: Artist) 
             ..Card::new(a)
         })
         .collect();
-    let model = card_items(ctx, account, &g.get_artist_albums(), cards);
+    let model = card_items(ctx, account, &g.get_artist_albums(), cards, Place::Rows);
     g.set_artist_albums(model);
     g.set_artist_tracks(ModelRc::new(VecModel::from(tracks(
         &artist.songs,

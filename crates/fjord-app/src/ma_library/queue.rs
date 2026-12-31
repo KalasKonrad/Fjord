@@ -19,6 +19,7 @@ use fjord_music_assistant::items::{Queue, QueueItem};
 use slint::Global;
 use tracing::debug;
 
+use super::rows::Place;
 use super::{Account, Ctx, ask, covers, item_id, play};
 use crate::playback::{self, VideoState};
 use crate::{AppState, MainWindow, QueueEntry, short_error, show_toast};
@@ -251,7 +252,7 @@ fn fetch_pictures(ctx: &Ctx, account: &Arc<Account>, g: &AppState) {
         }
     }
     show_pictures(g, &ready);
-    covers::fill(ctx, account, wanted);
+    covers::fill(ctx, account, wanted, Place::Rows);
 }
 
 /// Pictures that arrived, onto the panel's rows.

@@ -12,7 +12,7 @@ use fjord_music_assistant::items::{Item, SearchResults};
 use slint::{Global, Model, ModelRc, VecModel};
 use tracing::debug;
 
-use super::rows::{Card, card_items};
+use super::rows::{Card, Place, card_items};
 use super::{Ctx, ask};
 use crate::{AppState, CardItem, short_error};
 
@@ -154,7 +154,10 @@ pub(crate) fn find(ctx: &Ctx, query: &str) {
                 let items = take(&mut found);
                 account2.remember(&items);
                 let cards = items.iter().map(Card::new).collect();
-                set(&g, card_items(&ctx2, &account2, &get(&g), cards));
+                set(
+                    &g,
+                    card_items(&ctx2, &account2, &get(&g), cards, Place::Rows),
+                );
             }
             g.set_ma_search_note(note.into());
             step_out_of_empty(&g);

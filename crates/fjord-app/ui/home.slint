@@ -13,7 +13,8 @@
 //                         takes them (focus-bar/-scrubber, search field, cards); edge cards zoom
 //                         inward with AppState.card-edge of room for their glow (grid-h / grid-row-y),
 //                         the focused card's row is raised (z) — as in the Discover/artist/collection grids;
-//                         cards, count and letter strip hidden while AppState.library-waiting
+//                         cards, count and letter strip hidden while AppState.library-waiting; an empty
+//                         grid says that nothing matched, Music Assistant's also ma-library-note
 //   Card sizes            SectionRow's default and the grid's cards scale with AppState.card-scale
 //                         (Settings → Interface → Card size); the dashboards pass dash-cw/-ch (scaled too)
 //   CardRows              the rows of a [DashRow] in row-order, scrolled by kb-y; `stagger` builds
@@ -712,7 +713,18 @@ export component LibraryGrid inherits Rectangle {
             // A library search or filter (Unwatched/Favorites) that matched nothing says so. Not for an
             // unfiltered empty grid: that can just be a library still loading.
             if (AppState.library-query != "" || AppState.library-filter-unwatched || AppState.library-filter-favorites) && AppState.library-display.length == 0: Text {
-                text: AppState.library-query != "" ? "No results for \"\{AppState.library-query}\"" : "No results match the current filters";
+                text: (AppState.library-query != "" ? "No results for \"\{AppState.library-query}\"" : "No results match the current filters")
+                    + (AppState.library-music-assistant && AppState.library-query != "" ? " in your library.\nSearch in the sidebar also looks in your music services, such as Spotify." : "");
+                color: Theme.text-muted;
+                font-size: Theme.fs-base * AppState.text-scale;
+                horizontal-alignment: center;
+                y: parent.height / 3;
+                width: parent.width;
+            }
+            // Music Assistant's own says it: still loading, nothing there, or why not.
+            if AppState.library-music-assistant && !AppState.library-waiting && AppState.library-query == ""
+                && !AppState.library-filter-favorites && AppState.library-display.length == 0: Text {
+                text: AppState.ma-library-note;
                 color: Theme.text-muted;
                 font-size: Theme.fs-base * AppState.text-scale;
                 horizontal-alignment: center;

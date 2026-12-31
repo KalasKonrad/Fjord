@@ -2,10 +2,11 @@
 //   Music Assistant's rows on the Music page: what was played last, playlists, favorites, new albums and
 //   songs, artists.
 //   Card / card_items   an item as a card (any thread) → CardItem, with the picture that's known already
+//   Place               rows or the library's grid: how large the pictures are, and which cards get them
 //   item_type           the Fjord item type of its kind
 //   ROWS                each row's AppState model
-//   models / patch      every card model that can hold one of these cards (also search's and the artist
-//                       page's albums)
+//   models / patch      every card model that can hold one of these cards (also search's, the artist
+//                       page's albums and the library's grid)
 //   refresh             asks for all rows at once; one that fails keeps what it shows
 //                       (the focus follows its card)
 //   refresh_if_old      the Music page was opened
@@ -73,6 +74,14 @@ impl Card {
     }
 }
 
+/// Where cards are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Place {
+    Rows,
+    /// Hundreds of them.
+    Grid,
+}
+
 /// The cards for `old`'s place (UI thread). A picture comes from the ones the account has, else from
 /// the card that was there; the rest are fetched and come later.
 pub(super) fn card_items(
@@ -80,6 +89,7 @@ pub(super) fn card_items(
     account: &Arc<Account>,
     old: &ModelRc<CardItem>,
     cards: Vec<Card>,
+    place: Place,
 ) -> ModelRc<CardItem> {
     let mut wanted = Vec::new();
     let fresh = cards
@@ -110,7 +120,7 @@ pub(super) fn card_items(
         })
         .collect();
     let model = crate::apply_cards_preserving_identity(old, fresh);
-    covers::fill(ctx, account, wanted);
+    covers::fill(ctx, account, wanted, place);
     model
 }
 
@@ -134,13 +144,14 @@ const ROWS: [(Get, Set); 6] = [
 pub(crate) fn models(g: &AppState) -> Vec<ModelRc<CardItem>> {
     let mut all: Vec<_> = ROWS.iter().map(|(get, _)| get(g)).collect();
     all.extend(super::search::models(g));
+    all.extend(super::grid::models(g));
     all.push(g.get_artist_albums());
     all
 }
 
 /// Changes cards in place; only those that differ after it are written.
-pub(super) fn patch(g: &AppState, change: impl Fn(&mut CardItem)) {
-    for model in models(g) {
+pub(super) fn patch(models: &[ModelRc<CardItem>], change: impl Fn(&mut CardItem)) {
+    for model in models {
         for i in 0..model.row_count() {
             let Some(old) = model.row_data(i) else {
                 continue;
@@ -264,7 +275,10 @@ pub(super) fn refresh(ctx: &Ctx, account: &Arc<Account>) {
                 let Some(items) = items else { continue };
                 account2.remember(&items);
                 let cards = items.iter().map(Card::new).collect();
-                set(&g, card_items(&ctx2, &account2, &get(&g), cards));
+                set(
+                    &g,
+                    card_items(&ctx2, &account2, &get(&g), cards, Place::Rows),
+                );
             }
             if let Some((row, id)) = focused {
                 follow(&g, row, &id);

@@ -4,7 +4,8 @@
 //   Pixels / Covers   a decoded picture; the decoded ones an account keeps (the same cover is on many cards)
 //   bytes             one picture: disk, else the server; only what is an image is kept
 //   get               decoded for a card or a page
-//   fill              the pictures of a list of cards (or the queue's rows): a few at a time, in batches
+//   fill              the pictures of a list of cards (or the queue's rows): a few at a time, in the list's
+//                     order and in batches; the grid's hundreds are smaller, and not kept twice
 //   tidy              files nobody fetched for KEPT_DAYS go (when an account starts)
 // ─────────────────────────────────────────────────────────────────────────────
 use std::collections::HashMap;
@@ -15,6 +16,7 @@ use std::time::Duration;
 use slint::{Global, Rgba8Pixel, SharedPixelBuffer};
 use tracing::debug;
 
+use super::rows::Place;
 use super::{Account, Ctx, is_current};
 use crate::config::BoundedCache;
 use crate::{AppState, poster};
@@ -25,6 +27,8 @@ pub(crate) type Pixels = SharedPixelBuffer<Rgba8Pixel>;
 const SIZE: u32 = 512;
 /// A card or a page's cover is at most this wide on a 4K screen.
 const SHOWN: u32 = 420;
+/// In the library's grid, with hundreds of them.
+const SHOWN_IN_GRID: u32 = 320;
 const AT_ONCE: usize = 6;
 const BATCH: Duration = Duration::from_millis(150);
 const KEPT_DAYS: u64 = 60;
@@ -91,17 +95,20 @@ pub(super) fn known(account: &Account, cover: &str) -> Option<Pixels> {
 }
 
 /// Puts the pictures onto the cards that wait for one: `wanted` is card id → cover.
-pub(super) fn fill(ctx: &Ctx, account: &Arc<Account>, wanted: Vec<(String, String)>) {
+pub(super) fn fill(ctx: &Ctx, account: &Arc<Account>, wanted: Vec<(String, String)>, place: Place) {
     if wanted.is_empty() {
         return;
     }
     let (ctx, account) = (ctx.clone(), Arc::clone(account));
     ctx.rt.clone().spawn(async move {
-        let mut cards: HashMap<String, Vec<String>> = HashMap::new();
+        let mut cards: Vec<(String, Vec<String>)> = Vec::new();
+        let mut at: HashMap<String, usize> = HashMap::new();
         for (id, cover) in wanted {
-            let ids = cards.entry(cover).or_default();
-            if !ids.contains(&id) {
-                ids.push(id);
+            let i = *at.entry(cover.clone()).or_insert(cards.len());
+            match cards.get_mut(i) {
+                Some((_, ids)) if ids.contains(&id) => {}
+                Some((_, ids)) => ids.push(id),
+                None => cards.push((cover, vec![id])),
             }
         }
         let gate = Arc::new(tokio::sync::Semaphore::new(AT_ONCE));
@@ -110,7 +117,13 @@ pub(super) fn fill(ctx: &Ctx, account: &Arc<Account>, wanted: Vec<(String, Strin
             let (account, gate) = (Arc::clone(&account), Arc::clone(&gate));
             tasks.spawn(async move {
                 let _turn = gate.acquire_owned().await.ok()?;
-                Some((ids, get(&account, &cover).await?))
+                let pixels = match place {
+                    Place::Rows => get(&account, &cover).await?,
+                    Place::Grid => {
+                        poster::decode_scaled(&bytes(&account, &cover).await?, SHOWN_IN_GRID)?
+                    }
+                };
+                Some((ids, pixels))
             });
         }
         let mut batch: HashMap<String, Pixels> = HashMap::new();
@@ -120,14 +133,14 @@ pub(super) fn fill(ctx: &Ctx, account: &Arc<Account>, wanted: Vec<(String, Strin
                 batch.extend(ids.into_iter().map(|id| (id, pixels.clone())));
             }
             if last.elapsed() >= BATCH || tasks.is_empty() {
-                show(&ctx, &account, std::mem::take(&mut batch));
+                show(&ctx, &account, std::mem::take(&mut batch), place);
                 last = tokio::time::Instant::now();
             }
         }
     });
 }
 
-fn show(ctx: &Ctx, account: &Arc<Account>, batch: HashMap<String, Pixels>) {
+fn show(ctx: &Ctx, account: &Arc<Account>, batch: HashMap<String, Pixels>, place: Place) {
     if batch.is_empty() {
         return;
     }
@@ -140,8 +153,14 @@ fn show(ctx: &Ctx, account: &Arc<Account>, batch: HashMap<String, Pixels>) {
             return;
         }
         let g = AppState::get(&w);
-        super::queue::show_pictures(&g, &batch);
-        super::rows::patch(&g, |card| {
+        let models = match place {
+            Place::Rows => {
+                super::queue::show_pictures(&g, &batch);
+                super::rows::models(&g)
+            }
+            Place::Grid => super::grid::models(&g).to_vec(),
+        };
+        super::rows::patch(&models, |card| {
             if let Some(pixels) = batch.get(card.id.as_str()) {
                 card.poster = slint::Image::from_rgba8(pixels.clone());
                 card.has_poster = true;

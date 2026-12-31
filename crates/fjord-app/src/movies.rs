@@ -11,7 +11,8 @@
 //   wire_library                       callbacks moved from main() (0.5.0 step 3): lazy library
 //                                      grid (open_library ends browse.rs's grid wait; a Library
 //                                      entry's own music view; one server library's ids via
-//                                      libraries::ensure_view_ids) + Artists/Albums toggle
+//                                      libraries::ensure_view_ids) + Artists/Albums toggle; Music
+//                                      Assistant's entry has its lists from ma_library::grid
 //   spawn_library_fetch                the grid's list for a nav, once per session; also ws.rs's
 //                                      refresh after LibraryChanged
 //   spawn_movies_list_fetch            the movie list with or without posters (Discover needs only
@@ -375,6 +376,11 @@ pub(crate) fn wire_library(
                     browse::refresh_library_display(&w);
                     // One of the server's libraries: its own items' ids (libraries.rs).
                     crate::libraries::ensure_view_ids(&g, &state_ol, ww_ol.clone(), &rth_ol);
+                    if g.get_library_music_assistant() {
+                        let ctx = crate::ma_library::Ctx::new(&state_ol, &ww_ol, &rth_ol);
+                        crate::ma_library::grid::opened(&ctx);
+                        return;
+                    }
                 }
             }
             spawn_library_fetch(nav, Arc::clone(&state_ol), ww_ol.clone(), rth_ol.clone());
@@ -407,6 +413,11 @@ pub(crate) fn wire_library(
                     g.set_library_focused(0);
                     browse::refresh_library_display(&w);
                     crate::libraries::ensure_view_ids(&g, &state_mv, ww_mv.clone(), &rth_mv);
+                    if g.get_library_music_assistant() {
+                        let ctx = crate::ma_library::Ctx::new(&state_mv, &ww_mv, &rth_mv);
+                        crate::ma_library::grid::opened(&ctx);
+                        return;
+                    }
                 }
             }
             // Trigger a fetch of the other data source if not yet done.

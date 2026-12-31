@@ -14,7 +14,7 @@
 //   sync_open_episodes  an added/updated episode of the series+season on screen: upsert + re-sort
 //                    series_episode_items, rebuild series-episode-cards, re-anchor focus by id
 //   upsert_library_bucket  upsert a delta batch into one all_X list + library-display in place
-//                    (focus re-anchored) when that grid is open
+//                    (browse::refresh_library_in_place) when that grid is open
 //   maybe_spawn_delta_refresh  debounced (5 s), one at a time, session-guarded: fetch_home_data
 //                    (every ranked home row) + get_items_by_ids(pending_upsert_ids) bucketed into
 //                    the six flat library lists and Episode (missing parent series fetched for
@@ -391,21 +391,7 @@ fn upsert_library_bucket(
     set_all(&g, upsert_cards_in_model(get_all(&g), items, posters));
 
     if view_active && g.get_show_library() && g.get_active_nav() == nav {
-        let display = g.get_library_display();
-        let focused_id = display
-            .row_data(g.get_library_focused().max(0) as usize)
-            .map(|c| c.id.to_string());
-        crate::browse::refresh_library_display(w);
-        let Some(fid) = focused_id else { return };
-        let g = crate::AppState::get(w);
-        let display = g.get_library_display();
-        match reanchor_focus(&display, &fid) {
-            Some(idx) => g.set_library_focused(idx as i32),
-            None => {
-                let len = display.row_count() as i32;
-                g.set_library_focused(g.get_library_focused().clamp(0, (len - 1).max(0)));
-            }
-        }
+        crate::browse::refresh_library_in_place(w);
     }
 }
 

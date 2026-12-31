@@ -13,6 +13,7 @@
 //   music_page_opened  its rows are asked for again when they're old
 //   login.rs       the sign-in dialog, sign-out
 //   rows.rs        the rows on the Music page; an item as a card
+//   grid.rs        the whole library, as an entry of the sidebar's Library group
 //   pages.rs       album, playlist and artist on Fjord's own pages
 //   search.rs      Search's Music tab
 //   play.rs        plays on this Fjord, now or later
@@ -38,6 +39,7 @@ use crate::{AppState, MainWindow, show_toast};
 
 mod covers;
 pub(crate) mod edit;
+pub(crate) mod grid;
 mod login;
 pub(crate) mod pages;
 pub(crate) mod play;
@@ -82,6 +84,7 @@ pub(crate) struct Account {
     rows_loading: AtomicBool,
     /// Something changed since the rows were asked for.
     rows_old: AtomicBool,
+    shelves: Mutex<grid::Shelves>,
     /// The open playlist is about to be asked for again.
     page_old: AtomicBool,
     /// Counts the searches: only the last one's words are asked for.
@@ -104,6 +107,7 @@ impl Account {
             rows_at: Default::default(),
             rows_loading: Default::default(),
             rows_old: Default::default(),
+            shelves: Default::default(),
             page_old: Default::default(),
             search_turn: Default::default(),
             queue_turn: Default::default(),
@@ -221,8 +225,13 @@ pub(crate) fn restart(
             push_status(&g, &ctx.state);
             if changed {
                 rows::clear(&g);
+                grid::clear(&g);
                 search::gone(&g);
+            }
+            crate::libraries::with_music_assistant(&w);
+            if changed {
                 rows::refresh_if_old(&ctx);
+                grid::opened(&ctx);
                 g.invoke_refresh_server_queue();
             }
         }
@@ -240,6 +249,7 @@ fn push_status(g: &AppState, state: &Mutex<FjordState>) {
 pub(crate) fn reset(g: &AppState) {
     login::reset(g);
     rows::clear(g);
+    grid::clear(g);
     g.set_ma_signed_in(false);
     g.set_browse_music(false);
     search::gone(g);
@@ -258,10 +268,12 @@ fn on_event(ctx: &Ctx, account: &Arc<Account>, event: Event) {
             if !rows::just_loaded(account) {
                 rows::changed(ctx, account);
             }
+            grid::changed(ctx, account);
             queue::changed(ctx, account, "");
         }
         Event::Library => {
             rows::changed(ctx, account);
+            grid::changed(ctx, account);
             pages::changed(ctx, account);
         }
         Event::Players => {

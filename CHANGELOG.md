@@ -38,6 +38,9 @@ are bumped together as one step, not separately.
   new albums and songs, and artists, with pages of their own. The options
   menu plays something next or adds it to the queue, to your favorites or to
   a playlist. The rows can be hidden and moved like the others.
+- **All of it in one place.** Library in the sidebar gets a Music Assistant
+  entry with every artist, album and playlist in your library there, to sort,
+  search and narrow to favorites like the other grids.
 - **Search finds music.** With Music Assistant signed in, Search has a Music
   tab: songs, artists, albums and playlists from all its services at once,
   such as Spotify and your Jellyfin library.
@@ -47,11 +50,14 @@ are bumped together as one step, not separately.
 
 ### Improved
 - The songs in the queue panel are lined up.
+- The search box over the music library's albums also finds them by artist.
 
 ### Fixed
 - Search opened with only the last search's results after it had been left
   with something in the search field.
 - Taking a song out of a shuffled queue shuffled the rest again.
+- Favorites did nothing in the music library, and its title said "All Artists"
+  over albums and playlists too.
 
 ## [0.5.4] — 2026-12-30
 

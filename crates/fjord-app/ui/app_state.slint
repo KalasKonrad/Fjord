@@ -50,7 +50,8 @@
 //   Library grid          library-cols/-query/-header-focused/-sort (0-4)/-filter-unwatched/-filter-favorites/
 //                         -sort-focused/-sort-cursor/-back-focused/-scrubber-focused/-scrubber-cursor
 //                         (0=#, 1..26=A..Z)/-alpha-offsets (27)/-has-filters (false for Collections/Music)/
-//                         -music-view (0=Artists 1=Albums 2=Playlists)
+//                         -music-view (0=Artists 1=Albums 2=Playlists); library-music-assistant (its entry
+//                         shows: ma-all-artists/-albums/-playlists, ma-library-note)
 //   Browse list           media-items, current-item, browse-query, browse-header-focused; its Music tab
 //                         (Music Assistant): browse-music, browse-shows-music, browse-tabs-focused,
 //                         browse-pick-tab(), browse-close(), found-rows / -row-order, ma-search-note
@@ -708,12 +709,14 @@ export global AppState {
         { name: "TV Shows", title: "All Shows", nav: 1, view-id: "", music-view: -1 },
         { name: "Movies", title: "All Movies", nav: 2, view-id: "", music-view: -1 },
         { name: "Collections", title: "Collections", nav: 3, view-id: "", music-view: -1 },
-        { name: "Music", title: "All Artists", nav: 4, view-id: "", music-view: -1 },
+        { name: "Music", title: "All Music", nav: 4, view-id: "", music-view: -1 },
     ];
     // The entry whose grid shows (-1: none yet) and the server library it's narrowed to ("" = the
     // whole type).
     in-out property <int> library-entry: -1;
     in-out property <string> library-view-id: "";
+    // It's Music Assistant's entry (ma_library/grid.rs, VIEW_ID): the Music grid with its lists.
+    out property <bool> library-music-assistant: library-view-id == "ma:library";
     // Library entry `i`'s grid with the cursor still on its sidebar entry: the grid shows at once
     // (as a dashboard does), Right/Enter go into it. open-library resets its search, sort and filters.
     public function sidebar-open-grid(i: int) {
@@ -2263,6 +2266,12 @@ export global AppState {
     in-out property <[CardItem]> ma-found-artists: [];
     in-out property <[CardItem]> ma-found-albums: [];
     in-out property <[CardItem]> ma-found-playlists: [];
+    // The whole library, for its own entry in the sidebar's Library group (ma_library/grid.rs), and what
+    // its grid says while it's empty.
+    in-out property <[CardItem]> ma-all-artists: [];
+    in-out property <[CardItem]> ma-all-albums: [];
+    in-out property <[CardItem]> ma-all-playlists: [];
+    in-out property <string> ma-library-note: "";
     // What Search's Music tab says while there's no row to show ("" = nothing).
     in-out property <string> ma-search-note: "";
     // Signed in, and Music Assistant on: its rows, pages, search and queue are there.

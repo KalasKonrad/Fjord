@@ -478,7 +478,7 @@ export component MainWindow inherits Window {
         // The Library entry's title (a server library's own name in that mode).
         grid-title: AppState.library-entry >= 0 && AppState.library-entry < AppState.library-entries.length
             ? AppState.library-entries[AppState.library-entry].title
-            : AppState.active-nav == 1 ? "All Shows" : AppState.active-nav == 2 ? "All Movies" : AppState.active-nav == 3 ? "Collections" : "All Artists";
+            : AppState.active-nav == 1 ? "All Shows" : AppState.active-nav == 2 ? "All Movies" : AppState.active-nav == 3 ? "Collections" : "All Music";
         opacity: fade-lib.fade-opacity;
         animate opacity {
             duration: 200ms * AppState.settings-animation-speed;

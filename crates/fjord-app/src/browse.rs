@@ -1,8 +1,10 @@
 // ── fjord-app · browse.rs ────────────────────────────────────────────────────
 //   refresh_library_display  the type's list narrowed to one server library (libraries.rs's
-//                            view_filter) + current sort + filter + query → library-display
+//                            view_filter), or Music Assistant's (ma_library/grid.rs), + current sort +
+//                            filter + query (albums: the artist too) → library-display
 //                            (preserving identity; empty when the type has nothing) +
 //                            alpha-offsets; #[track_caller] logs the caller
+//   refresh_library_in_place  the same for a change behind the open grid: the focus follows its card
 //   build_alpha_offsets      [i32; 27] first flat index for A–Z + # in the display model
 //   pseudo_shuffle / SHUFFLE_SEED / reseed_shuffle  deterministic Fisher-Yates; the Shuffle
 //                            sort's seed changes only when a sort is applied or a grid opens
@@ -108,6 +110,7 @@ pub(crate) fn refresh_library_display(w: &MainWindow) {
         2 => g.get_all_movies(),
         1 => g.get_all_series(),
         3 => g.get_all_collections(),
+        4 if g.get_library_music_assistant() => crate::ma_library::grid::cards(&g),
         4 => match g.get_library_music_view() {
             1 => g.get_all_albums(),
             2 => g.get_all_playlists(),
@@ -135,14 +138,12 @@ pub(crate) fn refresh_library_display(w: &MainWindow) {
         items.retain(|c| ids.contains(c.id.as_str()));
     }
 
-    // Filters (not applicable for Collections or Artists)
-    if nav != 3 && nav != 4 {
-        if fw {
-            items.retain(|c| !c.has_played);
-        }
-        if ff {
-            items.retain(|c| c.is_favorite);
-        }
+    // The filters the grid's bar shows: none for Collections, only Favorites for Music.
+    if fw && nav != 3 && nav != 4 {
+        items.retain(|c| !c.has_played);
+    }
+    if ff && nav != 3 {
+        items.retain(|c| c.is_favorite);
     }
 
     // Sort
@@ -177,9 +178,12 @@ pub(crate) fn refresh_library_display(w: &MainWindow) {
         items
     } else {
         let q = query.to_lowercase();
+        let has = |text: &str| text.to_lowercase().contains(q.as_str());
+        // An album is found by its artist too.
+        let albums = nav == 4 && g.get_library_music_view() == 1;
         items
             .into_iter()
-            .filter(|c| c.title.as_str().to_lowercase().contains(q.as_str()))
+            .filter(|c| has(&c.title) || (albums && has(&c.subtitle)))
             .collect()
     };
 
@@ -204,6 +208,21 @@ pub(crate) fn refresh_library_display(w: &MainWindow) {
 
     g.set_library_display(display);
     g.set_library_alpha_offsets(ModelRc::new(VecModel::from(alpha)));
+}
+
+/// refresh_library_display for a change behind the open grid: the focus stays on its card, or on
+/// one that's there.
+#[track_caller]
+pub(crate) fn refresh_library_in_place(w: &MainWindow) {
+    let g = AppState::get(w);
+    let at = g.get_library_focused();
+    let focused = g.get_library_display().row_data(at.max(0) as usize);
+    refresh_library_display(w);
+    let Some(focused) = focused else { return };
+    let display = g.get_library_display();
+    let kept = crate::context_menu::reanchor_focus(&display, &focused.id);
+    let last = (display.row_count() as i32 - 1).max(0);
+    g.set_library_focused(kept.map_or(at.clamp(0, last), |i| i as i32));
 }
 
 #[track_caller]

@@ -3259,6 +3259,20 @@ The dialog offers Home Assistant first, then password and token. A refused passw
 
 **Tested:** the crate against a stand-in server and browser (strangers at the port, an empty code, a sign-in the server doesn't know); the dialog's keys and giving up; pictures of the dialog. The user's server offers it and its login page answers. Not live-tested: a whole login, and the browser coming to the front.
 
+### The whole Music Assistant library in the sidebar (2026-12-30, branch `release-0.6.0`)
+
+Second thing from the first try with a real account: signed in, all rows loaded, and the user still found "no music" and no way to browse or search. The rows are below Jellyfin's on Home → Music and hold 20–30 newest or last played each; Library → Music and its search box, where one looks for a library, only knew Jellyfin.
+
+**An entry of its own** ("Music Assistant", below the others in the Library group), not mixed into Library → Music: with Jellyfin as one of Music Assistant's sources most albums would be there twice, with different pages and queues behind them. `libraries::set_entries` adds it to whichever list the sidebar has (types or the server's libraries) while `ma-signed-in`; its `library-view-id` is `ma:library`. It opens the Music grid (nav 4), so the views, sorting, letters, search and keys are the ones that exist. What must not happen with that id: `view_filter` / `ensure_view_ids` ask Jellyfin for a library of that name (`narrowed_to` leaves it out), and `open_library` / `library_music_view_changed` fetch Jellyfin's lists. Signed out while it shows: Jellyfin's Music grid takes its place, the keys stay in the grid or the sidebar.
+
+**The lists** (`ma_library/grid.rs`): each view's whole list in one request when it's shown first (the server has no cap; some 150 items take under 0.1 s), at most 3000, sorted and filtered by Fjord. A change on the server, or a lost connection, asks again for the shown list after `SETTLES`, for the others when they show. A `Shelf` per view holds loading / current / changed meanwhile / failed; the empty grid says which. Songs aren't in it: a library has ten times as many as albums, and the grid draws a card for each. They're in Search.
+
+**Covers:** in the list's order, decoded at 320 px instead of 420, and not kept in the account's cache as well: hundreds of them would push out the rows'.
+
+**Found on the way, for Jellyfin's music too:** the grid's Favorites pill was shown for Music but skipped in `refresh_library_display`; the title was "All Artists" in all three views (now "All Music"); the album search looked only at the title. `refresh_library_in_place` (focus follows its card) is ws.rs's code, now used by both.
+
+**Tested:** unit tests (the entry with both kinds of list, signing out while it shows, views, filter, search, sorting, the focus, a list asked for once). With a temporary test, read only, in the real window drawn offscreen against the user's server: the entry, all three views with covers, the filter, a search without results, signing out. Not live-tested with the remote or on the HTPC.
+
 ### The Resume button's width (2026-12-24, branch `release-0.5.3`)
 
 Found in the screenshots for the night blue look: "Resume from 0:42:10" ran from edge to edge of its button. Every `FjordButton` has a fixed or a layout's width except this one, whose label varies: it got its layout's preferred width, which has no padding. `FjordButton.label-width` (icon + text) lets a button size itself by its label; Resume is that + 2 × `sp-lg`, about Play's margins. Padding inside `FjordButton` instead would have squeezed the buttons with a tight fixed width.

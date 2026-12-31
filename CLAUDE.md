@@ -76,7 +76,8 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
 - `controls.rs` (player callbacks), `stats.rs` (stats overlay), `music.rs` (music bar, queue controls/panel, lyrics),
   `music_assistant.rs` (a Music Assistant server's songs in Fjord's player: `VideoState.ma` — while `ma.playing()`, the
   player holds the server's stream and no Jellyfin item; Settings → Integrations, off by default),
-  `ma_library/` (a profile's own account there: rows on the Music page, pages, Search's Music tab, queue, playlists),
+  `ma_library/` (a profile's own account there: rows on the Music page, its whole library as a sidebar entry, pages,
+  Search's Music tab, queue, playlists),
   `trickplay.rs` (seek-bar thumbnails from Jellyfin's trickplay images), `halo.rs` (the focus glow image around rows).
 - Screens: `detail`, `series`, `season`, `collection`, `album` (albums + playlists), `artist`, `person`,
   `browse`, `home`/`movies`/`poster` (dashboards, library grid, poster loading), `discover/` (Discover,
@@ -224,9 +225,11 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
 - The sidebar (layout.slint) and its Up/Down are one list: `browse::NavStop`/`next_stop` mirror the rows layout.slint
   shows (Home's dashboards and Library's entries, always expanded; Library's heading is passed by). Library's entries are
   `AppState.library-entries` (the four type grids or the server's libraries — `libraries.rs` sets them; each opens one of
-  the four type grids, narrowed by `library-view-id`). An entry is selected only through `AppState.sidebar-open-nav(nav)`
-  / `sidebar-open-grid(i)` (`i` = the entry's position) — the clicks and the keys (quick key steps over a grid:
-  `sidebar-select-grid` + browse.rs's waiting grid, built when the cursor rests).
+  the four type grids, narrowed by `library-view-id`; below them Music Assistant's own while signed in there: the Music
+  grid with `ma_library::grid`'s lists, never narrowed or fetched as Jellyfin's — `library-music-assistant`). An entry
+  is selected only through `AppState.sidebar-open-nav(nav)` / `sidebar-open-grid(i)` (`i` = the entry's position) — the
+  clicks and the keys (quick key steps over a grid: `sidebar-select-grid` + browse.rs's waiting grid, built when the
+  cursor rests).
 - Dashboard rows and Discover's landing rows are lists in AppState (`home-rows` … `music-rows`, `discover-rows`:
   `DashRow { title, items, discover }`, index = row number) drawn by home.slint's `CardRows` (dashboards through
   `DashboardView`); keyboard nav reads the same lists (`nav-rows()`). A new row: append it there, to the
