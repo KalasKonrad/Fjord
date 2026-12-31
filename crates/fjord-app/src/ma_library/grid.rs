@@ -367,6 +367,7 @@ mod tests {
     fn cards(of: &[(&str, &str, bool)]) -> ModelRc<CardItem> {
         let cards = of.iter().map(|(title, by, favorite)| CardItem {
             id: format!("ma:library://album/{title}").into(),
+            item_type: "MusicAlbum".into(),
             title: (*title).into(),
             subtitle: (*by).into(),
             is_favorite: *favorite,

@@ -68,6 +68,10 @@ are bumped together as one step, not separately.
   over. For Jellyfin's queue and for Music Assistant's.
 
 ### Improved
+- **Searching your libraries is more forgiving.** The words can be in any order and
+  come from the title, the artist and the album together ("song artist"),
+  accents, signs and small slips don't matter ("dejavu", "acdc", a letter wrong
+  or swapped), and what fits best comes first.
 - **Music looks like music.** Albums, songs and playlists have square covers
   with the title and artist below, artists have round pictures: on the Music
   page, in the library, on an artist's page and in Search.

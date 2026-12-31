@@ -37,6 +37,8 @@ base64.workspace = true
 # Cargo.lock at 1.13.3 before this was added, so this costs nothing new to
 # compile — just makes an existing transitive dependency a direct one.
 unicode-segmentation = "1"
+# Letters without their accents, for searching (matching.rs). Already in Cargo.lock via idna.
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 # Screen-saver / power-management inhibit during playback (2026-10-17): the inhibition lives as long
 # as the D-Bus connection that asked for it, so Fjord holds one instead of running busctl (which
 # exited at once — and was called with a `--session` option it doesn't have). Already built via

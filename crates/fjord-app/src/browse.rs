@@ -1,8 +1,8 @@
 // ── fjord-app · browse.rs ────────────────────────────────────────────────────
 //   refresh_library_display  the type's list narrowed to one server library (libraries.rs's
 //                            view_filter), or Music Assistant's (ma_library/grid.rs), + current sort +
-//                            filter + query (albums: the artist too; songs: also the album), then what the
-//                            music services have for it → library-display
+//                            filter + query (matching.rs: what fits best first, in the sort's order
+//                            otherwise), then what the music services have for it → library-display
 //                            (preserving identity; empty when there's nothing) +
 //                            alpha-offsets; #[track_caller] logs the caller
 //   refresh_library_in_place  the same for a change behind the open grid: the focus follows its card
@@ -43,6 +43,7 @@ use tracing::debug;
 
 use crate::AppState;
 use crate::config::FjordState;
+use crate::matching::{self, Query};
 use crate::{CardItem, MainWindow, display_names, ma_library, to_slint_model};
 
 // ── Sort helpers ──────────────────────────────────────────────────────────────
@@ -183,18 +184,13 @@ pub(crate) fn refresh_library_display(w: &MainWindow) {
         _ => {}
     }
 
-    // Search query on top of sort
-    let mut final_items: Vec<CardItem> = if query.is_empty() {
+    // A search: what fits best first, in the sort's order within that.
+    let words = Query::new(&query);
+    let mut final_items: Vec<CardItem> = if words.is_empty() {
         items
     } else {
-        let q = query.to_lowercase();
-        let has = |text: &str| text.to_lowercase().contains(q.as_str());
-        // An album or a song is found by its artist too, a song also by its album.
-        let by = nav == 4 && matches!(g.get_library_music_view(), 1 | 3);
-        items
-            .into_iter()
-            .filter(|c| has(&c.title) || (by && (has(&c.subtitle) || has(&c.album))))
-            .collect()
+        let found = matching::find(&words, &items);
+        found.into_iter().map(|i| items[i].clone()).collect()
     };
     final_items.extend(more);
 
@@ -252,26 +248,22 @@ fn update_library_filter(ctx: &ma_library::Ctx, w: &MainWindow, query: &str) {
 /// Of the films and shows a search finds.
 const MOST_VIDEOS: usize = 40;
 
-/// The films and shows with these words in their title, the ones that begin with them first, as cards
-/// (AppState.found-videos). Posters that aren't loaded yet — the grids do that when they first open —
+/// The films and shows these words mean, best first, as cards (AppState.found-videos). Posters that aren't loaded yet — the grids do that when they first open —
 /// come once typing pauses.
 fn find_videos(ctx: &ma_library::Ctx, w: &MainWindow, query: &str) {
     static TURN: AtomicU64 = AtomicU64::new(0);
     let turn = TURN.fetch_add(1, Ordering::Relaxed) + 1;
     let g = AppState::get(w);
-    let words = query.trim().to_lowercase();
-    let mut found: Vec<(bool, String, CardItem)> = Vec::new();
-    if !words.is_empty() {
-        for card in g.get_all_movies().iter().chain(g.get_all_series().iter()) {
-            let title = card.title.to_lowercase();
-            if title.contains(&words) {
-                found.push((!title.starts_with(&words), title, card));
-            }
-        }
-    }
-    found.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
-    found.truncate(MOST_VIDEOS);
-    let cards: Vec<CardItem> = found.into_iter().map(|(.., card)| card).collect();
+    let words = Query::new(query);
+    let cards: Vec<CardItem> = if words.is_empty() {
+        Vec::new()
+    } else {
+        let mut all: Vec<CardItem> = g.get_all_movies().iter().collect();
+        all.extend(g.get_all_series().iter());
+        all.sort_by_cached_key(|c| c.title.to_lowercase());
+        let found = matching::find(&words, &all).into_iter().take(MOST_VIDEOS);
+        found.map(|i| all[i].clone()).collect()
+    };
     let bare: Vec<String> = cards
         .iter()
         .filter(|c| !c.has_poster)
@@ -359,10 +351,8 @@ fn populate_browse_async(
         let filtered: Vec<_> = if is_full_list {
             all
         } else {
-            let q = query.to_lowercase();
-            all.into_iter()
-                .filter(|i| i.display_name().to_lowercase().contains(&q))
-                .collect()
+            let found = matching::find(&Query::new(&query), &all);
+            found.into_iter().map(|i| all[i].clone()).collect()
         };
         let names = display_names(&filtered);
 

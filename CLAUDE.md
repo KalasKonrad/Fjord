@@ -89,6 +89,8 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
 - `page_open.rs` — an item page's way onto the screen: the loading overlay, Back while it loads, a page that fails.
 - `libraries.rs` — the sidebar's Library entries (Settings "Library shows": the type grids or the server's libraries
   from `/UserViews`) and one library's item ids, which `browse::refresh_library_display` narrows a grid to.
+- `matching.rs` — which things a search's words mean, best first (accents, word order, typos): every search among things
+  Fjord already has goes through it (`Named` + `find`), never a `contains` of its own.
 - `ui_watch.rs` — debug log of UI-thread stalls and slow frames (`ui: event loop busy …`, `ui: slow frame …`), and a
   2 s frame trace after every screen change (`ui: trace → …`, `ui: frame #n …`, `ui: trace done …`).
 - `key_hints.rs` — the key-hint pill's text (`AppState.key-hints`; its strip: `hint-bar-h`): the place from the raw tiers + `active_mode()`

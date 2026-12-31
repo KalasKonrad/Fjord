@@ -3277,6 +3277,28 @@ Tried on the HTPC, the first music area didn't convince: Music Assistant's rows 
 
 **Tested:** unit tests (the modes and what each shows, the keys through Search's rows and the list, songs from there on, own files once, the albums' artists); pictures drawn offscreen (Normal; Small with Large text as on the HTPC) with made-up names; read-only requests against the user's server for the counts and times above. Not live-tested.
 
+### Searching: what fits, and what first (2026-12-31, branch `release-0.6.0`)
+
+"culd we improve the search?" The last log showed why it was asked: two songs searched for in the grid's Artists view
+(which finds artists), one of them with a letter missing, and both times nothing from the services either (next section).
+
+`matching.rs` replaces the `to_lowercase().contains` each search had. A text is compared folded: NFKD without the accents
+(`icu_normalizer`, in the tree already through `idna`, so nothing new is built), a few letters by hand that don't decompose
+(ø, æ, ß, ł …), apostrophes dropped, everything else that isn't a letter or digit a space, "&" as "and". Every word must be
+somewhere in the title, artist or album. The rank: the title is just that (a leading "The" doesn't count) → begins with
+it → all words in the title → title and artist → only the artist or album → somewhere inside a word. Whole words before
+beginnings of words. Within a rank the grid's own sort order stays.
+
+- **Typos** (Damerau-Levenshtein: a swap is one slip; one slip from 4 letters on, two from 8; the last word only against
+  the beginning of the other, it's still being typed) are looked at only when nothing fits without. Always looking gave
+  "Changing" for "hanging".
+- "acdc" finds "AC/DC", "rem" "R.E.M.": a word may be several whole words together. Not the beginning of one ("theme"
+  isn't "The Memory").
+- A year helps ("a film 2001"), but never alone: "2001" would list everything of that year.
+- 20,000 made-up songs take 6 ms per key on the dev machine, 16 ms with the typo pass.
+
+**Tested:** unit tests with made-up titles. Not live-tested.
+
 ### Where music is from (2026-12-31, branch `release-0.6.0`)
 
 Asked for: say of each thing whether it's local or from Spotify or another service. Until now a cover said it only for

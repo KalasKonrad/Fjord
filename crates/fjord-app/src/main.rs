@@ -65,6 +65,7 @@ mod key_hints;
 mod keys;
 mod libraries;
 mod ma_library;
+mod matching;
 mod movies;
 mod mpris;
 mod music;
