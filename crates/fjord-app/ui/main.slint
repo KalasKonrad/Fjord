@@ -128,12 +128,6 @@ export component MainWindow inherits Window {
     callback grab-keyboard-focus;
     grab-keyboard-focus => { fs.focus(); }
 
-    // Grid columns: as many 145px cards (× the card-size scale) + 14px gaps as fit next to the
-    // sidebar and the grid's edges (216px without a glow) — at scale 1 the same steps as before (4 at 852px, one more
-    // every 159px, up to 10); at least 2.
-    pure function grid-cols() -> int {
-        return clamp(floor((self.width - 188px - 2 * AppState.card-edge) / (145px * AppState.card-scale + AppState.grid-gap)), 2, 10);
-    }
     pure function dash-card-w() -> length {
         if self.width < 900px { return 115px * AppState.card-scale; }
         if self.width < 1300px { return 140px * AppState.card-scale; }
@@ -148,7 +142,8 @@ export component MainWindow inherits Window {
     }
 
     function sync-layout() {
-        AppState.library-cols = self.grid-cols();
+        AppState.library-cols = AppState.grid-cols(self.width - Theme.sidebar-width - AppState.card-edge - AppState.grid-letters);
+        AppState.page-cols = AppState.grid-cols(self.width - 2 * AppState.card-edge);
         AppState.dash-cw = self.dash-card-w();
         AppState.dash-ch = self.dash-card-h();
     }

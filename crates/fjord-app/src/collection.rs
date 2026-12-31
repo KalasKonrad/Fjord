@@ -683,7 +683,7 @@ pub(crate) fn handle_key(action: &crate::keys::Action, g: &AppState) -> bool {
 
     // ── Grid navigation ────────────────────────────────────────────────────────
     let f = g.get_collection_focused();
-    let cols = g.get_library_cols();
+    let cols = g.get_page_cols();
     let len = g.get_collection_items().row_count() as i32;
 
     match action {

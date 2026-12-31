@@ -6,7 +6,8 @@
 //                         no glow ends at a card's edge. item-context-full(CardItem) and
 //                         card-focused(int) callbacks for Discover-style rows (whole card for the
 //                         Discover menu; clicked index syncs keyboard focus)
-//   LibraryGrid           2-D poster grid for full library browse (70px top bar, Back at x/y 16
+//   LibraryGrid           2-D poster grid for full library browse, as wide as the screen beside the letter
+//                         strip (AppState.grid-cols / grid-card-w) (70px top bar, Back at x/y 16
 //                         like every page — it hands the keys back to the sidebar; Back button ring when
 //                         library-back-focused; search caret at library-query-cursor); no card ring while
 //                         the sidebar has the keys (library-sidebar-focused) — every click into the grid
@@ -182,11 +183,11 @@ export component LibraryGrid inherits Rectangle {
 
     in property <string> grid-title;
 
-    property <length> card-w: 145px * AppState.card-scale;
-    property <length> card-h: 224px * AppState.card-scale;
+    property <length> card-w: AppState.grid-card-w(root.width - AppState.card-edge - AppState.grid-letters, AppState.library-cols);
+    property <length> card-h: AppState.poster-h(card-w);
     // Total height of the poster content; kept outside the Flickable to avoid
     // the self-reference binding gotcha (see Slint gotchas in CLAUDE.md).
-    property <length> grid-content-height: AppState.grid-h(AppState.library-display.length, card-h);
+    property <length> grid-content-height: AppState.grid-h(AppState.library-display.length, AppState.library-cols, card-h);
 
     background: (AppState.video-behind-ui && AppState.has-background-player) ? transparent : Theme.bg;
 
@@ -590,6 +591,7 @@ export component LibraryGrid inherits Rectangle {
                             visible: idx < AppState.library-display.length;
                             item: AppState.library-display[idx];
                             width: card-w;
+                            height: card-h;
                             // No card ring while focus is in another zone (search, sort bar, alphabet scrubber, Back,
                             // the sidebar) — like every other grid screen.
                             focused: idx == AppState.library-focused

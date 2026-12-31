@@ -47,7 +47,7 @@
 //                         settings-focused (string key, "" = left pane), settings-section ("" = sidebar),
 //                         settings-focused-visual-index (scroll-to-view only)
 //   Server info           server-url (+ server-unencrypted), server-name, server-version, client-version
-//   Library grid          library-cols/-query/-header-focused/-sort (0-4)/-filter-unwatched/-filter-favorites/
+//   Library grid          library-cols (page-cols: the item pages')/-query/-header-focused/-sort (0-4)/-filter-unwatched/-filter-favorites/
 //                         -sort-focused/-sort-cursor/-back-focused/-scrubber-focused/-scrubber-cursor
 //                         (0=#, 1..26=A..Z)/-alpha-offsets (27)/-has-filters (false for Collections/Music)/
 //                         -music-view (0=Artists 1=Albums 2=Playlists); library-music-assistant (its entry
@@ -164,7 +164,8 @@
 //                         zoom(focused) for focused pictures; the room for it: zoom-pad(size) + row-h(card-h),
 //                         zoom-grow(size) (photo above its name), card-edge (the sidebar screens' left
 //                         edge, the grids' sides)
-//   Grids and pages       grid-gap, grid-h(count, card-h), grid-row-y(row, card-h) for the four card
+//   Grids and pages       grid-gap, grid-cols(room) / grid-card-w(room, cols) / poster-h(width), grid-letters,
+//                         grid-h(count, cols, card-h), grid-row-y(row, card-h) for the four card
 //                         grids; scroll-to(view, top, bottom, content): content-y showing a section whole
 //   Dashboard hero        settings-dashboard-hero ("off"/"band"/"background") + hero-background,
 //                         hero-a/-b + hero-front-a (crossfading layers), hero-active, hero-target(),
@@ -920,6 +921,8 @@ export global AppState {
     in-out property <string> library-query:             "";
     in-out property <int> library-query-cursor:      -1; // caret, see text_field.rs (-1 = end)
     in-out property <int> library-cols:              6;   // written by MainWindow on resize
+    // The same for the grids on item pages (artist, collection), which have no sidebar beside them.
+    in-out property <int> page-cols:                 6;
     // sort: 0=Name A–Z  1=Name Z–A  2=Year ↓  3=Year ↑  4=Random
     in-out property <int> library-sort:              0;
     in-out property <bool> library-filter-unwatched:  false;
@@ -2161,11 +2164,25 @@ export global AppState {
     // The grids keep it on all four sides.
     out property <length> card-edge: max(Theme.sp,
         ceil((glow-reach * focus-scale - (focus-line-width > 0px ? 0px : 3px)) / 1px) * 1px);
-    // The poster grids (library, Discover results, artist albums, collection): height of `count`
-    // cards in library-cols columns, and the top of a row.
+    // The poster grids (library, Discover results: library-cols; artist albums, collection: page-cols):
+    // as many cards of about card-min-w as fit in `room`, widened to fill it; the height of `count`
+    // cards, and the top of a row.
     out property <length> grid-gap: 14px;
-    public pure function grid-h(count: int, card-h: length) -> length {
-        floor((count + library-cols - 1) / library-cols) * (card-h + grid-gap) - grid-gap + 2 * card-edge
+    // Right of the library's cards: the letter strip (22px).
+    out property <length> grid-letters: max(card-edge, 22px + Theme.sp-xs);
+    out property <length> card-min-w: 145px * card-scale;
+    public pure function grid-cols(room: length) -> int {
+        max(2, floor((room + grid-gap) / (card-min-w + grid-gap)))
+    }
+    public pure function grid-card-w(room: length, cols: int) -> length {
+        floor((room + grid-gap) / cols / 1px) * 1px - grid-gap
+    }
+    // A poster of that width.
+    public pure function poster-h(width: length) -> length {
+        round(width * 224 / 145 / 1px) * 1px
+    }
+    public pure function grid-h(count: int, cols: int, card-h: length) -> length {
+        floor((count + cols - 1) / cols) * (card-h + grid-gap) - grid-gap + 2 * card-edge
     }
     public pure function grid-row-y(row: int, card-h: length) -> length {
         card-edge + row * (card-h + grid-gap)

@@ -463,7 +463,7 @@ pub(crate) fn handle_key(action: &crate::keys::Action, g: &AppState) -> bool {
         return handled;
     }
 
-    let cols = g.get_library_cols();
+    let cols = g.get_page_cols();
     let total = g.get_artist_albums().row_count() as i32;
 
     // ── Tracks (the folder's loose tracks, below the grid) ──────────────────────
@@ -808,7 +808,7 @@ mod tests {
         i_slint_backend_testing::init_no_event_loop();
         let w = crate::MainWindow::new().unwrap();
         let g = AppState::get(&w);
-        g.set_library_cols(4);
+        g.set_page_cols(4);
         // 6 albums (rows of 4 + 2), 3 loose tracks.
         g.set_artist_albums(cards(6));
         g.set_artist_tracks(tracks(3));

@@ -33,12 +33,12 @@ export component CollectionScreen inherits StackPage {
         AppState.collection-btn-focused = n;
     }
 
-    property <length> card-w: 145px * AppState.card-scale;
-    property <length> card-h: 224px * AppState.card-scale;
+    property <length> card-w: AppState.grid-card-w(root.width - 2 * AppState.card-edge, AppState.page-cols);
+    property <length> card-h: AppState.poster-h(card-w);
     // Keyboard scroll: the page follows the focused card's row or the Missing row (the header → the
     // top), from the laid-out positions, as on the artist page. root.height, not fl.height (SLINT.md).
     property <length> card-y: fl-container.y
-        + AppState.grid-row-y(floor(AppState.collection-focused / AppState.library-cols), card-h);
+        + AppState.grid-row-y(floor(AppState.collection-focused / AppState.page-cols), card-h);
     property <length> kb-y: AppState.collection-back-focused || AppState.collection-btn-focused >= 0 ? 0px
         : AppState.collection-missing-focused >= 0
         ? AppState.scroll-to(root.height, missing-anchor.y, coll-content.preferred-height, coll-content.preferred-height)
@@ -175,28 +175,29 @@ export component CollectionScreen inherits StackPage {
 
             // ── Member grid ───────────────────────────────────────────────────
             fl-container := Rectangle {
-                height: AppState.grid-h(AppState.collection-items.length, card-h);
+                height: AppState.grid-h(AppState.collection-items.length, AppState.page-cols, card-h);
                 horizontal-stretch: 1;
 
                 VerticalLayout {
                     padding: AppState.card-edge;
                     spacing: AppState.grid-gap;
 
-                    for row-idx in (AppState.collection-items.length + AppState.library-cols - 1) / AppState.library-cols: HorizontalLayout {
+                    for row-idx in (AppState.collection-items.length + AppState.page-cols - 1) / AppState.page-cols: HorizontalLayout {
                             // The focused card's row draws above the next one (its zoom reaches into the gap).
-                            z: floor(AppState.collection-focused / AppState.library-cols) == row-idx ? 1 : 0;
+                            z: floor(AppState.collection-focused / AppState.page-cols) == row-idx ? 1 : 0;
                         alignment: start;
                         spacing: AppState.grid-gap;
                         height: card-h;
 
-                        for col-idx in AppState.library-cols: MediaCard {
-                            property <int> idx: row-idx * AppState.library-cols + col-idx;
+                        for col-idx in AppState.page-cols: MediaCard {
+                            property <int> idx: row-idx * AppState.page-cols + col-idx;
                                 // Edge cards zoom inward so the grid's edges don't cut them off.
-                                zoom-anchor-x: col-idx == 0 ? 0 : col-idx == AppState.library-cols - 1 ? 1 : 0.5;
-                            zoom-anchor-y: row-idx == 0 ? 0 : row-idx == floor((AppState.collection-items.length - 1) / AppState.library-cols) ? 1 : 0.5;
+                                zoom-anchor-x: col-idx == 0 ? 0 : col-idx == AppState.page-cols - 1 ? 1 : 0.5;
+                            zoom-anchor-y: row-idx == 0 ? 0 : row-idx == floor((AppState.collection-items.length - 1) / AppState.page-cols) ? 1 : 0.5;
                             visible: idx < AppState.collection-items.length;
                             item: AppState.collection-items[idx];
                             width: card-w;
+                            height: card-h;
                             focused: idx == AppState.collection-focused && !AppState.collection-back-focused
                                 && AppState.collection-btn-focused < 0 && AppState.collection-missing-focused < 0;
                             clicked => {

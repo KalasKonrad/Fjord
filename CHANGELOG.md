@@ -56,6 +56,10 @@ are bumped together as one step, not separately.
 - Search opened with only the last search's results after it had been left
   with something in the search field.
 - Taking a song out of a shuffled queue shuffled the rest again.
+- The library's posters fill the screen's width at every card size: with small
+  cards a wide strip on the right stayed empty. And they have the right height:
+  with small cards the rows overlapped, with large ones they had big gaps. The
+  same in Discover's results, on an artist's page and in a collection.
 - Favorites did nothing in the music library, and its title said "All Artists"
   over albums and playlists too.
 

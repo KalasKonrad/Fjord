@@ -3259,6 +3259,17 @@ The dialog offers Home Assistant first, then password and token. A refused passw
 
 **Tested:** the crate against a stand-in server and browser (strangers at the port, an empty code, a sign-in the server doesn't know); the dialog's keys and giving up; pictures of the dialog. The user's server offers it and its login page answers. Not live-tested: a whole login, and the browser coming to the front.
 
+### Library grids: an empty strip on the right, rows over each other (2026-12-31, branch `release-0.6.0`)
+
+Reported from the HTPC: "massive space on the right side" in the library. Two old faults of the card size setting (2026-10-15), both invisible at Normal on a 1920 px window:
+
+- **At most ten columns.** `grid-cols()` clamped to 10, which is what fits at Normal. At Small 13 fit: 400 px stayed empty. Now there's no upper limit, and the cards are widened to fill what's left (`AppState.grid-card-w`), so the last column ends at the edge at any window width. The library keeps `grid-letters` free on the right for the letter strip, which the last column used to run into with a glow.
+- **Every card 224 px high.** The four grids gave `MediaCard` a width only, so its default height stayed, while the rows were as high as the scaled card: at Small each row lay over the 45 px below it, titles and all, at Extra large there were gaps. They pass `height: card-h` now; `card-h` comes from the card's width (`poster-h`).
+
+The artist and collection pages used the library's column count although no sidebar is beside them: they have `page-cols` now. `grid-h` takes the columns as an argument.
+
+**Tested:** a unit test over all card sizes and widths (less than a pixel per card left over), pictures drawn offscreen at Small, Normal and Extra large. Not live-tested.
+
 ### The whole Music Assistant library in the sidebar (2026-12-30, branch `release-0.6.0`)
 
 Second thing from the first try with a real account: signed in, all rows loaded, and the user still found "no music" and no way to browse or search. The rows are below Jellyfin's on Home → Music and hold 20–30 newest or last played each; Library → Music and its search box, where one looks for a library, only knew Jellyfin.

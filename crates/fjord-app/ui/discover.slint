@@ -172,9 +172,9 @@ component FilterChip inherits FocusGlow {
 }
 
 export component DiscoverScreen inherits Rectangle {
-    property <length> card-w: 145px * AppState.card-scale;
-    property <length> card-h: 224px * AppState.card-scale;
-    property <length> grid-content-height: AppState.grid-h(AppState.discover-results.length, card-h);
+    property <length> card-w: AppState.grid-card-w(root.width - 2 * AppState.card-edge, AppState.library-cols);
+    property <length> card-h: AppState.poster-h(card-w);
+    property <length> grid-content-height: AppState.grid-h(AppState.discover-results.length, AppState.library-cols, card-h);
     // root.height, not self.height: the grid and landing containers are conditionally mounted
     // in the VerticalLayout, and reading their own height in a tracked property is the
     // "Recursion detected" pattern (SLINT.md). 146px = 54 top bar + 52 search bar + 40 filter
@@ -495,6 +495,7 @@ export component DiscoverScreen inherits Rectangle {
                             visible: idx < AppState.discover-results.length;
                             item: AppState.discover-results[idx];
                             width: card-w;
+                            height: card-h;
                             focused: AppState.focused-section == 0 && !AppState.discover-header-focused && idx == AppState.discover-focused;
                             clicked => {
                                 AppState.focused-section = 0;

@@ -63,8 +63,8 @@ export component MediaCard inherits Rectangle {
 
     // Inset 3px on every side so the focus/press ring (flush with root, declared last)
     // has a gutter and doesn't bite into the poster/title. Use `padding`, NOT explicit
-    // x/y/width/height bindings on this layout: LibraryGrid gives MediaCard no explicit
-    // height, so root.height comes from the row layout's cache, and a child layout
+    // x/y/width/height bindings on this layout: a card without an explicit height takes
+    // root.height from the row layout's cache, and a child layout
     // binding that reads root.height feeds back into it → "Recursion detected" panic
     // (seen on the HTPC; an outset ring crashed the same way). `padding` is resolved
     // inside the layout cache. See SLINT.md.

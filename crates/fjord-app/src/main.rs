@@ -1612,6 +1612,26 @@ mod tests {
         assert_eq!(g.invoke_scroll_to(1000.0, 200.0, 600.0, 800.0), 0.0); // nothing to scroll
     }
 
+    /// A grid's cards fill its width, whatever the card size: less than a pixel per card is left.
+    #[test]
+    fn a_card_grid_fills_its_width() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = crate::MainWindow::new().unwrap();
+        let g = crate::AppState::get(&w);
+        for size in ["small", "normal", "large", "extra-large", "huge"] {
+            g.set_settings_card_size(size.into());
+            let least = g.get_card_min_w();
+            for room in [660.0, 1040.0, 1680.0, 2320.0, 3600.0] {
+                let cols = g.invoke_grid_cols(room);
+                let card = g.invoke_grid_card_w(room, cols);
+                let left = room - (cols as f32 * (card + 14.0) - 14.0);
+                assert!((0.0..cols as f32).contains(&left), "{size} {room}: {left}");
+                assert!(card >= least || cols == 2, "{size} {room}: {card}");
+                assert!(card < 1.6 * least, "{size} {room}: {card}");
+            }
+        }
+    }
+
     /// The card grids' room around the edge cards: one step without a glow, the glow's reach with
     /// one — and a grid is as high as its rows, however full the last one is.
     #[test]
@@ -1622,9 +1642,11 @@ mod tests {
         g.set_settings_focus_style("line".into());
         g.set_settings_focus_zoom("30".into());
         assert_eq!(g.get_card_edge(), 14.0);
-        g.set_library_cols(6);
-        assert_eq!(g.invoke_grid_h(7, 200.0), g.invoke_grid_h(12, 200.0));
-        assert_eq!(g.invoke_grid_h(12, 200.0), 2.0 * 200.0 + 14.0 + 2.0 * 14.0);
+        assert_eq!(g.invoke_grid_h(7, 6, 200.0), g.invoke_grid_h(12, 6, 200.0));
+        assert_eq!(
+            g.invoke_grid_h(12, 6, 200.0),
+            2.0 * 200.0 + 14.0 + 2.0 * 14.0
+        );
         assert_eq!(g.invoke_grid_row_y(1, 200.0), 14.0 + 200.0 + 14.0);
         g.set_settings_focus_style("line-glow".into());
         for level in ["faint", "soft", "strong", "very-strong"] {
