@@ -3277,6 +3277,42 @@ Tried on the HTPC, the first music area didn't convince: Music Assistant's rows 
 
 **Tested:** unit tests (the modes and what each shows, the keys through Search's rows and the list, songs from there on, own files once, the albums' artists); pictures drawn offscreen (Normal; Small with Large text as on the HTPC) with made-up names; read-only requests against the user's server for the counts and times above. Not live-tested.
 
+### Searching music: one search for all of it (2026-12-31, branch `release-0.6.0`)
+
+What the last log showed: the grid's search asked the server for the kind of the view that was open (a song's name typed in
+Artists found nothing), and each pause while typing sent another request. Spotify lets the server ask it twice in some
+seconds, ten results at a time, so four of those stood in line, the server gave the service up after 8 s and answered
+without it — and without saying so. The sidebar's Search asked for the person's own music the same way, so that waited too.
+
+What the server does with a search (2.11, read in its source and measured): `limit` 10 is one request to Spotify for all
+kinds together (~0.6 s), 20 and 30 are several (~2.5 s). A request goes on there after the client left, and its answer is
+kept, so the same words again are quick. `providers` picks who is asked; then the library isn't looked in at all and what
+the library has comes too — `Item::known_as` (the item's `provider_mappings`) tells which that is.
+
+- **`shelves.rs`: the whole library, kept.** The Music grid had loaded its lists view by view anyway; a search loads all five
+  (~2,000 names, 0.6 s, once; again only after a change). The person's own music is found in them with `matching.rs`, at
+  once, and never asked for.
+- **`find.rs`: the services.** One request at a time, always all kinds, only streaming services: 400 ms after the last letter
+  ten of each; when the words stay for 3 s, up to 30. What's typed while one is on its way is asked for after it, only the
+  last of it. Until the answer is there, what still fits of the one before stays. An answer that took 7.5 s and is empty is
+  one the server gave up on: asked again (it's quick by then), three times at most. The last 40 answers are kept, so back
+  and forth between two words asks nobody.
+- **"All" in the grid** (`grid.rs`, view 5, `library-former-view`): a search opens it whatever view was open, because the
+  words say what's meant, not the view. The library's best hundred, by how well they fit and then artist, album, song,
+  playlist, radio; behind them the services' — what's called that first, then every kind's first, every kind's second … as
+  they sorted them. It has no sorts and no Favorites; the other views have both and narrow the same answer without
+  another request. The empty field leads back to the view and sort it was begun in.
+- **`crate::search`**: the sidebar's Search on the same answers. Typos are looked at only when nothing fits anywhere — not in
+  the films, not in the own music, not at the services; otherwise a film that's just that came with songs that only look
+  like it. The focus follows its card when an answer changes the rows behind it.
+- Pictures of what a search shows are fetched 250 ms after the last change (`covers::fill_soon`): every letter shows other
+  cards.
+
+Measured at the real server with the new requests: library 0.6 s, a first answer 0.5–0.8 s, thirty of each 2.5 s.
+
+**Tested:** unit tests (the queue of requests, own and theirs, "All" with the real keys, Search's rows), read-only requests,
+pictures drawn offscreen. Not live-tested.
+
 ### Searching: what fits, and what first (2026-12-31, branch `release-0.6.0`)
 
 "culd we improve the search?" The last log showed why it was asked: two songs searched for in the grid's Artists view

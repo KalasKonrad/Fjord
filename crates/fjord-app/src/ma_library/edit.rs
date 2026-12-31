@@ -21,6 +21,12 @@ use crate::{AppState, CardItem, MainWindow, TrackItem, short_error, show_toast};
 pub(crate) fn favorite(ctx: &Ctx, address: &str, on: bool) {
     let (ctx2, address) = (ctx.clone(), address.to_string());
     let asked = address.clone();
+    let in_lists = |ctx: &Ctx, id: &str, on| {
+        if let Some(account) = ctx.account() {
+            account.shelves.lock().unwrap().favorite(id, on);
+        }
+    };
+    in_lists(ctx, &item_id(&address), on);
     ask(
         ctx,
         |account| async move {
@@ -34,7 +40,8 @@ pub(crate) fn favorite(ctx: &Ctx, address: &str, on: bool) {
                 Err(e) => {
                     warn!("music assistant favorite: {e:#}");
                     let text = format!("Couldn't update favorite — {}", short_error(&e));
-                    show_toast(ctx2.window, text);
+                    show_toast(ctx2.window.clone(), text);
+                    in_lists(&ctx2, &item_id(&address), !on);
                     !on
                 }
             };
@@ -138,7 +145,7 @@ pub(crate) fn library(ctx: &Ctx, address: &str, add: bool) {
             anyhow::ensure!(can, "it isn't only from a streaming service");
             account.client.remove_from_library(&item).await
         },
-        move |w, done| {
+        move |_, done| {
             let text = match (&done, add) {
                 (Ok(()), true) => "Added to your library".into(),
                 (Ok(()), false) => "Removed from your library".into(),
@@ -153,14 +160,7 @@ pub(crate) fn library(ctx: &Ctx, address: &str, add: bool) {
                 }
             };
             show_toast(ctx2.window.clone(), text);
-            // The library's lists follow by themselves (Event); what a search found is asked for again.
-            if done.is_ok() {
-                let g = AppState::get(w);
-                super::grid::search(&ctx2);
-                if g.get_show_browse() {
-                    super::search::find(&ctx2, &g.get_browse_query());
-                }
-            }
+            // The library's lists follow by themselves (Event), and what a search found with them.
         },
     );
 }

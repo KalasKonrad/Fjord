@@ -43,9 +43,12 @@ are bumped together as one step, not separately.
   songs, to scroll, sort and search, and your radio stations, AI Radio's shows
   with their host included.
 - **Search finds music, from your services too.** The search box over the music
-  library shows your own music at once and after it what Spotify and the others
-  have. Search in the sidebar shows films and shows, songs, artists, albums,
-  playlists and stations in rows.
+  library now finds everything at once: artists, albums, songs, playlists and
+  radio together under "All", what fits best first, and Artists, Albums, Songs …
+  narrow it down. Your own music is there while you type; what Spotify and the
+  others have follows about a second after you stop. Search in the sidebar works
+  the same way and shows films and shows, songs, artists, albums, playlists and
+  stations in rows.
 - **Where your music is from.** Covers of what a service like Spotify has say so,
   your own files' have no label. The list of songs, playlists and an artist's
   songs say it of each song ("Local · FLAC 16/44.1", "Spotify"), an album's page

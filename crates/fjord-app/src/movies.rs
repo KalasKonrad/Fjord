@@ -12,7 +12,8 @@
 //                                      grid (open_library ends browse.rs's grid wait; a Library
 //                                      entry's own music view; one server library's ids via
 //                                      libraries::ensure_view_ids) + Artists/Albums toggle; Music
-//                                      Assistant's entry has its lists from ma_library::grid
+//                                      Assistant's entry has its lists from ma_library::grid (its
+//                                      view of a search, "All", isn't kept in the config)
 //   spawn_library_fetch                the grid's list for a nav, once per session; also ws.rs's
 //                                      refresh after LibraryChanged
 //   spawn_movies_list_fetch            the movie list with or without posters (Discover needs only
@@ -341,6 +342,9 @@ pub(crate) fn wire_library(
                     let e = g.get_library_entries().row_data(i)?;
                     (e.nav == nav && e.music_view >= 0).then_some(e.music_view)
                 });
+                if let Some(w) = ww_ol.upgrade() {
+                    AppState::get(&w).set_library_former_view(-1);
+                }
                 // Songs and Radio are only there with Music Assistant's lists.
                 let views: Vec<i32> = ww_ol
                     .upgrade()
@@ -380,15 +384,15 @@ pub(crate) fn wire_library(
                     if nav == 4 {
                         g.set_library_music_view(music_view);
                     }
-                    browse::refresh_library_display(&w);
-                    // One of the server's libraries: its own items' ids (libraries.rs).
-                    crate::libraries::ensure_view_ids(&g, &state_ol, ww_ol.clone(), &rth_ol);
                     if g.get_library_music_assistant() {
                         let ctx = crate::ma_library::Ctx::new(&state_ol, &ww_ol, &rth_ol);
                         crate::ma_library::grid::opened(&ctx);
-                        crate::ma_library::grid::search(&ctx);
+                        browse::refresh_library_display(&w);
                         return;
                     }
+                    browse::refresh_library_display(&w);
+                    // One of the server's libraries: its own items' ids (libraries.rs).
+                    crate::libraries::ensure_view_ids(&g, &state_ol, ww_ol.clone(), &rth_ol);
                 }
             }
             spawn_library_fetch(nav, Arc::clone(&state_ol), ww_ol.clone(), rth_ol.clone());
@@ -401,6 +405,19 @@ pub(crate) fn wire_library(
         let ww_mv = window.as_weak();
         let rth_mv = rt.handle().clone();
         AppState::get(&window).on_library_music_view_changed(move |view| {
+            // What a search found, of every kind: neither a view to come back to nor sorted.
+            if view == crate::ma_library::grid::ALL {
+                if let Some(w) = ww_mv.upgrade() {
+                    let g = AppState::get(&w);
+                    g.set_library_music_view(view);
+                    g.set_library_focused(0);
+                    g.set_library_focused_row(0);
+                    let ctx = crate::ma_library::Ctx::new(&state_mv, &ww_mv, &rth_mv);
+                    crate::ma_library::grid::opened(&ctx);
+                    browse::refresh_library_display(&w);
+                }
+                return;
+            }
             {
                 let mut s = state_mv.lock().unwrap();
                 let cp = s.config.active_mut();
@@ -416,15 +433,14 @@ pub(crate) fn wire_library(
                     g.set_library_sort(sort_val as i32);
                     g.set_library_focused(0);
                     g.set_library_focused_row(0);
-                    browse::refresh_library_display(&w);
-                    crate::libraries::ensure_view_ids(&g, &state_mv, ww_mv.clone(), &rth_mv);
                     if g.get_library_music_assistant() {
                         let ctx = crate::ma_library::Ctx::new(&state_mv, &ww_mv, &rth_mv);
                         crate::ma_library::grid::opened(&ctx);
-                        // The same words, now for this kind.
-                        crate::ma_library::grid::search(&ctx);
+                        browse::refresh_library_display(&w);
                         return;
                     }
+                    browse::refresh_library_display(&w);
+                    crate::libraries::ensure_view_ids(&g, &state_mv, ww_mv.clone(), &rth_mv);
                 }
             }
             // Trigger a fetch of the other data source if not yet done.

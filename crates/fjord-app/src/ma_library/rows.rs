@@ -1,7 +1,8 @@
 // ── fjord-app · ma_library/rows.rs ───────────────────────────────────────────
 //   Music Assistant's rows on the Music page: what was played last, playlists, favorites, new albums and
 //   songs, artists, radio stations. New albums are also Home's music row while all music is from there.
-//   Card / card_items   an item as a card (any thread) → CardItem, with the picture that's known already;
+//   Card / card_items   an item as a card (any thread) → CardItem, with the picture that's known already
+//                       (cards_and_wanted: which pictures are missing is the caller's);
 //                       a cover has a badge only for a service's things, a list says it of each (origin.rs)
 //   Place               rows, the library's grid or its list of songs: how large the pictures are, and which
 //                       cards get them
@@ -62,6 +63,8 @@ pub(super) struct Card {
     /// Where it's from: in a list, and on a cover.
     pub label: String,
     pub badge: String,
+    /// `Item::known_as`
+    pub known_as: Vec<String>,
     /// A song's.
     pub album: String,
     pub length: String,
@@ -90,6 +93,7 @@ impl Card {
             cover: item.cover.clone(),
             label: origins.label(item),
             badge: origins.badge(item),
+            known_as: item.known_as.clone(),
             album: match &item.album {
                 Some(album) if song => album.title(),
                 _ => String::new(),
@@ -118,6 +122,18 @@ pub(super) fn card_items(
     cards: Vec<Card>,
     place: Place,
 ) -> ModelRc<CardItem> {
+    let (model, wanted) = cards_and_wanted(account, old, cards, place);
+    covers::fill(ctx, account, wanted, place);
+    model
+}
+
+/// The same, and what the caller is to fetch: card id → cover.
+pub(super) fn cards_and_wanted(
+    account: &Account,
+    old: &ModelRc<CardItem>,
+    cards: Vec<Card>,
+    place: Place,
+) -> (ModelRc<CardItem>, Vec<(String, String)>) {
     let mut wanted = Vec::new();
     let fresh = cards
         .into_iter()
@@ -153,9 +169,7 @@ pub(super) fn card_items(
             }
         })
         .collect();
-    let model = crate::apply_cards_preserving_identity(old, fresh);
-    covers::fill(ctx, account, wanted, place);
-    model
+    (crate::apply_cards_preserving_identity(old, fresh), wanted)
 }
 
 type Get = fn(&AppState) -> ModelRc<CardItem>;

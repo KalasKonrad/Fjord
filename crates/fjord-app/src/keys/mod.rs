@@ -474,11 +474,16 @@ pub(crate) fn settle(slots: &slint::ModelRc<crate::ZoneSlot>, focused: i32) -> i
         .map_or(focused, |s| s.id)
 }
 
-// Returns the sort-bar cursor position that lands on the currently active sort pill.
-// For Music (nav=4) view pills occupy cursor 0-1, so sort pills start at offset 2.
+// Returns the sort-bar cursor position that lands on the currently active sort pill, or on the view
+// where nothing is sorted.
 fn sort_bar_init_cursor(g: &crate::AppState) -> i32 {
-    // The views are left of the sorts.
-    g.get_library_views().row_count() as i32 + g.get_library_sort()
+    let views = g.get_library_views();
+    if g.get_library_sortable() {
+        // The views are left of the sorts.
+        return views.row_count() as i32 + g.get_library_sort();
+    }
+    let shown = g.get_library_music_view();
+    views.iter().position(|v| v.id == shown).unwrap_or(0) as i32
 }
 
 fn nav_to(window: &crate::MainWindow, nav: i32) {

@@ -5,7 +5,7 @@
 //                      grid (the search field when it's empty), building a waiting grid first. Back, the Back button and Left at a
 //                      row's start (not held) return to the sidebar; the grid stays shown. Enter on a
 //                      card → library-activate (browse.rs). The bar's cursor counts the views
-//                      (AppState.library-views), the five sorts, then the filters
+//                      (AppState.library-views), then — while library-sortable — the five sorts and the filters
 //   to_sidebar         the keys back to the grid's sidebar entry
 // ─────────────────────────────────────────────────────────────────────────────
 use super::*;
@@ -85,15 +85,17 @@ pub(crate) fn dispatch_library(action: &Action, repeat: bool, g: &crate::AppStat
             }
             Action::Right => {
                 let c = g.get_library_sort_cursor();
-                let filters = if g.get_active_nav() == 4 {
-                    1 // Favorites
-                } else if g.get_library_has_filters() {
-                    2 // Unwatched, Favorites
-                } else {
+                let sorts = if !g.get_library_sortable() {
                     0
+                } else if g.get_active_nav() == 4 {
+                    5 + 1 // Favorites
+                } else if g.get_library_has_filters() {
+                    5 + 2 // Unwatched, Favorites
+                } else {
+                    5
                 };
                 let views = g.get_library_views().row_count() as i32;
-                if c < views + 4 + filters {
+                if c + 1 < views + sorts {
                     g.set_library_sort_cursor(c + 1);
                 } else if g.get_library_sort() == 0 && g.get_library_query().is_empty() {
                     // Right past last pill when sorted A-Z: enter the alphabet scrubber.

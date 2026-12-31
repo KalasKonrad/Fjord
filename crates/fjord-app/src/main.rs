@@ -80,6 +80,7 @@ mod prewarm;
 mod profile;
 mod profile_edit;
 mod screensaver;
+mod search;
 mod season;
 mod secrets;
 mod seerr_auth;

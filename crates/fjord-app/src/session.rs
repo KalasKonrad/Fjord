@@ -270,6 +270,7 @@ pub(crate) fn reset_session_state(
         g.set_all_albums(items_to_model(&[], &std::collections::HashSet::new()));
         g.set_all_playlists(items_to_model(&[], &std::collections::HashSet::new()));
         g.set_library_music_view(0);
+        g.set_library_former_view(-1);
         g.set_recently_added_collections(items_to_model(&[], &std::collections::HashSet::new()));
         g.set_unwatched_collections(items_to_model(&[], &std::collections::HashSet::new()));
         g.set_recently_added_albums(items_to_model(&[], &std::collections::HashSet::new()));

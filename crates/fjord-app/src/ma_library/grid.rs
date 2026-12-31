@@ -3,131 +3,82 @@
 //   sorting and search: behind the sidebar's Music while all music is from there (AppState.music-one),
 //   else behind an entry of its own (libraries.rs).
 //   VIEW_ID        that entry's library-view-id
-//   SHELVES / cards  a view's list (Artists, Albums, Playlists, Songs, Radio: AppState.ma-all-*)
-//   with_album_artists  the server's artists are only those of songs: the others of the person's own files
-//   Shelf / Shelves  what's known of each list: loading, loaded, changed meanwhile, failed; its note is
-//                  what the empty grid says (AppState.ma-library-note)
-//   opened         the grid or another of its views shows: its list is asked for once, again after a change
-//   changed        the library changed on the server: the shown list at once, the others when they show
-//   search         what the music services have for the words in the grid's search field, for the view
-//                  that shows (AppState.ma-library-more; the grid ends with it)
+//   VIEWS / cards  a view's list (Artists, Albums, Playlists, Songs, Radio: AppState.ma-all-*), drawn from
+//                  shelves.rs when it shows
+//   ALL            the view a search opens: whatever fits best, of every kind (ma-library-found), and what the
+//                  services have besides; the other views narrow it. The view before comes back with an
+//                  empty field (library-former-view)
+//   opened         the grid or another of its views shows: its lists are asked for, and what a search there finds
+//   typed          the words in the search field changed: also opens and leaves ALL
+//   came / found   a list, or an answer from the services, is here: the grid follows (shelves.rs, find.rs)
+//   best / theirs  the order in ALL: how well it fits; for the services theirs, all kinds in turn
 //   clear          the account is gone
 // ─────────────────────────────────────────────────────────────────────────────
-use std::collections::HashSet;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 
-use fjord_music_assistant::api::Listing;
-use fjord_music_assistant::items::{Item, Kind, Source};
+use fjord_music_assistant::items::Kind;
 use slint::{Global, Model, ModelRc};
-use tracing::debug;
 
-use super::rows::{Card, Place, SETTLES, card_items};
-use super::{Account, Ctx, ask, is_current};
-use crate::{AppState, CardItem, short_error, show_toast};
+use super::find;
+use super::rows::{Card, Place, cards_and_wanted};
+use super::shelves::{self, Hits, KINDS};
+use super::{Account, Ctx, covers};
+use crate::matching::{self, Query, Typos};
+use crate::{AppState, CardItem, MainWindow, show_toast};
 
 pub(crate) const VIEW_ID: &str = "ma:library";
 
-/// The grid draws a card for each; the list of songs only what's in view.
-const MOST_CARDS: u32 = 3000;
-const MOST_SONGS: u32 = 20_000;
-/// The server's name for the artist of an album that has none.
-const UNKNOWN: &str = "[unknown]";
-/// Of what the services have for a search.
-const MORE: u32 = 30;
+/// AppState.library-music-view; the others are KINDS.
+pub(crate) const ALL: i32 = 5;
+/// So many of the library's own are shown there; how many there are is said above them.
+const BEST: usize = 100;
 
 type Get = fn(&AppState) -> ModelRc<CardItem>;
 type Set = fn(&AppState, ModelRc<CardItem>);
 
-/// By AppState.library-music-view.
-const SHELVES: [(Kind, Get, Set); 5] = [
+/// By KINDS.
+const VIEWS: [(Get, Set); 5] = [
+    (|g| g.get_ma_all_artists(), |g, m| g.set_ma_all_artists(m)),
+    (|g| g.get_ma_all_albums(), |g, m| g.set_ma_all_albums(m)),
     (
-        Kind::Artist,
-        |g| g.get_ma_all_artists(),
-        |g, m| g.set_ma_all_artists(m),
-    ),
-    (
-        Kind::Album,
-        |g| g.get_ma_all_albums(),
-        |g, m| g.set_ma_all_albums(m),
-    ),
-    (
-        Kind::Playlist,
         |g| g.get_ma_all_playlists(),
         |g, m| g.set_ma_all_playlists(m),
     ),
-    (
-        Kind::Track,
-        |g| g.get_ma_all_songs(),
-        |g, m| g.set_ma_all_songs(m),
-    ),
-    (
-        Kind::Radio,
-        |g| g.get_ma_all_radios(),
-        |g, m| g.set_ma_all_radios(m),
-    ),
+    (|g| g.get_ma_all_songs(), |g, m| g.set_ma_all_songs(m)),
+    (|g| g.get_ma_all_radios(), |g, m| g.set_ma_all_radios(m)),
 ];
 
-#[derive(Default)]
-struct Shelf {
-    loading: bool,
-    /// Loaded, and nothing changed since.
-    current: bool,
-    /// Something changed while it loaded.
-    again: bool,
-    /// Why it couldn't be loaded.
-    failed: Option<String>,
+/// None = ALL.
+fn view(g: &AppState) -> Option<usize> {
+    let view = usize::try_from(g.get_library_music_view()).unwrap_or(0);
+    (view < KINDS.len()).then_some(view)
 }
 
-impl Shelf {
-    /// It's to be asked for now.
-    fn begin(&mut self) -> bool {
-        !self.current && !std::mem::replace(&mut self.loading, true)
-    }
-
-    /// The answer is there; true = it's old already.
-    fn end(&mut self, failed: Option<String>) -> bool {
-        let again = std::mem::take(&mut self.again);
-        self.loading = false;
-        self.current = failed.is_none() && !again;
-        self.failed = failed;
-        again
-    }
-
-    fn changed(&mut self) {
-        self.current = false;
-        self.again = self.loading;
-    }
-
-    /// What the grid says while it's empty.
-    fn note(&self) -> String {
-        match &self.failed {
-            _ if self.loading => "Loading…".into(),
-            Some(why) => format!("Couldn't load it — {why}"),
-            None => "Nothing here yet".into(),
-        }
-    }
+fn shown(g: &AppState) -> bool {
+    g.get_show_library() && g.get_library_music_assistant()
 }
 
-/// An account's, by AppState.library-music-view.
-#[derive(Default)]
-pub(super) struct Shelves {
-    shelves: [Shelf; 5],
-    /// A change was heard of, and the shown list is about to be asked for again.
-    settling: bool,
+/// The grid shows what a search found, of every kind.
+pub(crate) fn shows_all(g: &AppState) -> bool {
+    g.get_library_music_assistant() && view(g).is_none()
 }
 
-fn view(g: &AppState) -> usize {
-    g.get_library_music_view().clamp(0, 4) as usize
+/// The grid shows this list, or something found in it.
+pub(super) fn shows(g: &AppState, shelf: usize) -> bool {
+    shown(g) && view(g).is_none_or(|v| v == shelf)
 }
 
 /// The view's cards, as the server gave them (browse::refresh_library_display sorts them).
 pub(crate) fn cards(g: &AppState) -> ModelRc<CardItem> {
-    SHELVES[view(g)].1(g)
+    match view(g) {
+        Some(view) => VIEWS[view].0(g),
+        None => g.get_ma_library_found(),
+    }
 }
 
 pub(super) fn models(g: &AppState) -> Vec<ModelRc<CardItem>> {
-    let mut all: Vec<_> = SHELVES.iter().map(|(_, get, _)| get(g)).collect();
+    let mut all: Vec<_> = VIEWS.iter().map(|(get, _)| get(g)).collect();
+    all.push(g.get_ma_library_found());
     all.push(g.get_ma_library_more());
     if g.get_library_music_assistant() {
         all.push(g.get_library_display());
@@ -142,38 +93,8 @@ fn place(kind: Kind) -> Place {
     }
 }
 
-fn shown(g: &AppState) -> bool {
-    g.get_show_library() && g.get_library_music_assistant()
-}
-
-fn push_note(g: &AppState, account: &Account) {
-    let note = account.shelves.lock().unwrap().shelves[view(g)].note();
-    g.set_ma_library_note(note.into());
-}
-
-/// The artists with the ones only named on albums of the person's own files. The server lists the
-/// artists of songs alone; Jellyfin lists these too, and their music is there. They show an album's
-/// picture where they have none.
-fn with_album_artists(artists: Vec<Item>, albums: Vec<Item>, sources: &[Source]) -> Vec<Item> {
-    let own_files = |album: &Item| {
-        let own = |s: &Source| !s.streaming && album.services.contains(&s.domain);
-        sources.iter().any(own)
-    };
-    let name = |i: &Item| i.name.to_lowercase();
-    let mut known: HashSet<String> = artists.iter().map(name).collect();
-    let mut all = artists;
-    for album in albums.into_iter().filter(own_files) {
-        for mut artist in album.artists {
-            if artist.in_library() && artist.name != UNKNOWN && known.insert(name(&artist)) {
-                artist.cover = artist.cover.or_else(|| album.cover.clone());
-                all.push(artist);
-            }
-        }
-    }
-    all
-}
-
-/// UI thread.
+// ── opened ────────────────────────────────────────────────────────────────────
+/// The grid's models for what it shows now; the caller refreshes the grid (UI thread).
 pub(crate) fn opened(ctx: &Ctx) {
     let (Some(w), Some(account)) = (ctx.window.upgrade(), ctx.account()) else {
         return;
@@ -182,175 +103,202 @@ pub(crate) fn opened(ctx: &Ctx) {
     if !shown(&g) {
         return;
     }
-    let view = view(&g);
-    let (kind, get, set) = SHELVES[view];
-    let wanted = account.shelves.lock().unwrap().shelves[view].begin();
-    push_note(&g, &account);
-    if !wanted {
-        return;
+    match view(&g) {
+        Some(view) => {
+            shelves::load(ctx, &account, view);
+            draw(ctx, &account, &g, view);
+        }
+        None => shelves::load_all(ctx, &account),
     }
-    let (ctx2, account2) = (ctx.clone(), Arc::clone(&account));
-    ask(
-        ctx,
-        move |account| async move {
-            let everything = Listing {
-                favorites: false,
-                sort: None,
-                limit: match kind {
-                    Kind::Track => MOST_SONGS,
-                    _ => MOST_CARDS,
-                },
-            };
-            if kind != Kind::Artist {
-                return account.client.library(kind, everything).await;
-            }
-            let (artists, albums) = tokio::join!(
-                account.client.library(kind, everything),
-                account.client.library(Kind::Album, everything)
-            );
-            let sources = account.sources.lock().unwrap().clone();
-            Ok(with_album_artists(artists?, albums?, &sources))
-        },
-        move |w, answer| {
-            let why = answer.as_ref().err().map(short_error);
-            let again = account2.shelves.lock().unwrap().shelves[view].end(why.clone());
-            let g = AppState::get(w);
-            match answer {
-                Ok(items) => {
-                    debug!("music assistant library: {} {kind:?}(s)", items.len());
-                    let origins = account2.origins();
-                    let cards = items.iter().map(|i| Card::new(i, &origins)).collect();
-                    let cards = card_items(&ctx2, &account2, &get(&g), cards, place(kind));
-                    set(&g, cards);
-                }
-                // An empty grid says it itself.
-                Err(_) if get(&g).row_count() > 0 => show_toast(
-                    ctx2.window.clone(),
-                    format!("Couldn't load your music — {}", why.unwrap_or_default()),
-                ),
-                Err(_) => {}
-            }
-            push_note(&g, &account2);
-            if shown(&g) && self::view(&g) == view {
-                crate::browse::refresh_library_in_place(w);
-            }
-            // Another view was opened meanwhile, or this one is old already.
-            if again || self::view(&g) != view {
-                opened(&ctx2);
-            }
-        },
+    find::want(ctx, &account, &g.get_library_query());
+    put_found(ctx, &account, &g);
+}
+
+/// The view's list as the shelf has it now.
+fn draw(ctx: &Ctx, account: &Arc<Account>, g: &AppState, view: usize) {
+    let cards = {
+        let mut known = account.shelves.lock().unwrap();
+        let shelf = &mut known.shelves[view];
+        g.set_ma_library_note(shelf.note().into());
+        if std::mem::replace(&mut shelf.drawn, true) {
+            return;
+        }
+        Vec::clone(&shelf.cards)
+    };
+    let (get, set) = VIEWS[view];
+    let place = place(KINDS[view]);
+    set(
+        g,
+        super::rows::card_items(ctx, account, &get(g), cards, place),
     );
 }
 
-/// Something in the library changed, or could have while the connection was gone (UI thread).
-pub(super) fn changed(ctx: &Ctx, account: &Arc<Account>) {
-    {
-        let mut known = account.shelves.lock().unwrap();
-        known.shelves.iter_mut().for_each(Shelf::changed);
-        if std::mem::replace(&mut known.settling, true) {
-            return;
+/// That list is here, or `why` it isn't.
+pub(super) fn came(ctx: &Ctx, w: &MainWindow, shelf: usize, why: Option<String>) {
+    let g = AppState::get(w);
+    let Some(account) = ctx.account().filter(|_| shows(&g, shelf)) else {
+        return;
+    };
+    if let Some(view) = view(&g) {
+        draw(ctx, &account, &g, view);
+        // An empty grid says it itself.
+        if let Some(why) = why.filter(|_| VIEWS[view].0(&g).row_count() > 0) {
+            let text = format!("Couldn't load your music — {why}");
+            show_toast(ctx.window.clone(), text);
         }
     }
-    let (ctx, account) = (ctx.clone(), Arc::clone(account));
-    ctx.rt.clone().spawn(async move {
-        tokio::time::sleep(SETTLES).await;
-        let _ = slint::invoke_from_event_loop(move || {
-            account.shelves.lock().unwrap().settling = false;
-            if is_current(&ctx.state, &account) {
-                opened(&ctx);
-            }
-        });
-    });
+    found(ctx, w);
 }
 
 pub(super) fn clear(g: &AppState) {
-    for (_, _, set) in SHELVES {
+    for (_, set) in VIEWS {
         set(g, ModelRc::default());
     }
     g.set_ma_library_note("".into());
-    no_more(g);
+    nothing_found(g);
 }
 
 // ── search ────────────────────────────────────────────────────────────────────
-/// Nothing from the services (the words are gone, or too few).
-fn no_more(g: &AppState) {
+fn nothing_found(g: &AppState) {
+    if g.get_ma_library_found().row_count() > 0 {
+        g.set_ma_library_found(ModelRc::default());
+    }
     if g.get_ma_library_more().row_count() > 0 {
         g.set_ma_library_more(ModelRc::default());
     }
     g.set_ma_more_note("".into());
 }
 
-/// The words in the grid's search field changed, or its view: what the services have for them comes
-/// behind the library's own once typing pauses. Until then what they had for the words before stays.
-pub(crate) fn search(ctx: &Ctx) {
-    let Some(w) = ctx.window.upgrade() else {
-        return;
-    };
-    let g = AppState::get(&w);
-    let words = |g: &AppState| super::search::words(&g.get_library_query()).to_string();
-    let wanted = words(&g);
-    let account = ctx.account().filter(|_| shown(&g));
-    let turn = account
-        .as_ref()
-        .map(|a| a.more_turn.fetch_add(1, Ordering::SeqCst) + 1);
-    let (Some(account), Some(turn)) = (account, turn) else {
-        no_more(&g);
-        return;
-    };
-    if wanted.chars().count() < super::search::LEAST {
-        no_more(&g);
+/// The words in the grid's search field changed; the caller refreshes the grid.
+pub(crate) fn typed(ctx: &Ctx, w: &MainWindow) {
+    let g = AppState::get(w);
+    if !shown(&g) {
         return;
     }
-    let view = view(&g);
-    let kind = SHELVES[view].0;
-    g.set_ma_more_note("Searching your music services…".into());
-    let (ctx2, asked) = (ctx.clone(), wanted.clone());
-    ask(
-        ctx,
-        move |account| async move {
-            tokio::time::sleep(super::search::SETTLES).await;
-            if account.more_turn.load(Ordering::SeqCst) != turn {
-                return Ok(None);
-            }
-            let found = account.search(&asked, &[kind], MORE).await?;
-            Ok(Some(found))
-        },
-        move |w, found| {
-            let g = AppState::get(w);
-            if account.more_turn.load(Ordering::SeqCst) != turn
-                || !shown(&g)
-                || self::view(&g) != view
-                || words(&g) != wanted
-            {
-                return;
-            }
-            let mut found = match found {
-                Ok(Some(found)) => found,
-                Ok(None) => return,
-                Err(e) => {
-                    no_more(&g);
-                    let note = format!("Couldn't search your music services — {}", short_error(&e));
-                    g.set_ma_more_note(note.into());
-                    crate::browse::refresh_library_in_place(w);
-                    return;
-                }
+    let searches = !g.get_library_query().trim().is_empty();
+    let former = g.get_library_former_view();
+    let to = if searches && former < 0 {
+        g.set_library_former_view(g.get_library_music_view());
+        Some(ALL)
+    } else if !searches && former >= 0 {
+        g.set_library_former_view(-1);
+        view(&g).is_none().then_some(former)
+    } else {
+        None
+    };
+    if let Some(view) = to {
+        g.set_library_music_view(view);
+        if view != ALL {
+            let sort = ctx.state.lock().unwrap().config.active().music_sort(view);
+            g.set_library_sort(sort.into());
+        }
+        g.set_library_focused(0);
+        g.set_library_focused_row(0);
+    }
+    opened(ctx);
+}
+
+/// The services answered (or a list came).
+pub(super) fn found(ctx: &Ctx, w: &MainWindow) {
+    let g = AppState::get(w);
+    if let Some(account) = ctx.account().filter(|_| shown(&g)) {
+        put_found(ctx, &account, &g);
+        crate::browse::refresh_library_in_place(w);
+    }
+}
+
+fn put_found(ctx: &Ctx, account: &Arc<Account>, g: &AppState) {
+    let words = g.get_library_query();
+    if words.trim().is_empty() {
+        nothing_found(g);
+        return;
+    }
+    let mut found = find::found(account, &words, Typos::None);
+    if !found.fits {
+        found = find::found(account, &words, Typos::Allowed);
+    }
+    g.set_ma_more_note(found.state.note().into());
+    let (own, more, place) = match view(g) {
+        Some(view) => {
+            let more = std::mem::take(&mut found.theirs[view]);
+            // A list has no pictures.
+            let place = match place(KINDS[view]) {
+                Place::List => Place::List,
+                _ => Place::Rows,
             };
-            let mut items = found.take(kind);
-            items.retain(|i| !i.in_library());
-            debug!("music assistant library: {} more {kind:?}(s)", items.len());
-            account.remember(&items);
-            let origins = account.origins();
-            let cards = items.iter().map(|i| Card::new(i, &origins)).collect();
-            let old = g.get_ma_library_more();
-            let place = match place(kind) {
-                Place::Grid => Place::Rows,
-                other => other,
-            };
-            g.set_ma_library_more(card_items(&ctx2, &account, &old, cards, place));
-            g.set_ma_more_note("".into());
-            crate::browse::refresh_library_in_place(w);
-        },
-    );
+            (Vec::new(), more, place)
+        }
+        None => {
+            g.set_library_found(found.own.iter().map(Hits::len).sum::<usize>() as i32);
+            let theirs = theirs(&Query::new(&words), found.theirs);
+            (best(&found.own), theirs, Place::Rows)
+        }
+    };
+    let (own, mut wanted) = cards_and_wanted(account, &g.get_ma_library_found(), own, place);
+    let (more, pictures) = cards_and_wanted(account, &g.get_ma_library_more(), more, place);
+    g.set_ma_library_found(own);
+    g.set_ma_library_more(more);
+    wanted.extend(pictures);
+    covers::fill_soon(ctx, account, wanted, place);
+}
+
+/// "Song · An Artist": what it is, among things of every kind.
+fn named(kind: Kind, card: &Card) -> Card {
+    let what = match kind {
+        Kind::Artist => "Artist",
+        Kind::Album => "Album",
+        Kind::Playlist => "Playlist",
+        Kind::Radio => "Radio",
+        Kind::Track | Kind::Other => "Song",
+    };
+    let by = Some(card.subtitle.as_str()).filter(|s| !s.is_empty());
+    Card {
+        subtitle: std::iter::once(what)
+            .chain(by)
+            .collect::<Vec<_>>()
+            .join(" · "),
+        ..card.clone()
+    }
+}
+
+/// How the kinds follow each other where they fit as well.
+fn turn(kind: Kind) -> usize {
+    let order = [
+        Kind::Artist,
+        Kind::Album,
+        Kind::Track,
+        Kind::Playlist,
+        Kind::Radio,
+    ];
+    order.iter().position(|k| *k == kind).unwrap_or(0)
+}
+
+/// Of the library's own: what fits best first, whatever it is.
+fn best(own: &[Hits; 5]) -> Vec<Card> {
+    let mut all: Vec<(u32, usize, Kind, &Card)> = Vec::new();
+    for (kind, hits) in KINDS.into_iter().zip(own) {
+        all.extend(hits.best(BEST).map(|(rank, c)| (rank, turn(kind), kind, c)));
+    }
+    all.sort_by_key(|(rank, turn, ..)| (*rank, *turn));
+    let some = all.into_iter().take(BEST);
+    some.map(|(.., kind, card)| named(kind, card)).collect()
+}
+
+/// Of the services': what's called that first, then each kind's first, each kind's second … — they sorted
+/// them themselves.
+fn theirs(query: &Query, theirs: [Vec<Card>; 5]) -> Vec<Card> {
+    let mut all: Vec<(bool, usize, usize, Card)> = Vec::new();
+    for (kind, cards) in KINDS.into_iter().zip(theirs) {
+        let mut called: Vec<bool> = vec![false; cards.len()];
+        for (rank, i) in matching::ranks(query, &cards, Typos::None) {
+            called[i] = rank <= matching::BEGINS;
+        }
+        for (i, (card, called)) in cards.iter().zip(called).enumerate() {
+            all.push((!called, i, turn(kind), named(kind, card)));
+        }
+    }
+    all.sort_by_key(|(other, i, turn, _)| (*other, *i, *turn));
+    all.into_iter().map(|(.., card)| card).collect()
 }
 
 #[cfg(test)]
@@ -379,41 +327,6 @@ mod tests {
     fn shows(g: &AppState) -> Vec<String> {
         let shown = g.get_library_display();
         shown.iter().map(|c| c.title.into()).collect()
-    }
-
-    #[test]
-    fn an_albums_artist_is_an_artist_too() {
-        let artist = |name: &str, provider: &str| Item {
-            name: name.into(),
-            provider: provider.into(),
-            ..Default::default()
-        };
-        let album = |by: &[&str], service: &str| Item {
-            artists: by.iter().map(|n| artist(n, "library")).collect(),
-            services: vec![service.into()],
-            cover: Some("the album's".into()),
-            ..Default::default()
-        };
-        let source = |domain: &str, streaming| Source {
-            domain: domain.into(),
-            available: true,
-            streaming,
-            songs: true,
-        };
-        let mut theirs = album(&["One", "Two"], "jellyfin");
-        theirs.artists.push(artist("At a service", "spotify"));
-        let all = with_album_artists(
-            vec![artist("one", "library")],
-            vec![
-                theirs,
-                album(&["TWO", UNKNOWN], "jellyfin"),
-                album(&["Three"], "spotify"),
-            ],
-            &[source("jellyfin", false), source("spotify", true)],
-        );
-        let names: Vec<_> = all.iter().map(|a| a.name.as_str()).collect();
-        assert_eq!(names, ["one", "Two"]);
-        assert_eq!(all[1].cover.as_deref(), Some("the album's"));
     }
 
     /// app_state.slint names the entry's id itself; while all music is from there, Music is it too.
@@ -446,35 +359,14 @@ mod tests {
         assert!(!g.get_library_music_assistant());
         // Every view has its list.
         g.set_active_nav(4);
-        for (i, (_, _, set)) in SHELVES.iter().enumerate() {
+        for (i, (_, set)) in VIEWS.iter().enumerate() {
             set(&g, cards(&[(&i.to_string(), "", false)]));
         }
-        for i in 0..SHELVES.len() {
+        for i in 0..VIEWS.len() {
             g.set_library_music_view(i as i32);
             let title = super::cards(&g).row_data(0).unwrap().title;
             assert_eq!(title, i.to_string().as_str());
         }
-    }
-
-    /// One request at a time, another one only for what changed; the note says what's going on.
-    #[test]
-    fn a_list_is_asked_for_once() {
-        let mut shelf = Shelf::default();
-        assert!(shelf.begin());
-        assert!(!shelf.begin(), "it loads already");
-        assert_eq!(shelf.note(), "Loading…");
-        assert!(!shelf.end(None));
-        assert!(shelf.note().starts_with("Nothing here"));
-        assert!(!shelf.begin(), "nothing changed");
-        shelf.changed();
-        assert!(shelf.begin());
-        shelf.changed();
-        assert!(shelf.end(None), "it changed while it loaded");
-        assert!(shelf.begin());
-        assert!(!shelf.end(Some("no answer".into())));
-        assert_eq!(shelf.note(), "Couldn't load it — no answer");
-        assert!(shelf.begin(), "tried again when it shows again");
-        assert_eq!(shelf.note(), "Loading…");
     }
 
     /// The Music grid with Music Assistant's lists: its views, search (an album by its artist too),
@@ -528,6 +420,119 @@ mod tests {
         g.invoke_sidebar_select_grid(3);
         g.set_library_music_view(1);
         assert_eq!(refresh(), ["Jellyfin's"]);
+    }
+
+    /// With the real keys: a search opens "All", the other views narrow it, an empty field leads back.
+    #[test]
+    fn a_search_shows_every_kind_best_first() {
+        use super::super::find::tests::{account, answered, theirs};
+        use super::super::shelves::tests::{card, fill};
+        use std::sync::Mutex;
+        let w = window();
+        let g = AppState::get(&w);
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let state = Arc::new(Mutex::new(crate::config::FjordState::new()));
+        crate::browse::wire_browse(&w, Arc::clone(&state), rt.handle().clone());
+        crate::movies::wire_library(&w, &state, &rt);
+        let music = Arc::new(account(&[("spotify", true)]));
+        let known = "spotify/track/p";
+        fill(
+            &music,
+            vec![
+                card(Kind::Artist, "Boat", "", ""),
+                card(Kind::Artist, "Someone", "", ""),
+                card(Kind::Album, "Boats", "Someone", ""),
+                card(Kind::Track, "Paper Boat", "The Harbors", known),
+                card(Kind::Track, "A Boat", "Someone", ""),
+                card(Kind::Playlist, "On a Boat", "", ""),
+            ],
+        );
+        answered(
+            &music,
+            "boat",
+            vec![
+                (Kind::Track, theirs(Kind::Track, "Ship", "s")),
+                (Kind::Track, theirs(Kind::Track, "Paper Boat", "p")),
+                (Kind::Track, theirs(Kind::Track, "Boat", "b")),
+                (Kind::Album, theirs(Kind::Album, "Sails", "a")),
+            ],
+        );
+        state.lock().unwrap().ma_account = Some(Arc::clone(&music));
+        state.lock().unwrap().config.active_mut().library_songs_sort = 1;
+        g.set_show_login(false);
+        g.set_music_mode(1);
+        g.invoke_sidebar_open_grid(3);
+        assert_eq!(shows(&g), ["Boat", "Someone"]);
+        let press = |key: &str| {
+            crate::keys::handle_key(key, false, false, false, &state, &w, rt.handle());
+        };
+        let key = |k: slint::platform::Key| slint::SharedString::from(k);
+        use slint::platform::Key::{DownArrow, Escape, Return, RightArrow, UpArrow};
+        let views = || g.get_library_views().iter().map(|v| v.id).next();
+
+        g.set_library_sidebar_focused(false);
+        g.set_library_header_focused(true);
+        ["b", "o", "a", "t"].into_iter().for_each(press);
+        assert_eq!((g.get_library_music_view(), views()), (ALL, Some(ALL)));
+        let own = ["Boat", "A Boat", "Boats", "Paper Boat", "On a Boat"];
+        // Theirs: what's called that, then as they sorted it. The song that's in the library isn't
+        // there twice.
+        let all: Vec<&str> = own.into_iter().chain(["Boat", "Sails", "Ship"]).collect();
+        assert_eq!(shows(&g), all);
+        let what = g.get_library_display();
+        let what: Vec<_> = what.iter().map(|c| c.subtitle).take(5).collect();
+        let by = "Song · The Harbors";
+        assert_eq!(
+            what,
+            [
+                "Artist",
+                "Song · Someone",
+                "Album · Someone",
+                by,
+                "Playlist"
+            ]
+        );
+        assert_eq!((g.get_library_found(), g.get_library_more()), (5, 3));
+        assert!(!g.get_library_sortable() && g.get_ma_more_note().is_empty());
+
+        // The bar has only the views, and starts at the one that shows.
+        press(&key(UpArrow));
+        assert_eq!(g.get_library_sort_cursor(), 0);
+        for _ in 0..9 {
+            press(&key(RightArrow));
+        }
+        assert_eq!(g.get_library_sort_cursor(), 5);
+        g.set_library_sort_cursor(3);
+        press(&key(Return));
+        assert!(g.get_library_list() && g.get_library_sortable());
+        assert_eq!(shows(&g), ["A Boat", "Paper Boat", "Ship", "Boat"]);
+        assert_eq!((g.get_library_found(), g.get_library_more()), (2, 2));
+
+        // Emptied in "All": back to where it was begun, sorted as it was.
+        g.invoke_library_music_view_changed(ALL);
+        assert_eq!(shows(&g), all);
+        g.set_library_header_focused(true);
+        press(&key(Escape));
+        assert_eq!((g.get_library_music_view(), views()), (0, Some(0)));
+        assert_eq!((g.get_library_sort(), g.get_library_more()), (0, 0));
+        assert_eq!(shows(&g), ["Boat", "Someone"]);
+        // In another view: that one stays.
+        g.set_library_header_focused(true);
+        press("b");
+        g.invoke_library_music_view_changed(3);
+        g.set_library_header_focused(true);
+        press(&key(Escape));
+        assert_eq!((g.get_library_music_view(), views()), (3, Some(0)));
+        assert_eq!(shows(&g), ["Paper Boat", "A Boat"], "Z→A, as it's set");
+
+        // Nothing is just that: the nearest.
+        g.set_library_header_focused(true);
+        ["b", "a", "o", "t"].into_iter().for_each(press);
+        let near = ["Boat", "Boats", "A Boat", "Paper Boat", "On a Boat"];
+        assert_eq!(shows(&g), near);
+        assert!(g.get_ma_more_note().starts_with("Searching"));
+        press(&key(DownArrow));
+        assert_eq!(g.get_library_focused(), 0);
     }
 
     /// A list that comes again behind the open grid: the focus stays on its album.

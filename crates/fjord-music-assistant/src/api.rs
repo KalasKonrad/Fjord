@@ -491,11 +491,20 @@ impl Client {
         self.part_of(uri, "music/artists/artist_albums").await
     }
 
-    /// What the person's library and services have for `text`, of each of these kinds. What's in the
-    /// library comes first, and only as that.
-    pub async fn search(&self, text: &str, kinds: &[Kind], limit: u32) -> Result<SearchResults> {
+    /// What these services (`Source::domain`) have for the words, `limit` of each kind. It knows
+    /// nothing of the library then: what's in there comes too (`Item::known_as` tells).
+    ///
+    /// A service that takes more than 8 s is left out of the answer without a word.
+    pub async fn search(
+        &self,
+        text: &str,
+        kinds: &[Kind],
+        limit: u32,
+        services: &[String],
+    ) -> Result<SearchResults> {
         let kinds: Vec<&str> = kinds.iter().map(|k| k.wire()).collect();
-        let args = json!({ "search_query": text, "media_types": kinds, "limit": limit });
+        let args = json!({ "search_query": text, "media_types": kinds, "limit": limit,
+                           "providers": services });
         Ok(SearchResults::parse(
             &self.call("music/search", args).await?,
         ))
@@ -1021,7 +1030,8 @@ pub(crate) mod tests {
             .await
             .unwrap();
         c.remove_from_playlist(&list, 1, &song.uri).await.unwrap();
-        c.search("a song", &[Kind::Track, Kind::Radio], 20)
+        let services = ["spotify".to_string()];
+        c.search("a song", &[Kind::Track, Kind::Radio], 20, &services)
             .await
             .unwrap();
         c.queue_items("q", 3, 101).await.unwrap();
@@ -1093,7 +1103,7 @@ pub(crate) mod tests {
             (
                 "music/search",
                 json!({ "search_query": "a song", "limit": 20,
-                        "media_types": ["track", "radio"] }),
+                        "media_types": ["track", "radio"], "providers": ["spotify"] }),
             ),
             (
                 "player_queues/items",

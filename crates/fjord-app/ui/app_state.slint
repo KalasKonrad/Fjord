@@ -50,11 +50,13 @@
 //   Library grid          library-cols (page-cols: the item pages')/-query/-header-focused/-sort (0-4)/-filter-unwatched/-filter-favorites/
 //                         -sort-focused/-sort-cursor/-back-focused/-scrubber-focused/-scrubber-cursor
 //                         (0=#, 1..26=A..Z)/-alpha-offsets (27)/-has-filters (false for Collections/Music)/
-//                         -music-view (0=Artists 1=Albums 2=Playlists 3=Songs 4=Radio) and library-views (the
-//                         ones there are, in order); library-activate(i); library-columns, library-list (songs)
+//                         -music-view (0=Artists 1=Albums 2=Playlists 3=Songs 4=Radio 5=All, a search's) and
+//                         library-views (the ones there are, in order); library-sortable;
+//                         library-activate(i); library-columns, library-list (songs)
 //   Music Assistant       music-mode / music-one (whose music it is), library-music-assistant
-//                         (the Music grid shows its lists: ma-all-*, ma-library-note; ma-library-more /
-//                         library-more / ma-more-note: what the services have for a search there)
+//                         (the Music grid shows its lists: ma-all-*, ma-library-note; a search there:
+//                         ma-library-found, ma-library-more / library-more / ma-more-note what the
+//                         services have for it, library-former-view)
 //   Browse list           media-items, current-item, browse-query, browse-header-focused, browse-close();
 //                         browse-rows (signed in to Music Assistant: found-rows / -row-order, ma-search-note)
 //   Dashboard data        continue-watching, next-up, recently-added, recently-added-albums, …
@@ -730,9 +732,19 @@ export global AppState {
     out property <bool> library-music-assistant: active-nav == 4
         && (library-view-id == "ma:library" || (music-one && library-view-id == ""));
     // The Music grid's views, as the bar shows them (none in the other grids): keys/library.rs
-    // counts its cursor over these, then the five sort pills, then the filters.
+    // counts its cursor over these, then the five sort pills, then the filters. A search in Music
+    // Assistant's opens "All", whatever fits best of every kind; the view it was begun in is
+    // library-former-view (-1 = no search), back when the field is emptied.
+    in-out property <int> library-former-view: -1;
     out property <[LibraryView]> library-views: active-nav != 4 ? []
-        : library-music-assistant ? [
+        : library-music-assistant && library-former-view >= 0 ? [
+        { id: 5, name: "All" },
+        { id: 0, name: "Artists" },
+        { id: 1, name: "Albums" },
+        { id: 3, name: "Songs" },
+        { id: 2, name: "Playlists" },
+        { id: 4, name: "Radio" },
+    ] : library-music-assistant ? [
         { id: 0, name: "Artists" },
         { id: 1, name: "Albums" },
         { id: 3, name: "Songs" },
@@ -743,14 +755,20 @@ export global AppState {
         { id: 1, name: "Albums" },
         { id: 2, name: "Playlists" },
     ];
+    // What fits best comes first in "All": it has neither the sorts nor Favorites.
+    out property <bool> library-sortable: !(library-music-assistant && library-music-view == 5);
     // Songs are a list, a row each; everything else is a grid of cards.
     out property <bool> library-list: library-music-assistant && library-music-view == 3;
     // Cards side by side in what shows (the keys, the jumps to a letter).
     out property <int> library-columns: library-list ? 1 : library-cols;
     // What the music services have for the words searched for in the Music grid, behind the library's
     // own (ma_library/grid.rs), how many of them library-display ends with, and what's going on.
+    // ma-library-found: the library's own in "All".
+    in-out property <[CardItem]> ma-library-found: [];
     in-out property <[CardItem]> ma-library-more: [];
     in-out property <int> library-more: 0;
+    // Of the library's own, how many a search found ("All" shows the best of them).
+    in-out property <int> library-found: 0;
     in-out property <string> ma-more-note: "";
     // A card or song of the grid: a song or station plays, anything else opens its page.
     callback library-activate(int);
@@ -980,7 +998,7 @@ export global AppState {
     in-out property <[int]> library-alpha-offsets:     [];
     // false for Collections library (hides Unwatched/Favorites filter toggles)
     in-out property <bool> library-has-filters:       true;
-    // Music library view (library-views): 0=Artists 1=Albums 2=Playlists 3=Songs 4=Radio
+    // Music library view (library-views): 0=Artists 1=Albums 2=Playlists 3=Songs 4=Radio 5=All
     in-out property <int> library-music-view:        0;
     in-out property <length> dash-cw:                140px; // written by MainWindow on resize
     in-out property <length> dash-ch:                224px; // written by MainWindow on resize
@@ -2327,8 +2345,8 @@ export global AppState {
     callback music-assistant-server-save(string);
 
     // ── Music Assistant's library (ma_library/): a profile's own account there ──────────
-    // Its rows on the Music page and what a search found (ma_library/rows.rs, search.rs; the films and
-    // shows: browse.rs).
+    // Its rows on the Music page (ma_library/rows.rs) and what a search found (ma_library/search.rs; the
+    // films and shows: search.rs).
     in-out property <[CardItem]> found-videos: [];
     in-out property <[CardItem]> ma-recent: [];
     in-out property <[CardItem]> ma-playlists: [];

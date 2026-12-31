@@ -80,7 +80,7 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
   Jellyfin's or beside it, `Mode` —, pages, queue, playlists),
   `trickplay.rs` (seek-bar thumbnails from Jellyfin's trickplay images), `halo.rs` (the focus glow image around rows).
 - Screens: `detail`, `series`, `season`, `collection`, `album` (albums + playlists), `artist`, `person`,
-  `browse`, `home`/`movies`/`poster` (dashboards, library grid, poster loading), `discover/` (Discover,
+  `browse` (its rows of what a search found: `search`), `home`/`movies`/`poster` (dashboards, library grid, poster loading), `discover/` (Discover,
   RequestDetail, Calendar, Watchlist — one file per area, list in `discover/mod.rs`), `blocklist`, `settings`, `context_menu`,
   `dashboard_rows` (per-profile row order/visibility + its editor), `hero` (the dashboards' hero band).
 - Accounts/profiles: `auth.rs` (login + Quick Connect, `finish_session_setup`), `profile.rs` (pickers, `switch_to_profile`,
@@ -294,8 +294,10 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
   is away), 1 (`music-one`) all of it from Music Assistant, which has the Jellyfin library too, so nothing is there twice,
   2 both side by side (it hasn't; then its library is a sidebar entry of its own). The Music grid with its lists
   (`ma_library::grid`) is `library-music-assistant` — never narrowed or fetched as Jellyfin's; its views are
-  `library-views`, songs a list (`library-list`: `SongRow`s for the rows in view) instead of cards. Anything new about
+  `library-views` (a search opens "All"), songs a list (`library-list`: `SongRow`s for the rows in view) instead of cards. Anything new about
   music has to work in all three.
+- Music is searched for in one place, `ma_library::find::found`: own music in the lists Fjord keeps (`shelves.rs`, at once), the
+  services one request at a time (`find::want`). Never a search request of its own: Spotify answers few, and slowly.
 - Music Assistant's things are ordinary items with the id `ma:<address>` (`ma_library::item_id`) and Jellyfin's types.
   Every handler that opens, plays, queues or changes an item asks `ma_library::uri(&id)` first and hands those over —
   such an id never goes to Jellyfin. Where one is from ("Local", "Spotify") is said by `ma_library/origin.rs` only.

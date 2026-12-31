@@ -307,7 +307,7 @@ async fn load_artist(account: &Account, address: &str) -> Result<Artist> {
     let mut albums = albums.context("albums")?;
     albums.sort_by_key(|a| std::cmp::Reverse(a.year.unwrap_or(0)));
     let mut songs = songs.unwrap_or_default();
-    // A service without them, or an artist who is only named on albums (grid::with_album_artists).
+    // A service without them, or an artist who is only named on albums (shelves::with_album_artists).
     if songs.is_empty() {
         for album in albums.iter().take(ARTIST_ALBUMS) {
             songs.extend(client.tracks(&album.uri).await.unwrap_or_default());

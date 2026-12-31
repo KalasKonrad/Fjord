@@ -6,11 +6,13 @@
 //   get               decoded for a card or a page
 //   fill              the pictures of a list of cards (or the queue's rows): a few at a time, in the list's
 //                     order and in batches; the grid's hundreds are smaller, and not kept twice
+//   fill_soon         the same for a search, whose cards change with every letter: only the last ones'
 //   tidy              files nobody fetched for KEPT_DAYS go (when an account starts)
 // ─────────────────────────────────────────────────────────────────────────────
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use slint::{Global, Rgba8Pixel, SharedPixelBuffer};
@@ -32,6 +34,8 @@ const SHOWN_IN_GRID: u32 = 320;
 const AT_ONCE: usize = 6;
 const BATCH: Duration = Duration::from_millis(150);
 const KEPT_DAYS: u64 = 60;
+/// Between two letters it's less.
+const TYPING: Duration = Duration::from_millis(250);
 
 pub(crate) struct Covers(BoundedCache<Pixels>);
 
@@ -136,6 +140,25 @@ pub(super) fn fill(ctx: &Ctx, account: &Arc<Account>, wanted: Vec<(String, Strin
                 show(&ctx, &account, std::mem::take(&mut batch), place);
                 last = tokio::time::Instant::now();
             }
+        }
+    });
+}
+
+pub(super) fn fill_soon(
+    ctx: &Ctx,
+    account: &Arc<Account>,
+    wanted: Vec<(String, String)>,
+    place: Place,
+) {
+    let turn = account.found_turn.fetch_add(1, Ordering::SeqCst) + 1;
+    if wanted.is_empty() {
+        return;
+    }
+    let (ctx, account) = (ctx.clone(), Arc::clone(account));
+    ctx.rt.clone().spawn(async move {
+        tokio::time::sleep(TYPING).await;
+        if account.found_turn.load(Ordering::SeqCst) == turn {
+            fill(&ctx, &account, wanted, place);
         }
     });
 }

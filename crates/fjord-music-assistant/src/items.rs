@@ -8,6 +8,7 @@
 //   Quality        `quality`: the format of the item's best file, as its service says
 //   Source         one of the server's music services
 //   service_name   "ytmusic" → "YouTube Music"
+//   known_as       a thing's names at the services: what a search found is in the library already
 //   SearchResults  songs, artists, albums, playlists and stations; without_own_files
 //   Player         one player, with the addresses that tell which one is Fjord (has_mac, has_ip)
 //   Queue / QueueItem  what a player plays and what comes next
@@ -95,6 +96,9 @@ pub struct Item {
     pub services: Vec<String>,
     /// A song's, of the best of its files in the library.
     pub quality: Option<Quality>,
+    /// What it's called at each service that has it ("spotify/track/x1"): the same name twice is the
+    /// same thing twice.
+    pub known_as: Vec<String>,
 }
 
 /// One of the server's music services, as the person sees them.
@@ -148,6 +152,23 @@ pub fn service_name(domain: &str) -> String {
             .collect::<Vec<_>>()
             .join(" "),
     }
+}
+
+fn known_as(v: &Value, provider: &str, kind: Kind, id: &str) -> Vec<String> {
+    let name = |service: &str, id: &str| format!("{service}/{}/{id}", kind.wire());
+    let mut names: Vec<String> = Vec::new();
+    if provider != "library" {
+        names.push(name(domain(provider), id));
+    }
+    let mappings = v.get("provider_mappings").and_then(Value::as_array);
+    for mapping in mappings.into_iter().flatten() {
+        let (service, id) = (text(mapping, "provider_domain"), text(mapping, "item_id"));
+        let name = name(&service, &id);
+        if !service.is_empty() && !id.is_empty() && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
 }
 
 /// The services whose library has the item, by its provider mappings.
@@ -246,10 +267,12 @@ impl Item {
                 .or_else(|| images.iter().find_map(proxy_id))
         });
         let album = v.get("album").and_then(Item::parse).map(Box::new);
+        let id = Some(text(v, "item_id"))
+            .filter(|s| !s.is_empty())
+            .unwrap_or(id.into());
         Some(Item {
-            id: Some(text(v, "item_id"))
-                .filter(|s| !s.is_empty())
-                .unwrap_or(id.into()),
+            known_as: known_as(v, provider, kind, &id),
+            id,
             provider: provider.into(),
             kind,
             name: text(v, "name"),
@@ -550,6 +573,18 @@ mod tests {
         .unwrap();
         assert!(own.in_library());
         assert_eq!(own.services, ["jellyfin"]);
+        assert!(own.known_as.is_empty());
+        let own = Item::parse(&json!({ "uri": "library://track/1", "provider_mappings": [
+            { "provider_domain": "jellyfin", "item_id": "a" },
+            { "provider_domain": "spotify", "provider_instance": "spotify--b2", "item_id": "x1" } ] }))
+        .unwrap();
+        let found = Item::parse(
+            &json!({ "uri": "spotify--a1://track/x1", "provider_mappings": [
+            { "provider_domain": "spotify", "item_id": "x1" } ] }),
+        )
+        .unwrap();
+        assert_eq!(own.known_as, ["jellyfin/track/a", "spotify/track/x1"]);
+        assert_eq!(found.known_as, ["spotify/track/x1"], "the same song");
         let theirs = |uri: &str| {
             let item = Item::parse(&json!({ "uri": uri })).unwrap();
             assert!(!item.in_library());

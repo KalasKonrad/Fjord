@@ -149,7 +149,7 @@ pub(super) async fn player(ctx: &Ctx, account: &Account) -> Result<String> {
 }
 
 /// An artist who is only named on albums has no songs of their own on the server: it's those albums then
-/// (grid::with_album_artists).
+/// (shelves::with_album_artists).
 async fn with_songs(client: &Client, addresses: Vec<String>) -> Vec<String> {
     let [one] = &addresses[..] else {
         return addresses;

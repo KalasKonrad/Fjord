@@ -6,6 +6,7 @@
 //   Named     what a thing is known by: its title, who it's by and what it's on, its year
 //   rank      how well a thing fits (0 = its title is just that); None = it doesn't. Every word has to be
 //             somewhere, in any order: "song artist" finds the song
+//   BEGINS    a rank up to it: what was typed is the title, or how it begins
 //   Typos     words with a letter wrong, missing or swapped — asked for only when nothing fits without
 //   find      the ones that fit, best first
 // ─────────────────────────────────────────────────────────────────────────────
@@ -161,6 +162,8 @@ impl Named for fjord_api::models::MediaItem {
 }
 
 // ── rank ──────────────────────────────────────────────────────────────────────
+pub(crate) const BEGINS: u32 = 2;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Typos {
     None,
@@ -298,7 +301,7 @@ fn rank_with(query: &Query, thing: &impl Named, typos: Typos, texts: &mut Texts)
     let begins = begins.or_else(|| bare(title).strip_prefix(query.whole.as_str()));
     match begins {
         Some(rest) if rest.starts_with(' ') => return Some(1),
-        Some(_) => return Some(2),
+        Some(_) => return Some(BEGINS),
         None => {}
     }
     for (text, beside) in texts.beside.iter_mut().zip(thing.beside()) {

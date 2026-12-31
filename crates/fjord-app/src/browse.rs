@@ -4,14 +4,14 @@
 //                            filter + query (matching.rs: what fits best first, in the sort's order
 //                            otherwise), then what the music services have for it → library-display
 //                            (preserving identity; empty when there's nothing) +
-//                            alpha-offsets; #[track_caller] logs the caller
+//                            alpha-offsets; the "All" view of a search in all music as it comes from there;
+//                            #[track_caller] logs the caller
 //   refresh_library_in_place  the same for a change behind the open grid: the focus follows its card
 //   build_alpha_offsets      [i32; 27] first flat index for A–Z + # in the display model
 //   pseudo_shuffle / SHUFFLE_SEED / reseed_shuffle  deterministic Fisher-Yates; the Shuffle
 //                            sort's seed changes only when a sort is applied or a grid opens
-//   update_library_filter    set library-query, then refresh_library_display (#[track_caller]); the music
-//                            services are asked too (ma_library::grid::search)
-//   find_videos              Search's films and shows as cards (signed in to Music Assistant: rows)
+//   update_library_filter    set library-query, then refresh_library_display (#[track_caller]); in Music
+//                            Assistant's grid ma_library::grid::typed comes first
 //   populate_browse_async    filter all_movies + all_series off the UI thread
 //   wire_browse              browse + library-search + sort + jump callbacks (edits at the caret
 //                            via text_field.rs); Browse All built once per session
@@ -43,7 +43,7 @@ use tracing::debug;
 
 use crate::AppState;
 use crate::config::FjordState;
-use crate::matching::{self, Query};
+use crate::matching::{self, Query, Typos};
 use crate::{CardItem, MainWindow, display_names, ma_library, to_slint_model};
 
 // ── Sort helpers ──────────────────────────────────────────────────────────────
@@ -114,7 +114,7 @@ pub(crate) fn refresh_library_display(w: &MainWindow) {
         2 => g.get_all_movies(),
         1 => g.get_all_series(),
         3 => g.get_all_collections(),
-        4 if g.get_library_music_assistant() => crate::ma_library::grid::cards(&g),
+        4 if g.get_library_music_assistant() => ma_library::grid::cards(&g),
         4 => match g.get_library_music_view() {
             1 => g.get_all_albums(),
             2 => g.get_all_playlists(),
@@ -123,12 +123,17 @@ pub(crate) fn refresh_library_display(w: &MainWindow) {
         _ => g.get_all_series(),
     };
     // What the music services have for the search, behind the library's own (ma_library/grid.rs).
-    let more: Vec<CardItem> = if g.get_library_music_assistant() && !query.is_empty() && !ff {
+    let as_they_are = ma_library::grid::shows_all(&g);
+    let theirs = g.get_library_music_assistant() && !query.is_empty() && (as_they_are || !ff);
+    let more: Vec<CardItem> = if theirs {
         g.get_ma_library_more().iter().collect()
     } else {
         Vec::new()
     };
     g.set_library_more(more.len() as i32);
+    if !as_they_are {
+        g.set_library_found(0);
+    }
     if source.row_count() == 0 && more.is_empty() {
         // Nothing loaded yet, or the server has none: an empty grid — never the cards of the grid
         // shown before.
@@ -139,58 +144,26 @@ pub(crate) fn refresh_library_display(w: &MainWindow) {
         return;
     }
 
-    let mut items: Vec<CardItem> = (0..source.row_count())
-        .filter_map(|i| source.row_data(i))
-        .collect();
+    let items: Vec<CardItem> = source.iter().collect();
 
-    // One of the server's libraries (Settings → Interface → Library shows): only its own items —
-    // none while their ids load (libraries.rs).
-    if let Some(ids) = crate::libraries::view_filter(&g) {
-        items.retain(|c| ids.contains(c.id.as_str()));
-    }
-
-    // The filters the grid's bar shows: none for Collections, only Favorites for Music.
-    if fw && nav != 3 && nav != 4 {
-        items.retain(|c| !c.has_played);
-    }
-    if ff && nav != 3 {
-        items.retain(|c| c.is_favorite);
-    }
-
-    // Sort
-    match sort {
-        0 => items.sort_by_key(|a| a.title.as_str().to_lowercase()),
-        1 => items.sort_by_key(|b| std::cmp::Reverse(b.title.as_str().to_lowercase())),
-        2 => items.sort_by(|a, b| {
-            b.year.cmp(&a.year).then(
-                a.title
-                    .as_str()
-                    .to_lowercase()
-                    .cmp(&b.title.as_str().to_lowercase()),
-            )
-        }),
-        3 => items.sort_by(|a, b| {
-            a.year.cmp(&b.year).then(
-                a.title
-                    .as_str()
-                    .to_lowercase()
-                    .cmp(&b.title.as_str().to_lowercase()),
-            )
-        }),
-        4 => pseudo_shuffle(
-            &mut items,
-            SHUFFLE_SEED.load(std::sync::atomic::Ordering::Relaxed),
-        ),
-        _ => {}
-    }
-
-    // A search: what fits best first, in the sort's order within that.
-    let words = Query::new(&query);
-    let mut final_items: Vec<CardItem> = if words.is_empty() {
+    let mut final_items: Vec<CardItem> = if as_they_are {
         items
     } else {
-        let found = matching::find(&words, &items);
-        found.into_iter().map(|i| items[i].clone()).collect()
+        let items = narrowed_and_sorted(&g, items);
+        // A search: what fits best first, in the sort's order within that.
+        let words = Query::new(&query);
+        if words.is_empty() {
+            items
+        } else {
+            let mut found = matching::ranks(&words, &items, Typos::None);
+            // Another spelling isn't what was meant when the services have just that.
+            let there = || !matching::ranks(&words, &more, Typos::None).is_empty();
+            if found.is_empty() && !there() {
+                found = matching::ranks(&words, &items, Typos::Allowed);
+            }
+            g.set_library_found(found.len() as i32);
+            found.into_iter().map(|(_, i)| items[i].clone()).collect()
+        }
     };
     final_items.extend(more);
 
@@ -217,6 +190,52 @@ pub(crate) fn refresh_library_display(w: &MainWindow) {
     g.set_library_alpha_offsets(ModelRc::new(VecModel::from(alpha)));
 }
 
+/// One server library's items, the bar's filters and sort.
+fn narrowed_and_sorted(g: &AppState, mut items: Vec<CardItem>) -> Vec<CardItem> {
+    let nav = g.get_active_nav();
+    // One of the server's libraries (Settings → Interface → Library shows): only its own items —
+    // none while their ids load (libraries.rs).
+    if let Some(ids) = crate::libraries::view_filter(g) {
+        items.retain(|c| ids.contains(c.id.as_str()));
+    }
+
+    // The filters the grid's bar shows: none for Collections, only Favorites for Music.
+    if g.get_library_filter_unwatched() && nav != 3 && nav != 4 {
+        items.retain(|c| !c.has_played);
+    }
+    if g.get_library_filter_favorites() && nav != 3 {
+        items.retain(|c| c.is_favorite);
+    }
+
+    // Sort
+    match g.get_library_sort() {
+        0 => items.sort_by_key(|a| a.title.as_str().to_lowercase()),
+        1 => items.sort_by_key(|b| std::cmp::Reverse(b.title.as_str().to_lowercase())),
+        2 => items.sort_by(|a, b| {
+            b.year.cmp(&a.year).then(
+                a.title
+                    .as_str()
+                    .to_lowercase()
+                    .cmp(&b.title.as_str().to_lowercase()),
+            )
+        }),
+        3 => items.sort_by(|a, b| {
+            a.year.cmp(&b.year).then(
+                a.title
+                    .as_str()
+                    .to_lowercase()
+                    .cmp(&b.title.as_str().to_lowercase()),
+            )
+        }),
+        4 => pseudo_shuffle(
+            &mut items,
+            SHUFFLE_SEED.load(std::sync::atomic::Ordering::Relaxed),
+        ),
+        _ => {}
+    }
+    items
+}
+
 /// refresh_library_display for a change behind the open grid: the focus stays on its card, or on
 /// one that's there.
 #[track_caller]
@@ -241,82 +260,8 @@ fn update_library_filter(ctx: &ma_library::Ctx, w: &MainWindow, query: &str) {
         caller.line()
     );
     AppState::get(w).set_library_query(query.into());
+    ma_library::grid::typed(ctx, w);
     refresh_library_display(w);
-    ma_library::grid::search(ctx);
-}
-
-/// Of the films and shows a search finds.
-const MOST_VIDEOS: usize = 40;
-
-/// The films and shows these words mean, best first, as cards (AppState.found-videos). Posters that aren't loaded yet — the grids do that when they first open —
-/// come once typing pauses.
-fn find_videos(ctx: &ma_library::Ctx, w: &MainWindow, query: &str) {
-    static TURN: AtomicU64 = AtomicU64::new(0);
-    let turn = TURN.fetch_add(1, Ordering::Relaxed) + 1;
-    let g = AppState::get(w);
-    let words = Query::new(query);
-    let cards: Vec<CardItem> = if words.is_empty() {
-        Vec::new()
-    } else {
-        let mut all: Vec<CardItem> = g.get_all_movies().iter().collect();
-        all.extend(g.get_all_series().iter());
-        all.sort_by_cached_key(|c| c.title.to_lowercase());
-        let found = matching::find(&words, &all).into_iter().take(MOST_VIDEOS);
-        found.map(|i| all[i].clone()).collect()
-    };
-    let bare: Vec<String> = cards
-        .iter()
-        .filter(|c| !c.has_poster)
-        .map(|c| c.id.to_string())
-        .collect();
-    g.set_found_videos(crate::apply_cards_preserving_identity(
-        &g.get_found_videos(),
-        cards,
-    ));
-    if bare.is_empty() {
-        return;
-    }
-    let (client, items) = {
-        let s = ctx.state.lock().unwrap();
-        let Some(client) = s.client.clone() else {
-            return;
-        };
-        let all = s.all_movies.iter().chain(s.all_series.iter());
-        let items: Vec<_> = all.filter(|i| bare.contains(&i.id)).cloned().collect();
-        (client, items)
-    };
-    let ctx = ctx.clone();
-    ctx.rt.clone().spawn(async move {
-        tokio::time::sleep(Duration::from_millis(250)).await;
-        if TURN.load(Ordering::Relaxed) != turn {
-            return;
-        }
-        let posters = crate::poster::fetch_posters_for_delta(&client, &items).await;
-        let _ = slint::invoke_from_event_loop(move || {
-            let Some(w) = ctx.window.upgrade() else {
-                return;
-            };
-            if !crate::session_current(&ctx.state, &client) {
-                return;
-            }
-            let g = AppState::get(&w);
-            let models = [g.get_found_videos(), g.get_all_movies(), g.get_all_series()];
-            ma_library::rows::patch(&models, |card| {
-                if let Some(pixels) = posters.get(card.id.as_str())
-                    && !card.has_poster
-                {
-                    card.poster = slint::Image::from_rgba8(pixels.clone());
-                    card.has_poster = true;
-                }
-            });
-        });
-    });
-}
-
-/// Nothing found: the films and shows, and the music.
-fn clear_found(g: &AppState) {
-    g.set_found_videos(ModelRc::default());
-    ma_library::search::clear(g);
 }
 
 // ── Browse async populate ─────────────────────────────────────────────────────
@@ -394,12 +339,10 @@ pub(crate) fn wire_browse(
             if let Some(w) = ww.upgrade() {
                 let g = AppState::get(&w);
                 if g.get_browse_rows() {
-                    let ctx = ma_library::Ctx::new(&state, &ww, &rt);
-                    find_videos(&ctx, &w, &query);
-                    ma_library::search::find(&ctx, &query);
+                    crate::search::typed(&ma_library::Ctx::new(&state, &ww, &rt), &w);
                     return;
                 }
-                clear_found(&g);
+                crate::search::clear(&g);
             }
             populate_browse_async(
                 ww.clone(),
@@ -453,7 +396,7 @@ pub(crate) fn wire_browse(
             let searched = !g.get_browse_query().is_empty() && !g.get_browse_rows();
             g.set_browse_query("".into());
             g.set_current_item(-1);
-            clear_found(&g);
+            crate::search::clear(&g);
             // Built once per session (until a WS LibraryChanged invalidates it, see ws.rs):
             // media_items already holds the list, so arriving again rebuilds nothing (like
             // discover_landing_fetched) — unless a search left only what it found there.
@@ -654,7 +597,7 @@ pub(crate) fn clear_browse_results(state: &Arc<Mutex<FjordState>>, g: &AppState,
     // true made keys.rs's raw-key pre-dispatch send arrows to handle_browse_search on the next
     // visit, so Up/Left/Right did nothing.
     g.set_browse_header_focused(false);
-    clear_found(g);
+    crate::search::clear(g);
 }
 
 // ── Keyboard dispatch ─────────────────────────────────────────────────────────

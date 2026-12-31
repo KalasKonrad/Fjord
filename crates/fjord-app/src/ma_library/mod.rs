@@ -15,9 +15,11 @@
 //   page_opened    the rows are asked for again when they're old
 //   login.rs       the sign-in dialog, sign-out
 //   rows.rs        the rows on the Music page; an item as a card
-//   grid.rs        the whole library in the Music grid, and what the services have for a search there
+//   shelves.rs     the whole library: its lists, kept while the account is in use
+//   grid.rs        them in the Music grid, and what a search there finds
+//   find.rs        what a search's words mean: in those lists at once, at the services after a moment
 //   pages.rs       album, playlist and artist on Fjord's own pages
-//   search.rs      the music Search finds
+//   search.rs      the same in the sidebar's Search (crate::search)
 //   play.rs        plays on this Fjord, now or later
 //   queue.rs       what's coming on this Fjord, in the queue panel
 //   lyrics.rs      the lyrics of the song that plays
@@ -33,7 +35,7 @@ use std::time::Instant;
 use anyhow::Result;
 use fjord_music_assistant::api::{self, Client};
 use fjord_music_assistant::events::{Event, Listener};
-use fjord_music_assistant::items::{Item, Kind, SearchResults, Source};
+use fjord_music_assistant::items::{Item, Kind, Source};
 use slint::{ComponentHandle, Global};
 use tracing::{debug, info};
 
@@ -43,6 +45,7 @@ use crate::{AppState, MainWindow, show_toast};
 
 mod covers;
 pub(crate) mod edit;
+pub(crate) mod find;
 pub(crate) mod grid;
 mod login;
 pub(crate) mod lyrics;
@@ -52,6 +55,7 @@ pub(crate) mod play;
 pub(crate) mod queue;
 pub(crate) mod rows;
 pub(crate) mod search;
+mod shelves;
 
 /// What every step here needs.
 #[derive(Clone)]
@@ -95,13 +99,13 @@ pub(crate) struct Account {
     sources: Mutex<Vec<Source>>,
     /// Something changed since the rows were asked for.
     rows_old: AtomicBool,
-    shelves: Mutex<grid::Shelves>,
+    shelves: Mutex<shelves::Shelves>,
+    /// What the services were asked for.
+    lookup: Mutex<find::Lookup>,
     /// The open playlist is about to be asked for again.
     page_old: AtomicBool,
-    /// Counts the searches: only the last one's words are asked for.
-    search_turn: AtomicU64,
-    /// The same for the Music grid's.
-    more_turn: AtomicU64,
+    /// Counts what searches show: only the last one's pictures are fetched.
+    found_turn: AtomicU64,
     /// Counts what's asked about the queue and changed in it: only the last answer is shown.
     queue_turn: AtomicU64,
     /// Fjord's own player there, once asked for.
@@ -124,9 +128,9 @@ impl Account {
             sources: Default::default(),
             rows_old: Default::default(),
             shelves: Default::default(),
+            lookup: Default::default(),
             page_old: Default::default(),
-            search_turn: Default::default(),
-            more_turn: Default::default(),
+            found_turn: Default::default(),
             queue_turn: Default::default(),
             player: Default::default(),
             starting: Default::default(),
@@ -142,11 +146,6 @@ impl Account {
 
     fn known(&self, address: &str) -> Option<Item> {
         self.items.lock().unwrap().get(address)
-    }
-
-    async fn search(&self, text: &str, kinds: &[Kind], limit: u32) -> Result<SearchResults> {
-        let found = self.client.search(text, kinds, limit).await?;
-        Ok(found.without_own_files(&self.sources.lock().unwrap()))
     }
 
     /// How the screens call the places its music is from.
@@ -369,7 +368,7 @@ fn on_event(ctx: &Ctx, account: &Arc<Account>, event: Event) {
             if !rows::just_loaded(account) {
                 rows::changed(ctx, account);
             }
-            grid::changed(ctx, account);
+            shelves::changed(ctx, account);
             queue::changed(ctx, account, "");
         }
         Event::Away => {
@@ -378,7 +377,7 @@ fn on_event(ctx: &Ctx, account: &Arc<Account>, event: Event) {
         }
         Event::Library => {
             rows::changed(ctx, account);
-            grid::changed(ctx, account);
+            shelves::changed(ctx, account);
             pages::changed(ctx, account);
         }
         Event::Players => {

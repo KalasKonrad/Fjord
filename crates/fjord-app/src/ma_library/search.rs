@@ -1,26 +1,21 @@
 // ── fjord-app · ma_library/search.rs ─────────────────────────────────────────
-//   The music Search finds: songs, artists, albums, playlists and stations, the person's own first, then
-//   what their services have (rows of AppState.found-rows, below the films and shows browse.rs finds).
-//   find     looks the words up once typing pauses; rows of the words before stay until the answer
-//   clear    nothing found, nothing asked (the field was emptied, Search was left)
-//   Note     what Search says of it: that it's looking, that there's nothing, why not
+//   The music in the sidebar's Search (crate::search): a row for each kind (AppState.found-rows), the
+//   person's own first, then what their services have besides (find.rs).
+//   ask      the words changed: the lists they're looked for in, and the services
+//   put      what was found, into the rows
+//   clear    nothing found, nothing asked
 // ─────────────────────────────────────────────────────────────────────────────
-use std::sync::atomic::Ordering;
-use std::time::Duration;
+use std::sync::Arc;
 
 use fjord_music_assistant::items::Kind;
-use slint::{Global, Model, ModelRc, VecModel};
-use tracing::debug;
+use slint::{Model, ModelRc};
 
-use super::rows::{Card, Place, card_items};
-use super::{Ctx, ask};
-use crate::{AppState, CardItem, short_error};
+use super::rows::{Card, Place, cards_and_wanted};
+use super::{Account, Ctx, covers, find, shelves};
+use crate::{AppState, CardItem};
 
-/// Typing pauses this long before the server is asked: it asks every service in turn.
-pub(super) const SETTLES: Duration = Duration::from_millis(400);
-/// One letter finds everything and nothing.
-pub(super) const LEAST: usize = 2;
-const PER_KIND: u32 = 20;
+/// Of the person's own in each row; the Music grid shows more.
+const MOST_OWN: usize = 20;
 
 type Get = fn(&AppState) -> ModelRc<CardItem>;
 type Set = fn(&AppState, ModelRc<CardItem>);
@@ -57,161 +52,58 @@ pub(super) fn models(g: &AppState) -> [ModelRc<CardItem>; 5] {
     ROWS.map(|(_, get, _)| get(g))
 }
 
-enum Note<'a> {
-    Searching,
-    Nothing(&'a str),
-    Failed(&'a str),
-}
-
-impl Note<'_> {
-    fn show(&self, g: &AppState) {
-        let text = match self {
-            Note::Searching => "Searching…".into(),
-            Note::Nothing(words) => format!("No results for \"{words}\""),
-            Note::Failed(why) => format!("Couldn't search your music — {why}"),
-        };
-        g.set_ma_search_note(text.into());
+/// UI thread, like everything here.
+pub(crate) fn ask(ctx: &Ctx, words: &str) {
+    if let Some(account) = ctx.account() {
+        shelves::load_all(ctx, &account);
+        find::want(ctx, &account, words);
     }
 }
 
-/// The words as they're asked for.
-pub(super) fn words(query: &str) -> &str {
-    query.trim()
+pub(crate) fn put(ctx: &Ctx, account: &Arc<Account>, g: &AppState, mut found: find::Found) {
+    let mut wanted = Vec::new();
+    for (kind, get, set) in ROWS {
+        let shelf = shelves::at(kind);
+        let own = found.own[shelf].best(MOST_OWN).map(|(_, card)| card);
+        let mut cards: Vec<Card> = own.cloned().collect();
+        cards.append(&mut found.theirs[shelf]);
+        let (model, pictures) = cards_and_wanted(account, &get(g), cards, Place::Rows);
+        set(g, model);
+        wanted.extend(pictures);
+    }
+    covers::fill_soon(ctx, account, wanted, Place::Rows);
 }
 
-fn empty_rows(g: &AppState) {
+pub(crate) fn clear(g: &AppState) {
     for (_, get, set) in ROWS {
         if get(g).row_count() > 0 {
-            set(g, ModelRc::new(VecModel::default()));
+            set(g, ModelRc::default());
         }
     }
-}
-
-/// UI thread.
-pub(crate) fn clear(g: &AppState) {
-    empty_rows(g);
     g.set_ma_search_note("".into());
 }
 
-/// The words in the search field changed (UI thread).
-pub(crate) fn find(ctx: &Ctx, query: &str) {
-    let (Some(w), Some(account)) = (ctx.window.upgrade(), ctx.account()) else {
-        return;
-    };
-    let g = AppState::get(&w);
-    let turn = account.search_turn.fetch_add(1, Ordering::SeqCst) + 1;
-    let wanted = words(query).to_string();
-    if wanted.chars().count() < LEAST {
-        clear(&g);
-        keep_the_keys(&g);
-        return;
-    }
-    Note::Searching.show(&g);
-    let (ctx2, account2, asked) = (ctx.clone(), account, wanted.clone());
-    ask(
-        ctx,
-        move |account| async move {
-            tokio::time::sleep(SETTLES).await;
-            if account.search_turn.load(Ordering::SeqCst) != turn {
-                return Ok(None);
-            }
-            let kinds = ROWS.map(|(kind, ..)| kind);
-            let found = account.search(&asked, &kinds, PER_KIND).await?;
-            Ok(Some(found))
-        },
-        move |w, found| {
-            let g = AppState::get(w);
-            // Typed on meanwhile, or Search was left.
-            if account2.search_turn.load(Ordering::SeqCst) != turn
-                || words(&g.get_browse_query()) != wanted
-            {
-                return;
-            }
-            let mut found = match found {
-                Ok(Some(found)) => found,
-                Ok(None) => return,
-                Err(e) => {
-                    empty_rows(&g);
-                    Note::Failed(&short_error(&e)).show(&g);
-                    keep_the_keys(&g);
-                    return;
-                }
-            };
-            debug!(
-                "music assistant search: {} songs, {} artists, {} albums, {} playlists, {} stations",
-                found.tracks.len(),
-                found.artists.len(),
-                found.albums.len(),
-                found.playlists.len(),
-                found.radios.len()
-            );
-            if found.is_empty() && g.get_found_videos().row_count() == 0 {
-                Note::Nothing(&wanted).show(&g);
-            } else {
-                g.set_ma_search_note("".into());
-            }
-            let origins = account2.origins();
-            for (kind, get, set) in ROWS {
-                let items = found.take(kind);
-                account2.remember(&items);
-                let cards = items.iter().map(|i| Card::new(i, &origins)).collect();
-                set(
-                    &g,
-                    card_items(&ctx2, &account2, &get(&g), cards, Place::Rows),
-                );
-            }
-            keep_the_keys(&g);
-        },
-    );
-}
-
-/// The keys were in the rows before the ones there now: they stay in the row as far as it goes, else
-/// go to the first one, else to the field.
-pub(crate) fn keep_the_keys(g: &AppState) {
-    let row = g.get_focused_section();
-    if row < 0 || !g.get_show_browse() {
-        return;
-    }
-    match g.invoke_section_len(row) {
-        0 => crate::browse::first_result_or_field(g),
-        n => g.set_focused_card(g.get_focused_card().min(n - 1)),
-    }
-}
-
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use slint::{Global, VecModel};
+
+    /// An account with some music, and an answer for "paper boat".
+    pub(crate) fn account() -> Account {
+        use super::super::find::tests::{answered, theirs};
+        use super::super::shelves::tests::{card, fill};
+        let account = super::super::find::tests::account(&[("spotify", true)]);
+        let song = |title, known| card(Kind::Track, title, "Someone", known);
+        let lamp = card(Kind::Album, "Lamp", "", "");
+        fill(&account, vec![song("Paper Boat", "spotify/track/p"), lamp]);
+        let found = ["p", "q"].into_iter().zip(["Paper Boat", "Boats of Paper"]);
+        let found = found.map(|(id, title)| (Kind::Track, theirs(Kind::Track, title, id)));
+        answered(&account, "paper boat", found.collect());
+        account
+    }
 
     fn cards(n: usize) -> ModelRc<CardItem> {
         ModelRc::new(VecModel::from(vec![CardItem::default(); n]))
-    }
-
-    #[test]
-    fn the_keys_leave_a_row_that_went_away() {
-        i_slint_backend_testing::init_no_event_loop();
-        let w = crate::MainWindow::new().unwrap();
-        let g = AppState::get(&w);
-        g.set_active_nav(5);
-        g.set_show_browse(true);
-        g.set_music_mode(1);
-        g.set_browse_query("words".into());
-        g.set_ma_found_songs(cards(2));
-        g.set_ma_found_albums(cards(3));
-
-        // Fewer cards in the row.
-        g.set_focused_section(3);
-        g.set_focused_card(7);
-        keep_the_keys(&g);
-        assert_eq!((g.get_focused_section(), g.get_focused_card()), (3, 2));
-        // The row is gone, another one is there.
-        g.set_ma_found_albums(cards(0));
-        keep_the_keys(&g);
-        assert_eq!((g.get_focused_section(), g.get_focused_card()), (1, 0));
-        // None is.
-        clear(&g);
-        keep_the_keys(&g);
-        assert!(g.get_focused_section() < 0 && g.get_browse_header_focused());
-        assert!(!g.get_sidebar_kb_active());
     }
 
     /// Search's places with the real keys: field ↔ rows, the sidebar, and the page's own Back.

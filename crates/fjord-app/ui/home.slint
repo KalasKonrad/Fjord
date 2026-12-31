@@ -263,8 +263,9 @@ export component LibraryGrid inherits Rectangle {
                     // Not the previous grid's count while this one waits to be built.
                     visible: !AppState.library-waiting;
                     text: (AppState.library-more > 0
-                        ? (AppState.library-display.length - AppState.library-more) + " in your library, " + AppState.library-more + " more from your music services"
-                        : AppState.library-query != "" ? AppState.plural(AppState.library-display.length, "result", "results")
+                        ? (AppState.library-found == 0 ? AppState.library-more + " from your music services"
+                        : AppState.library-found + " in your library, " + AppState.library-more + " more from your music services")
+                        : AppState.library-query != "" ? AppState.plural(AppState.library-found, "result", "results")
                         : AppState.library-list ? AppState.plural(AppState.library-display.length, "song", "songs")
                         : AppState.plural(AppState.library-display.length, "item", "items"))
                         + (AppState.ma-more-note != "" && AppState.library-display.length > 0 ? " — " + AppState.ma-more-note : "");
@@ -333,7 +334,7 @@ export component LibraryGrid inherits Rectangle {
                     width: 8px;
                 }
 
-                Text {
+                if AppState.library-sortable: Text {
                     text: "Sort:";
                     color: Theme.text-muted;
                     font-size: Theme.fs-xs * AppState.text-scale;
@@ -342,7 +343,7 @@ export component LibraryGrid inherits Rectangle {
                 }
 
                 // Sort pills — their cursor numbers come after the views'
-                for si in 5: FocusGlow {
+                for si in AppState.library-sortable ? 5 : 0: FocusGlow {
                     property <bool> pill-active:  AppState.library-sort == si;
                     property <bool> pill-focused: {
                         let hf = AppState.library-sort-focused;
@@ -381,10 +382,10 @@ export component LibraryGrid inherits Rectangle {
                 }
 
                 // Music: Favorites filter, right of the sort pills
-                if AppState.active-nav == 4: Rectangle {
+                if AppState.active-nav == 4 && AppState.library-sortable: Rectangle {
                     width: 8px;
                 }
-                if AppState.active-nav == 4: FocusGlow {
+                if AppState.active-nav == 4 && AppState.library-sortable: FocusGlow {
                     property <bool> mf-active:  AppState.library-filter-favorites;
                     property <bool> mf-focused: { let hf = AppState.library-sort-focused; let sc = AppState.library-sort-cursor; let at = AppState.library-views.length + 5; hf && sc == at };
                     width: mf-t.preferred-width + 18px;
@@ -490,7 +491,9 @@ export component LibraryGrid inherits Rectangle {
                 }
 
                 Text {
-                    text: AppState.library-sort-focused ? "← → navigate  ↵ apply  Esc" : "Tab to sort";
+                    text: AppState.library-sort-focused ? "← → navigate  ↵ apply  Esc"
+                        : AppState.library-sortable ? "Tab to sort"
+                        : "Tab to narrow it down";
                     color: AppState.library-sort-focused ? Theme.accent : Theme.text-subtle;
                     font-size: Theme.fs-xs * AppState.text-scale;
                     vertical-alignment: center;
