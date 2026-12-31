@@ -23,6 +23,7 @@
 //   lyrics.rs      the lyrics of the song that plays
 //   edit.rs        favorites, playlists
 //   covers.rs      pictures
+//   origin.rs      where a thing is from: "Local", "Spotify"
 // ─────────────────────────────────────────────────────────────────────────────
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -45,6 +46,7 @@ pub(crate) mod edit;
 pub(crate) mod grid;
 mod login;
 pub(crate) mod lyrics;
+mod origin;
 pub(crate) mod pages;
 pub(crate) mod play;
 pub(crate) mod queue;
@@ -145,6 +147,11 @@ impl Account {
     async fn search(&self, text: &str, kinds: &[Kind], limit: u32) -> Result<SearchResults> {
         let found = self.client.search(text, kinds, limit).await?;
         Ok(found.without_own_files(&self.sources.lock().unwrap()))
+    }
+
+    /// How the screens call the places its music is from.
+    fn origins(&self) -> origin::Origins {
+        origin::Origins::new(&self.sources.lock().unwrap())
     }
 
     fn mode(&self) -> Mode {
@@ -405,10 +412,11 @@ pub(crate) async fn hero(account: &Account, address: &str) -> Option<(HeroText, 
         Some(cover) => covers::bytes(account, cover).await,
         None => None,
     };
-    Some((hero_text(&item), Art::cover(cover.as_deref())))
+    let text = hero_text(&item, &account.origins());
+    Some((text, Art::cover(cover.as_deref())))
 }
 
-fn hero_text(item: &Item) -> HeroText {
+fn hero_text(item: &Item, origins: &origin::Origins) -> HeroText {
     let mut meta = Vec::new();
     match item.kind {
         Kind::Playlist => meta.extend(["Playlist".to_string(), item.owner.clone()]),
@@ -423,6 +431,7 @@ fn hero_text(item: &Item) -> HeroText {
             }
         }
     }
+    meta.push(origins.label(item));
     meta.retain(|m| !m.is_empty());
     HeroText {
         title: item.title(),

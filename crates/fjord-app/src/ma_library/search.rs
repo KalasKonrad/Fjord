@@ -150,10 +150,11 @@ pub(crate) fn find(ctx: &Ctx, query: &str) {
             } else {
                 g.set_ma_search_note("".into());
             }
+            let origins = account2.origins();
             for (kind, get, set) in ROWS {
                 let items = found.take(kind);
                 account2.remember(&items);
-                let cards = items.iter().map(Card::new).collect();
+                let cards = items.iter().map(|i| Card::new(i, &origins)).collect();
                 set(
                     &g,
                     card_items(&ctx2, &account2, &get(&g), cards, Place::Rows),

@@ -218,7 +218,8 @@ pub(crate) fn opened(ctx: &Ctx) {
             match answer {
                 Ok(items) => {
                     debug!("music assistant library: {} {kind:?}(s)", items.len());
-                    let cards = items.iter().map(Card::new).collect();
+                    let origins = account2.origins();
+                    let cards = items.iter().map(|i| Card::new(i, &origins)).collect();
                     let cards = card_items(&ctx2, &account2, &get(&g), cards, place(kind));
                     set(&g, cards);
                 }
@@ -338,7 +339,8 @@ pub(crate) fn search(ctx: &Ctx) {
             items.retain(|i| !i.in_library());
             debug!("music assistant library: {} more {kind:?}(s)", items.len());
             account.remember(&items);
-            let cards = items.iter().map(Card::new).collect();
+            let origins = account.origins();
+            let cards = items.iter().map(|i| Card::new(i, &origins)).collect();
             let old = g.get_ma_library_more();
             let place = match place(kind) {
                 Place::Grid => Place::Rows,
@@ -395,6 +397,7 @@ mod tests {
             domain: domain.into(),
             available: true,
             streaming,
+            songs: true,
         };
         let mut theirs = album(&["One", "Two"], "jellyfin");
         theirs.artists.push(artist("At a service", "spotify"));

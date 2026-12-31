@@ -45,8 +45,11 @@ are bumped together as one step, not separately.
 - **Search finds music, from your services too.** The search box over the music
   library shows your own music at once and after it what Spotify and the others
   have. Search in the sidebar shows films and shows, songs, artists, albums,
-  playlists and stations in rows. What isn't in your library says where it's
-  from.
+  playlists and stations in rows.
+- **Where your music is from.** Covers of what a service like Spotify has say so,
+  your own files' have no label. The list of songs, playlists and an artist's
+  songs say it of each song ("Local · FLAC 16/44.1", "Spotify"), an album's page
+  once under its title, and Now Playing of the song that plays.
 - **Shuffle** beside Play All on an album's, playlist's and artist's page, and in
   their options menu: starts with any of the songs, not always the first. Play
   All now always plays in order, from the first.
@@ -68,7 +71,8 @@ are bumped together as one step, not separately.
 - **Music looks like music.** Albums, songs and playlists have square covers
   with the title and artist below, artists have round pictures: on the Music
   page, in the library, on an artist's page and in Search.
-- The songs in the queue panel are lined up.
+- The songs in the queue panel are lined up, and so are format, length and ♥ on
+  the pages of albums, playlists and artists.
 - The symbols in the round buttons (play, next, volume …) sit in the middle, not
   a little above it.
 - The search box over the music library's albums also finds them by artist.

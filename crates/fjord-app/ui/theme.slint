@@ -296,7 +296,8 @@ export struct TrackItem {
     disc-header: string,   // "" = no separator above this row; else "Disc N" to show
     row-y-px: float,    // precomputed absolute Y (px) for this row, already
                             // accounting for every disc-header's own extra height
-    quality: string,    // "FLAC 16/44.1", "MP3 256 kbps" — AudioQuality::short (fjord-api); "" unknown
+    quality: string,    // "FLAC 16/44.1", "MP3 256 kbps" — AudioQuality::short (fjord-api); "" unknown.
+                            // Music Assistant's: "Local · FLAC 16/44.1", "Spotify" (ma_library/origin.rs)
 }
 
 // A cast member shown on the detail page.
@@ -369,8 +370,8 @@ export struct CardItem {
     // Discover cards only: the context menu's Add/Remove Watchlist label and
     // RequestDetailScreen's Watchlist button.
     on-watchlist: bool,
-    // Music only: the service something is from that isn't in the library ("Spotify", a pill on its
-    // cover); a song's album and length ("3:45") for the Songs list.
+    // Music only: the service something is from ("Spotify", a pill on its cover; in the Songs list also
+    // "Local"), a song's album and length ("3:45") for that list.
     source: string,
     album: string,
     length: string,

@@ -4,7 +4,8 @@
 //   Kind           track / album / artist / playlist / radio station (Other: podcasts … — left out here)
 //   Item / items   one thing of the library or a service; `short` ones (an artist in a song, what was
 //                  played last) have just the name, address and picture. in_library, `services` (whose
-//                  library it's in) and service() = where a thing outside the library is from
+//                  library it's in), domain() = the service of a thing outside the library
+//   Quality        `quality`: the format of the item's best file, as its service says
 //   Source         one of the server's music services
 //   service_name   "ytmusic" → "YouTube Music"
 //   SearchResults  songs, artists, albums, playlists and stations; without_own_files
@@ -12,6 +13,8 @@
 //   Queue / QueueItem  what a player plays and what comes next
 // ─────────────────────────────────────────────────────────────────────────────
 use serde_json::Value;
+
+use crate::Quality;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -90,6 +93,8 @@ pub struct Item {
     pub available: bool,
     /// The services ("spotify", "jellyfin") that have it in the person's library there.
     pub services: Vec<String>,
+    /// A song's, of the best of its files in the library.
+    pub quality: Option<Quality>,
 }
 
 /// One of the server's music services, as the person sees them.
@@ -100,18 +105,29 @@ pub struct Source {
     pub available: bool,
     /// A service with everything there is, not somebody's own files.
     pub streaming: bool,
+    /// Songs in the library can be from it (not just stations or podcasts).
+    pub songs: bool,
 }
 
 impl Source {
     /// None for what isn't a music service (a player, metadata …).
     pub(crate) fn parse(v: &Value) -> Option<Source> {
         let domain = text(v, "domain");
+        let features = v.get("supported_features").and_then(Value::as_array);
+        let songs = features.is_none_or(|f| f.iter().any(|f| f == "library_tracks"));
         (text(v, "type") == "music" && !domain.is_empty()).then(|| Source {
+            // The server's own: playlists of others' songs.
+            songs: songs && domain != "builtin",
             available: flag(v, "available").unwrap_or(false),
             streaming: flag(v, "is_streaming_provider").unwrap_or(false),
             domain,
         })
     }
+}
+
+/// "spotify--a1b2" is one of the person's accounts at "spotify".
+fn domain(provider: &str) -> &str {
+    provider.split("--").next().unwrap_or("")
 }
 
 /// A service's name for people, from its `domain`.
@@ -152,6 +168,39 @@ fn services(v: &Value) -> Vec<String> {
         }
     }
     found
+}
+
+fn quality(v: &Value) -> Option<Quality> {
+    let of = |mapping: &Value| {
+        let f = mapping.get("audio_format")?;
+        // "wav" with a codec of "s16le": the sound as it is.
+        let (kind, codec) = (text(f, "content_type"), text(f, "codec_type"));
+        let raw = codec.starts_with(['s', 'f']) && codec.ends_with("le");
+        let codec = if raw || matches!(codec.as_str(), "" | "?") {
+            kind
+        } else {
+            codec
+        };
+        let codec = match codec.as_str() {
+            "" | "?" => return None,
+            "vorbis" => "ogg".into(),
+            _ => codec,
+        };
+        let whole = |key: &str| count(f, key).map(|n| n as u32);
+        Some(Quality {
+            codec,
+            sample_rate: whole("sample_rate"),
+            bits: whole("bit_depth"),
+            // Some services say bit/s.
+            kbps: whole("bit_rate").map(|r| if r >= 10_000 { r / 1000 } else { r }),
+        })
+    };
+    let mappings = v.get("provider_mappings")?.as_array()?;
+    mappings
+        .iter()
+        .filter(|m| flag(m, "in_library") == Some(true))
+        .filter_map(of)
+        .max_by_key(|q| (q.is_lossless(), q.bits, q.sample_rate, q.kbps))
 }
 
 /// A text field; "" when it's missing or something else.
@@ -222,6 +271,7 @@ impl Item {
                 .unwrap_or_default(),
             available: flag(v, "available").unwrap_or(true),
             services: services(v),
+            quality: (kind == Kind::Track).then_some(v).and_then(quality),
             uri,
         })
     }
@@ -232,15 +282,8 @@ impl Item {
     }
 
     /// The service it's from ("spotify"), "library" for what's in the library.
-    fn domain(&self) -> &str {
-        // "spotify--a1b2" is one of the person's accounts there.
-        self.provider.split("--").next().unwrap_or("")
-    }
-
-    /// Where something that isn't in the library is from ("Spotify"); None for what is.
-    pub fn service(&self) -> Option<String> {
-        let domain = self.domain();
-        (!self.in_library() && !domain.is_empty()).then(|| service_name(domain))
+    pub fn domain(&self) -> &str {
+        domain(&self.provider)
     }
 
     /// "A Song (Live)"
@@ -416,6 +459,8 @@ pub struct QueueItem {
     pub duration: f64,
     pub cover: Option<String>,
     pub media: Option<Item>,
+    /// The service it's played from ("spotify"), once it plays; "" before.
+    pub played_from: String,
 }
 
 impl QueueItem {
@@ -430,6 +475,10 @@ impl QueueItem {
                 .and_then(proxy_id)
                 .or_else(|| media.as_ref()?.cover.clone()),
             media,
+            played_from: v
+                .get("streamdetails")
+                .map(|s| domain(&text(s, "provider")).to_string())
+                .unwrap_or_default(),
             id,
         })
     }
@@ -499,22 +548,64 @@ mod tests {
             { "provider_domain": "jellyfin", "in_library": true },
             { "provider_domain": "jellyfin", "in_library": true }, 5 ] }))
         .unwrap();
-        assert!(own.in_library() && own.service().is_none());
+        assert!(own.in_library());
         assert_eq!(own.services, ["jellyfin"]);
-        let theirs = |uri: &str| Item::parse(&json!({ "uri": uri })).unwrap().service();
-        assert_eq!(theirs("spotify--a1b2://album/x").unwrap(), "Spotify");
-        assert_eq!(theirs("ytmusic://album/x").unwrap(), "YouTube Music");
-        assert_eq!(theirs("apple_music://album/x").unwrap(), "Apple Music");
+        let theirs = |uri: &str| {
+            let item = Item::parse(&json!({ "uri": uri })).unwrap();
+            assert!(!item.in_library());
+            service_name(item.domain())
+        };
+        assert_eq!(theirs("spotify--a1b2://album/x"), "Spotify");
+        assert_eq!(theirs("ytmusic://album/x"), "YouTube Music");
+        assert_eq!(theirs("apple_music://album/x"), "Apple Music");
         let source = |v| Source::parse(&v);
         let spotify = json!({ "type": "music", "domain": "spotify", "available": true,
                               "is_streaming_provider": true });
         assert!(source(spotify).unwrap().streaming);
+        let can = |domain: &str, what: &str| {
+            let v = json!({ "type": "music", "domain": domain, "supported_features": ["search", what] });
+            source(v).unwrap().songs
+        };
+        assert!(can("jellyfin", "library_tracks"));
+        assert!(!can("radiobrowser", "library_radios") && !can("builtin", "library_tracks"));
         assert!(
             !source(json!({ "type": "music", "domain": "jellyfin" }))
                 .unwrap()
                 .available
         );
         assert_eq!(source(json!({ "type": "player", "domain": "mpd" })), None);
+    }
+
+    #[test]
+    fn a_song_has_its_best_files_format() {
+        let song = |mappings: Value| {
+            Item::parse(&json!({ "uri": "library://track/1", "provider_mappings": mappings }))
+                .unwrap()
+                .quality
+        };
+        let file = |own: bool, kind: &str, codec: &str, bits: u32, rate: u32| {
+            json!({ "in_library": own, "audio_format": { "content_type": kind, "codec_type": codec,
+                    "sample_rate": 44100, "bit_depth": bits, "bit_rate": rate } })
+        };
+        let q = song(json!([
+            file(true, "mp3", "mp3", 16, 320),
+            file(true, "flac", "flac", 16, 1047),
+            file(false, "flac", "flac", 24, 0),
+            {},
+            5
+        ]));
+        let q = q.unwrap();
+        assert_eq!(
+            (q.codec.as_str(), q.bits, q.kbps),
+            ("flac", Some(16), Some(1047))
+        );
+        let codec = |kind, codec| song(json!([file(true, kind, codec, 16, 192_000)]));
+        assert_eq!(codec("wav", "s16le").unwrap().codec, "wav");
+        assert_eq!(codec("wav", "mp3").unwrap().codec, "mp3");
+        assert_eq!(codec("ogg", "vorbis").unwrap().codec, "ogg");
+        assert_eq!(codec("ogg", "vorbis").unwrap().kbps, Some(192));
+        assert_eq!(codec("?", "?"), None);
+        assert_eq!(song(json!(null)), None);
     }
 
     #[test]
@@ -526,6 +617,7 @@ mod tests {
             domain: domain.into(),
             available: true,
             streaming,
+            songs: true,
         };
         let sources = [source("jellyfin", false), source("spotify", true)];
         let left: Vec<_> = found.without_own_files(&sources).tracks;

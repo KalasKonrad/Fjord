@@ -671,13 +671,10 @@ fn fetch_cover(ctx: &Ctx, url: Option<String>, g: &AppState, vs: &mut VideoState
     });
 }
 
-fn audio_quality(q: &Quality) -> fjord_api::models::AudioQuality {
+pub(crate) fn audio_quality(q: &Quality) -> fjord_api::models::AudioQuality {
     let codec = q.codec.to_ascii_lowercase();
     fjord_api::models::AudioQuality {
-        lossless: matches!(
-            codec.as_str(),
-            "flac" | "alac" | "wav" | "aiff" | "pcm" | "ape" | "wavpack" | "tta" | "dsf"
-        ),
+        lossless: q.is_lossless(),
         format: if codec == "opus" {
             "Opus".into()
         } else {

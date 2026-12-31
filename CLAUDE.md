@@ -296,8 +296,8 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
   music has to work in all three.
 - Music Assistant's things are ordinary items with the id `ma:<address>` (`ma_library::item_id`) and Jellyfin's types.
   Every handler that opens, plays, queues or changes an item asks `ma_library::uri(&id)` first and hands those over —
-  such an id never goes to Jellyfin. Requests go through `ma_library::ask` (its answer is dropped when another account
-  is in use by then).
+  such an id never goes to Jellyfin. Where one is from ("Local", "Spotify") is said by `ma_library/origin.rs` only.
+  Requests go through `ma_library::ask` (its answer is dropped when another account is in use by then).
 - A page that loads before it shows starts with `page_open::begin` (before it sets any of its fields; it also shows the
   overlay — never `set_app_content_loading(true)` by hand), shows only if `page_open::wanted(ticket)`, and ends a failure
   with `page_open::failed` (false = cancelled: no toast).

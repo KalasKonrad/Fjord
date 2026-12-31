@@ -3277,6 +3277,32 @@ Tried on the HTPC, the first music area didn't convince: Music Assistant's rows 
 
 **Tested:** unit tests (the modes and what each shows, the keys through Search's rows and the list, songs from there on, own files once, the albums' artists); pictures drawn offscreen (Normal; Small with Large text as on the HTPC) with made-up names; read-only requests against the user's server for the counts and times above. Not live-tested.
 
+### Where music is from (2026-12-31, branch `release-0.6.0`)
+
+Asked for: say of each thing whether it's local or from Spotify or another service. Until now a cover said it only for
+what isn't in the library, so an album saved at Spotify looked like one of the person's own.
+
+- What the server says (checked live): every item has `provider_mappings`, one per file or service, with
+  `provider_domain`, `in_library` and, for songs, an `audio_format`. A song of the person's own that Spotify has too
+  carries both, Spotify's with `in_library: false`; in a playlist's songs and a search `in_library` is null and the item's
+  own `provider` says it. `providers` lists the sources with `is_streaming_provider` and `supported_features`; only those
+  with `library_tracks` have songs (not Radio Browser, ambient sounds …). `builtin` has the feature too, but holds
+  playlists of other sources' songs.
+- `ma_library/origin.rs` is the one place that names it: "Local" for every source that isn't streaming, else the service,
+  several joined; nothing when the whole library is from one place (then only what's outside the library says it, as
+  before). Covers show a service's name only — with "Local" on every other cover the grid was all labels. Lists, pages, the
+  hero and Now Playing say both.
+- The format of own songs is back on the pages: Jellyfin's rows had it, Music Assistant's hadn't since One Music. Of
+  several files it's the best one in the library (the server plays that one). Not for a service's songs: the server claims
+  FLAC 16/44.1 for all of Spotify's in the lists and says 24 bit when one plays.
+- Now Playing takes the service from the queue item's `streamdetails` (what's really played: a song that's in both can
+  come from either), and until those are there the song's own label.
+- `TrackRow` had `alignment: start`, which gives nothing any stretch: format, length and ♥ stood right after each title,
+  every row differently. Without it the title takes the room and the rest is a column; the ♥'s place is always kept.
+
+**Tested:** unit tests (names, badges, formats, an album from one place and a mixed one, the playing song), read-only
+requests for the shapes above, pictures drawn offscreen at Normal and Huge text. Not live-tested.
+
 ### Shuffle on album, playlist and artist (2026-12-31, branch `release-0.6.0`)
 
 "add an play shuffle to album and playlist? so it not always start att the first song". Shuffle existed only as the queue's switch, and Play All with it on still began with song 1 (`rebuild_shuffle_order` keeps the current song first).

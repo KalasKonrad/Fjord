@@ -114,6 +114,7 @@ mod tests {
                 kind,
                 ..Default::default()
             }),
+            ..Default::default()
         };
         let mut vs = video.lock().unwrap();
         follow(&ctx, &video, &mut vs, &g, &song("a", Kind::Track));

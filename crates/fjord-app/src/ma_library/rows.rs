@@ -1,7 +1,8 @@
 // ── fjord-app · ma_library/rows.rs ───────────────────────────────────────────
 //   Music Assistant's rows on the Music page: what was played last, playlists, favorites, new albums and
 //   songs, artists, radio stations. New albums are also Home's music row while all music is from there.
-//   Card / card_items   an item as a card (any thread) → CardItem, with the picture that's known already
+//   Card / card_items   an item as a card (any thread) → CardItem, with the picture that's known already;
+//                       a cover has a badge only for a service's things, a list says it of each (origin.rs)
 //   Place               rows, the library's grid or its list of songs: how large the pictures are, and which
 //                       cards get them
 //   item_type           the Fjord item type of its kind
@@ -26,6 +27,7 @@ use fjord_music_assistant::items::{Item, Kind};
 use slint::{Global, Model, ModelRc, VecModel};
 use tracing::debug;
 
+use super::origin::Origins;
 use super::{Account, Ctx, ask, covers, item_id};
 use crate::playback::fmt_secs;
 use crate::{AppState, CardItem};
@@ -57,15 +59,16 @@ pub(super) struct Card {
     pub year: i32,
     pub favorite: bool,
     pub cover: Option<String>,
-    /// The service it's from, unless it's in the library.
-    pub source: String,
+    /// Where it's from: in a list, and on a cover.
+    pub label: String,
+    pub badge: String,
     /// A song's.
     pub album: String,
     pub length: String,
 }
 
 impl Card {
-    pub(super) fn new(item: &Item) -> Card {
+    pub(super) fn new(item: &Item, origins: &Origins) -> Card {
         let subtitle = match item.kind {
             Kind::Playlist => item.owner.clone(),
             Kind::Artist | Kind::Radio => String::new(),
@@ -85,7 +88,8 @@ impl Card {
                 .unwrap_or(0),
             favorite: item.favorite,
             cover: item.cover.clone(),
-            source: item.service().unwrap_or_default(),
+            label: origins.label(item),
+            badge: origins.badge(item),
             album: match &item.album {
                 Some(album) if song => album.title(),
                 _ => String::new(),
@@ -139,7 +143,10 @@ pub(super) fn card_items(
                 is_favorite: c.favorite,
                 has_poster: poster.is_some(),
                 poster: poster.unwrap_or_default(),
-                source: c.source.into(),
+                source: match place {
+                    Place::List => c.label.into(),
+                    _ => c.badge.into(),
+                },
                 album: c.album.into(),
                 length: c.length.into(),
                 ..Default::default()
@@ -336,11 +343,15 @@ pub(super) fn refresh(ctx: &Ctx, account: &Arc<Account>) {
                 *account2.rows_at.lock().unwrap() = None;
                 return;
             };
+            if let Ok(sources) = &sources {
+                *account2.sources.lock().unwrap() = sources.clone();
+            }
+            let origins = account2.origins();
             let focused = focused_card(&g);
             for ((get, set), items) in ROWS.into_iter().zip(lists) {
                 let Some(items) = items else { continue };
                 account2.remember(&items);
-                let cards = items.iter().map(Card::new).collect();
+                let cards = items.iter().map(|i| Card::new(i, &origins)).collect();
                 set(
                     &g,
                     card_items(&ctx2, &account2, &get(&g), cards, Place::Rows),
@@ -350,8 +361,7 @@ pub(super) fn refresh(ctx: &Ctx, account: &Arc<Account>) {
                 follow(&g, row, &id);
             }
             match sources {
-                Ok(sources) => {
-                    *account2.sources.lock().unwrap() = sources;
+                Ok(_) => {
                     account2.loaded.store(true, Ordering::SeqCst);
                     super::apply_mode(&ctx2, w);
                 }
@@ -581,7 +591,8 @@ mod tests {
             favorite: true,
             ..Default::default()
         };
-        let card = Card::new(&song);
+        let origins = Origins::default();
+        let card = Card::new(&song, &origins);
         assert_eq!(card.id, "ma:library://track/3");
         assert_eq!((card.item_type, card.favorite), ("Audio", true));
         assert_eq!(card.title, "A Song (Live)");
@@ -590,20 +601,20 @@ mod tests {
             (card.album.as_str(), card.length.as_str()),
             ("An Album", "2:05")
         );
-        assert_eq!(card.source, "", "it's in the library");
+        assert_eq!(card.badge, "", "it's in the library");
         let theirs = Item {
             provider: "spotify--a1b2".into(),
             kind: Kind::Radio,
             ..Default::default()
         };
-        let card = Card::new(&theirs);
-        assert_eq!((card.item_type, card.source.as_str()), ("Radio", "Spotify"));
+        let card = Card::new(&theirs, &origins);
+        assert_eq!((card.item_type, card.badge.as_str()), ("Radio", "Spotify"));
         let playlist = Item {
             kind: Kind::Playlist,
             owner: "Someone".into(),
             ..Default::default()
         };
-        let card = Card::new(&playlist);
+        let card = Card::new(&playlist, &origins);
         assert_eq!(
             (card.item_type, card.subtitle.as_str()),
             ("Playlist", "Someone")

@@ -10,8 +10,8 @@
 //                      the calendar card's (id "") 🗓 title pinned to Noto Sans Symbols 2.
 //                      Music (AppState.is-cover): a square cover, an artist's round, with title (two
 //                      lines) and subtitle below it; ring and glow go around the picture; a pill says
-//                      which service something is from that isn't in the library (CardItem.source)
-//   SongRow            one song of the library's Songs list: title, artist, album, length, ♥
+//                      which service something is from (CardItem.source)
+//   SongRow            one song of the library's Songs list: title, artist, album, source, ♥, length
 //   TrackRow           one track of a track list (album/playlist page, the artist page's Tracks):
 //                      number, title (+ artist if not the page's), format/quality, duration, ♥, ✕
 //                      (playlists), disc label
@@ -295,7 +295,7 @@ export component MediaCard inherits Rectangle {
                 }
             }
 
-            // From a music service, not in the library: "Spotify". On a round picture at its bottom,
+            // From a music service: "Spotify"; own files have none. On a round picture at its bottom,
             // where there's room for it.
             if item.source != "": Rectangle {
                 x: root.round ? (parent.width - self.width) / 2 : parent.width - self.width - 4px;
@@ -463,7 +463,6 @@ export component TrackRow inherits Rectangle {
         padding-left: 16px;
         padding-right: Theme.sp-lg;
         spacing: Theme.sp;
-        alignment: start;
 
         // Track number
         Text {
@@ -479,6 +478,7 @@ export component TrackRow inherits Rectangle {
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
+            min-width: 0px;
             spacing: Theme.sp-2xs;
             Text {
                 text: root.track.title;
@@ -495,7 +495,7 @@ export component TrackRow inherits Rectangle {
             }
         }
 
-        // Format + quality ("FLAC 16/44.1", "MP3 256 kbps")
+        // Format + quality ("FLAC 16/44.1", "MP3 256 kbps"), where it's from ("Spotify")
         if root.track.quality != "": Text {
             text: root.track.quality;
             color: Theme.text-subtle;
@@ -513,9 +513,9 @@ export component TrackRow inherits Rectangle {
             horizontal-alignment: right;
         }
 
-        // Favorite indicator
-        if root.track.is-favorite: Text {
-            text: "♥";
+        // Favorite indicator (its room is always there: the columns stay in line)
+        Text {
+            text: root.track.is-favorite ? "♥" : "";
             font-family: "Adwaita Sans";
             color: Theme.accent;
             font-size: Theme.fs-sm * AppState.text-scale;
@@ -599,7 +599,7 @@ export component SongRow inherits Rectangle {
         }
 
         Text {
-            width: root.width * 0.24;
+            width: root.width * 0.22;
             text: root.item.subtitle;
             color: Theme.text-muted;
             font-size: Theme.fs-md * AppState.text-scale;
@@ -607,11 +607,20 @@ export component SongRow inherits Rectangle {
             overflow: elide;
         }
 
-        // Where it's from says more than its album for one that isn't in the library.
         Text {
-            width: root.width * 0.24;
-            text: root.item.source != "" ? root.item.source : root.item.album;
-            color: root.item.source != "" ? Theme.accent : Theme.text-subtle;
+            width: root.width * 0.22;
+            text: root.item.album;
+            color: Theme.text-subtle;
+            font-size: Theme.fs-md * AppState.text-scale;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        // Where it's from: "Local", "Spotify"
+        Text {
+            width: 110px * AppState.text-scale;
+            text: root.item.source;
+            color: Theme.text-subtle;
             font-size: Theme.fs-md * AppState.text-scale;
             vertical-alignment: center;
             overflow: elide;

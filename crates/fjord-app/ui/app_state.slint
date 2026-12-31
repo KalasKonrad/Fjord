@@ -1082,6 +1082,9 @@ export global AppState {
     // streams): short for the bar ("FLAC 16/44.1"), long for Now Playing ("FLAC · 16-bit / 44.1 kHz").
     in-out property <string> music-bar-quality: "";
     in-out property <string> music-bar-quality-long: "";
+    // Where a Music Assistant song is from ("Spotify", "Local"), when there is more than one place
+    // (ma_library/origin.rs): before the format in Now Playing.
+    in-out property <string> music-bar-source: "";
     in-out property <string> music-bar-album-id:  "";   // for album art fetch + open-album nav
     in-out property <image> music-bar-art;
     // The same cover decoded at 24px — Now Playing stretches it as its blurred background.

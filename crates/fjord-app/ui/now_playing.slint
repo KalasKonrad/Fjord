@@ -3,7 +3,7 @@
 //                      screen's), the cover (sized from the window: what's left after the
 //                      bar, the strip, the key hints (AppState.hint-bar-h, free at the bottom)
 //                      and the column's text/controls, 120–640px) + the whole
-//                      title (wraps), artist (only when there is one), format, progress, then
+//                      title (wraps), artist (only when there is one), where it's from + format, progress, then
 //                      two control rows — ⏮ ⏯ ⏭ (⏯ 68px, filled) / ⇌ ↻ 🔉 🔊 ☾ Open Album —
 //                      (left), synced lyrics (right), "Up Next" strip (bottom: 104px covers,
 //                      the title on up to two lines, the artist when there is one; its Flickable
@@ -172,9 +172,13 @@ export component NowPlayingScreen inherits Rectangle {
                         overflow: elide;
                     }
 
-                    // Format + quality: "FLAC · 16-bit / 44.1 kHz", "MP3 · 256 kbps · 44.1 kHz"
-                    if AppState.music-bar-quality-long != "": Text {
-                        text: AppState.music-bar-quality-long;
+                    // Where it's from + format: "Spotify · FLAC · 16-bit / 44.1 kHz", "MP3 · 256 kbps · 44.1 kHz"
+                    if AppState.music-bar-quality-long != "" || AppState.music-bar-source != "": Text {
+                        text: {
+                            let source = AppState.music-bar-source;
+                            let quality = AppState.music-bar-quality-long;
+                            source != "" && quality != "" ? source + " · " + quality : source + quality
+                        };
                         color: Theme.dark-text-subtle;
                         font-size: Theme.fs-md * AppState.text-scale;
                         horizontal-alignment: center;

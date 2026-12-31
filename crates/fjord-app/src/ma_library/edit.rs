@@ -191,7 +191,7 @@ pub(crate) fn open_picker(ctx: &Ctx) {
                         .iter()
                         .filter(|p| p.editable)
                         .map(|p| {
-                            let card = Card::new(p);
+                            let card = Card::new(p, &Default::default());
                             CardItem {
                                 id: card.id.into(),
                                 item_type: card.item_type.into(),
@@ -327,6 +327,7 @@ mod tests {
             domain: domain.into(),
             available: true,
             streaming,
+            songs: true,
         };
         let sources = [source("spotify", true), source("jellyfin", false)];
         let item = |kind, services: &[&str], editable| Item {

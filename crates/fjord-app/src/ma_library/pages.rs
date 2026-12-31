@@ -3,7 +3,8 @@
 //   open          by address (open_item.rs sends every "ma:" id here); a song opens its album, on that song
 //   open_list     album / playlist: details and songs at once, the page shows when both are there
 //   open_artist   albums (newest first) and songs
-//   tracks        songs → rows
+//   tracks        songs → rows, with where each is from (origin.rs) unless it's the same for a whole album
+//   list_meta     the line under the title: year, number, length, where the list is from
 //   changed / reload   the open playlist again (a song was added or taken out)
 // ─────────────────────────────────────────────────────────────────────────────
 use std::sync::Arc;
@@ -15,6 +16,7 @@ use fjord_music_assistant::items::{Item, Kind};
 use slint::{Global, Model, ModelRc, VecModel};
 use tracing::debug;
 
+use super::origin::Origins;
 use super::rows::{Card, Place, card_items};
 use super::{Account, Ctx, ask, covers, item_id, uri};
 use crate::keys::StackScreen;
@@ -71,8 +73,17 @@ fn failed(ctx: &Ctx, what: &str, e: &anyhow::Error) {
 
 // ── tracks ────────────────────────────────────────────────────────────────────
 /// `playlist`: numbered by place, songs of an editable one can be taken out (`entry_id`).
-fn tracks(songs: &[Item], playlist: Option<&Item>, numbered: bool) -> Vec<TrackItem> {
+fn tracks(
+    songs: &[Item],
+    playlist: Option<&Item>,
+    numbered: bool,
+    origins: &Origins,
+) -> Vec<TrackItem> {
     let removable = playlist.is_some_and(|p| p.editable);
+    // An album from one place says so once, under its title.
+    let mut labels = songs.iter().map(|s| origins.label(s));
+    let first = labels.next();
+    let named = !numbered || labels.any(|l| Some(l) != first);
     let mut rows: Vec<TrackItem> = songs
         .iter()
         .enumerate()
@@ -89,6 +100,7 @@ fn tracks(songs: &[Item], playlist: Option<&Item>, numbered: bool) -> Vec<TrackI
                 _ => i as i32 + 1,
             },
             is_favorite: song.favorite,
+            quality: origins.song(song, named).into(),
             entry_id: match song.position {
                 Some(at) if removable => at.to_string().into(),
                 _ => "".into(),
@@ -110,14 +122,15 @@ fn tracks(songs: &[Item], playlist: Option<&Item>, numbered: bool) -> Vec<TrackI
     rows
 }
 
-/// "2020 · 12 tracks · 45:23"
-fn list_meta(year: Option<i32>, songs: &[Item]) -> String {
+/// "2020 · 12 tracks · 45:23 · Spotify"
+fn list_meta(year: Option<i32>, songs: &[Item], origin: String) -> String {
     let mut parts: Vec<String> = year.map(|y| y.to_string()).into_iter().collect();
     parts.push(plural(songs.len() as u64, "track", "tracks"));
     let secs: f64 = songs.iter().map(|s| s.duration).sum();
     if secs > 0.0 {
         parts.push(fmt_secs(secs).to_string());
     }
+    parts.extend(Some(origin).filter(|o| !o.is_empty()));
     if songs.len() > MOST_SONGS {
         parts.push(format!("the first {MOST_SONGS} are listed"));
     }
@@ -146,9 +159,9 @@ fn open_list(ctx: &Ctx, address: &str, is_playlist: bool, song: Option<String>) 
     let Some(w) = ctx.window.upgrade() else {
         return;
     };
-    if ctx.account().is_none() {
+    let Some(account) = ctx.account() else {
         return;
-    }
+    };
     let g = AppState::get(&w);
     let ticket = page_open::begin(&g, StackScreen::Album, true);
     g.set_album_id(item_id(address).into());
@@ -183,7 +196,7 @@ fn open_list(ctx: &Ctx, address: &str, is_playlist: bool, song: Option<String>) 
                     if !page_open::wanted(ticket) {
                         return;
                     }
-                    show_list(&g, is_playlist, &list);
+                    show_list(&g, is_playlist, &list, &account.origins());
                     let at = song.and_then(|s| list.songs.iter().position(|i| i.uri == s));
                     let last = g.get_album_tracks().row_count().saturating_sub(1);
                     g.set_album_focused_track(at.unwrap_or(0).min(last) as i32);
@@ -203,7 +216,7 @@ fn open_list(ctx: &Ctx, address: &str, is_playlist: bool, song: Option<String>) 
     );
 }
 
-fn show_list(g: &AppState, is_playlist: bool, list: &List) {
+fn show_list(g: &AppState, is_playlist: bool, list: &List, origins: &Origins) {
     let List { item, songs, cover } = list;
     g.set_album_title(item.title().into());
     g.set_album_artist(match (is_playlist, item.owner.as_str()) {
@@ -211,7 +224,8 @@ fn show_list(g: &AppState, is_playlist: bool, list: &List) {
         (true, "") => "Playlist".into(),
         (true, owner) => format!("Playlist · {owner}").into(),
     });
-    g.set_album_meta(list_meta(item.year.filter(|_| !is_playlist), songs).into());
+    let year = item.year.filter(|_| !is_playlist);
+    g.set_album_meta(list_meta(year, songs, origins.label(item)).into());
     g.set_album_overview(crate::strip_html_to_text(&item.description).into());
     g.set_album_is_favorite(item.favorite);
     if let Some(cover) = cover {
@@ -219,7 +233,7 @@ fn show_list(g: &AppState, is_playlist: bool, list: &List) {
         g.set_album_has_poster(true);
     }
     let shown = &songs[..songs.len().min(MOST_SONGS)];
-    let rows = tracks(shown, is_playlist.then_some(item), !is_playlist);
+    let rows = tracks(shown, is_playlist.then_some(item), !is_playlist, origins);
     g.set_album_tracks(ModelRc::new(VecModel::from(rows)));
     g.set_album_loaded(true);
 }
@@ -252,6 +266,9 @@ pub(super) fn changed(ctx: &Ctx, account: &Arc<Account>) {
 
 /// The open playlist's songs again: some were added or taken out.
 pub(super) fn reload(ctx: &Ctx, playlist: &str) {
+    let Some(account) = ctx.account() else {
+        return;
+    };
     let playlist = playlist.to_string();
     let asked = playlist.clone();
     ask(
@@ -263,7 +280,7 @@ pub(super) fn reload(ctx: &Ctx, playlist: &str) {
                 return;
             }
             if let Ok(list) = list {
-                show_list(&g, true, &list);
+                show_list(&g, true, &list, &account.origins());
                 let last = g.get_album_tracks().row_count().saturating_sub(1) as i32;
                 g.set_album_focused_track(g.get_album_focused_track().min(last));
             }
@@ -373,13 +390,14 @@ fn show_artist(ctx: &Ctx, account: &Arc<Account>, g: &AppState, artist: Artist) 
         g.set_artist_portrait(slint::Image::from_rgba8(portrait));
         g.set_artist_has_portrait(true);
     }
+    let origins = account.origins();
     // The page names the artist: an album's card says its year instead.
     let cards = artist
         .albums
         .iter()
         .map(|a| Card {
             subtitle: a.year.map(|y| y.to_string()).unwrap_or_default(),
-            ..Card::new(a)
+            ..Card::new(a, &origins)
         })
         .collect();
     let model = card_items(ctx, account, &g.get_artist_albums(), cards, Place::Rows);
@@ -388,6 +406,7 @@ fn show_artist(ctx: &Ctx, account: &Arc<Account>, g: &AppState, artist: Artist) 
         &artist.songs,
         None,
         false,
+        &origins,
     ))));
     g.set_artist_in_tracks(artist.albums.is_empty() && !artist.songs.is_empty());
 }
@@ -404,6 +423,7 @@ pub(super) fn artist_songs(w: &MainWindow) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fjord_music_assistant::items::Source;
 
     fn song(uri: &str, disc: i32, track: i32) -> Item {
         Item {
@@ -421,25 +441,60 @@ mod tests {
     #[test]
     fn an_albums_songs_keep_their_numbers_a_playlists_their_place() {
         let songs = [song("s://track/a", 1, 4), song("s://track/b", 2, 1)];
-        let album = tracks(&songs, None, true);
+        let o = Origins::default();
+        let album = tracks(&songs, None, true, &o);
         assert_eq!((album[0].track_number, album[1].track_number), (4, 1));
         assert_eq!(album[0].disc_header.as_str(), "Disc 1");
         assert_eq!(album[1].disc_header.as_str(), "Disc 2");
         assert!(album[0].entry_id.is_empty());
         let mut playlist = Item::default();
-        let rows = tracks(&songs, Some(&playlist), false);
+        let rows = tracks(&songs, Some(&playlist), false, &o);
         assert_eq!((rows[0].track_number, rows[1].track_number), (1, 2));
         assert!(rows[1].disc_header.is_empty() && rows[1].entry_id.is_empty());
         // Songs can be taken out only where the server allows it, by their place there.
         playlist.editable = true;
-        assert_eq!(tracks(&songs, Some(&playlist), false)[1].entry_id, "7");
+        assert_eq!(tracks(&songs, Some(&playlist), false, &o)[1].entry_id, "7");
         assert_eq!(rows[0].id, "ma:s://track/a");
+    }
+
+    /// Each song of a playlist says where it's from, an album's only when they aren't all from one place.
+    #[test]
+    fn a_song_says_where_it_is_from() {
+        let source = |domain: &str, streaming| Source {
+            domain: domain.into(),
+            streaming,
+            songs: true,
+            ..Default::default()
+        };
+        let o = Origins::new(&[source("jellyfin", false), source("spotify", true)]);
+        let from = |domain: &str| Item {
+            provider: "library".into(),
+            services: vec![domain.into()],
+            ..song("library://track/a", 1, 1)
+        };
+        let said = |songs: &[Item], album| -> Vec<String> {
+            let rows = tracks(songs, None, album, &o);
+            rows.iter().map(|r| r.quality.to_string()).collect()
+        };
+        let mixed = [from("jellyfin"), from("spotify")];
+        assert_eq!(said(&mixed, false), ["Local", "Spotify"]);
+        assert_eq!(said(&mixed, true), ["Local", "Spotify"]);
+        assert_eq!(said(&vec![from("spotify"); 2], true), ["", ""]);
+        assert_eq!(
+            said(&vec![from("spotify"); 2], false),
+            ["Spotify", "Spotify"]
+        );
     }
 
     #[test]
     fn the_line_under_the_title() {
         let songs = vec![song("s://track/a", 1, 1); 2];
+        let list_meta = |year, songs: &[Item]| super::list_meta(year, songs, String::new());
         assert_eq!(list_meta(Some(2020), &songs), "2020 · 2 tracks · 2:00");
+        assert_eq!(
+            super::list_meta(None, &songs, "Local".into()),
+            "2 tracks · 2:00 · Local"
+        );
         assert_eq!(list_meta(None, &[]), "0 tracks");
         let many = vec![Item::default(); MOST_SONGS + 1];
         assert_eq!(

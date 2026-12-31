@@ -575,6 +575,7 @@ pub(crate) fn push_queue_display(vs: &crate::playback::VideoState, g: &AppState)
     g.set_queue_on_server(server.is_some());
     let coming = vs.ma.coming.as_ref().filter(|_| server.is_some());
     g.set_queue_more(coming.map_or(0, |c| c.more()));
+    g.set_music_bar_source(coming.map_or("", |c| c.source()).into());
     if let Some(entries) = server {
         g.set_queue_count(coming.map_or(0, |c| c.upcoming()));
         set_queue_items(g, entries);

@@ -110,6 +110,15 @@ pub struct Quality {
     pub kbps: Option<u32>,
 }
 
+impl Quality {
+    pub fn is_lossless(&self) -> bool {
+        let known = [
+            "flac", "alac", "wav", "aiff", "pcm", "ape", "wavpack", "tta", "dsf",
+        ];
+        known.contains(&self.codec.to_ascii_lowercase().as_str())
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Repeat {
     #[default]

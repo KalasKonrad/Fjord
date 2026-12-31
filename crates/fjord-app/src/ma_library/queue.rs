@@ -2,7 +2,8 @@
 //   Fjord's queue on the Music Assistant server, in the queue panel and Now Playing's Up Next: what
 //   plays and what's coming, with the account's rights to change it. Without an account the panel has
 //   only the song that plays (music_assistant.rs).
-//   Coming           the server's answer, kept in VideoState (`ma.coming`); push_queue_display draws it
+//   Coming           the server's answer, kept in VideoState (`ma.coming`); push_queue_display draws it.
+//                    `source` = where the song that plays is from (Now Playing)
 //   Coming::entries  the panel's rows
 //   refresh          asks for it — the player's queue changed, or a panel that shows it opens; signed out: gone
 //   Change / change  play, move, remove: shown at once, then asked for; the server's answer corrects it
@@ -19,6 +20,7 @@ use fjord_music_assistant::items::{Queue, QueueItem};
 use slint::Global;
 use tracing::debug;
 
+use super::origin::Origins;
 use super::rows::Place;
 use super::{Account, Ctx, ask, covers, item_id, lyrics, play};
 use crate::playback::{self, VideoState};
@@ -49,6 +51,8 @@ pub(crate) struct Coming {
     /// The first rows the server doesn't let go of any more: what plays and what it already handed
     /// over.
     locked: usize,
+    /// "Spotify": where the song that plays is from.
+    source: String,
 }
 
 /// A cover's place in the panel's pictures, next to Jellyfin's item ids.
@@ -57,7 +61,7 @@ fn picture_id(cover: &str) -> String {
 }
 
 impl Coming {
-    fn new(queue: &Queue, first: u32, items: &[QueueItem]) -> Coming {
+    fn new(queue: &Queue, first: u32, items: &[QueueItem], origins: &Origins) -> Coming {
         let rows = items
             .iter()
             .map(|i| {
@@ -78,11 +82,23 @@ impl Coming {
             more: queue.len.saturating_sub(first + rows.len() as u32),
             locked: (locked as usize).max(1),
             rows,
+            source: items.first().map_or(String::new(), |playing| {
+                // One that has only just begun: where it could be from.
+                let known = Some(origins.playing(&playing.played_from));
+                known.filter(|s| !s.is_empty()).unwrap_or_else(|| {
+                    let song = playing.media.as_ref();
+                    song.map(|m| origins.label(m)).unwrap_or_default()
+                })
+            }),
         }
     }
 
     pub(crate) fn upcoming(&self) -> i32 {
         (self.rows.len() as i32 - 1).max(0) + self.more()
+    }
+
+    pub(crate) fn source(&self) -> &str {
+        &self.source
     }
 
     pub(crate) fn more(&self) -> i32 {
@@ -216,7 +232,7 @@ pub(crate) fn refresh(ctx: &Ctx, video: &Video) {
             let album = playing
                 .and_then(|m| m.album.as_ref())
                 .map(|a| item_id(&a.uri));
-            let coming = Coming::new(&queue, first, &items);
+            let coming = Coming::new(&queue, first, &items, &account.origins());
             debug!(
                 "music assistant queue: {} coming, {} listed, {} locked",
                 coming.upcoming(),
@@ -360,6 +376,7 @@ pub(crate) fn clear(ctx: &Ctx, video: &Video) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fjord_music_assistant::items::{Item, Source};
 
     fn coming(rows: usize, locked: usize) -> Coming {
         Coming {
@@ -372,8 +389,8 @@ mod tests {
                     ..Default::default()
                 })
                 .collect(),
-            more: 0,
             locked,
+            ..Default::default()
         }
     }
 
@@ -426,22 +443,39 @@ mod tests {
             live: true,
             ..Default::default()
         };
-        let items: Vec<_> = (0..=LISTED)
+        let source = |domain: &str, streaming| Source {
+            domain: domain.into(),
+            streaming,
+            songs: true,
+            ..Default::default()
+        };
+        let origins = Origins::new(&[source("jellyfin", false), source("spotify", true)]);
+        let mut items: Vec<_> = (0..=LISTED)
             .map(|i| QueueItem {
                 id: format!("i{i}"),
                 name: format!("An Artist - Song {i}"),
                 ..Default::default()
             })
             .collect();
-        let c = Coming::new(&queue, 10, &items);
+        let c = Coming::new(&queue, 10, &items, &origins);
         assert_eq!((c.locked, c.more(), c.upcoming()), (2, 189, 289));
         assert_eq!(c.rows[0].title, "Song 0");
-        assert_eq!(c.rows[0].artist, "An Artist");
+        assert_eq!((c.rows[0].artist.as_str(), c.source()), ("An Artist", ""));
+        // Where it's from: by its services, better by the one it's played from.
+        items[0].media = Some(Item {
+            provider: "library".into(),
+            services: vec!["jellyfin".into(), "spotify".into()],
+            ..Default::default()
+        });
+        let source = |items: &[QueueItem]| Coming::new(&queue, 10, items, &origins).source;
+        assert_eq!(source(&items), "Local, Spotify");
+        items[0].played_from = "spotify".into();
+        assert_eq!(source(&items), "Spotify");
         // What plays is never changed, whatever the server says.
         let ended = Queue {
             locked: None,
             ..queue
         };
-        assert_eq!(Coming::new(&ended, 10, &items).locked, 1);
+        assert_eq!(Coming::new(&ended, 10, &items, &origins).locked, 1);
     }
 }
