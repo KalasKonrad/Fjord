@@ -25,6 +25,8 @@ use crate::{AppState, MainWindow, TrackItem, page_open, plural, short_error, sho
 /// Playing it still plays all of it.
 const MOST_SONGS: usize = 500;
 const ARTIST_SONGS: usize = 50;
+/// Of an artist without songs of their own: how many albums are asked for theirs.
+const ARTIST_ALBUMS: usize = 10;
 
 pub(crate) fn open(ctx: &Ctx, address: &str) {
     match split_uri(address).map(|(_, kind, _)| kind) {
@@ -32,6 +34,7 @@ pub(crate) fn open(ctx: &Ctx, address: &str) {
         Some(Kind::Playlist) => open_list(ctx, address, true, None),
         Some(Kind::Artist) => open_artist(ctx, address),
         Some(Kind::Track) => open_album_of(ctx, address),
+        Some(Kind::Radio) => show_toast(ctx.window.clone(), "A station has no page".into()),
         _ => debug!("music assistant library: no page for that kind"),
     }
 }
@@ -286,8 +289,16 @@ async fn load_artist(account: &Account, address: &str) -> Result<Artist> {
     let item = item.context("artist")?;
     let mut albums = albums.context("albums")?;
     albums.sort_by_key(|a| std::cmp::Reverse(a.year.unwrap_or(0)));
-    // A service without them still has the albums.
     let mut songs = songs.unwrap_or_default();
+    // A service without them, or an artist who is only named on albums (grid::with_album_artists).
+    if songs.is_empty() {
+        for album in albums.iter().take(ARTIST_ALBUMS) {
+            songs.extend(client.tracks(&album.uri).await.unwrap_or_default());
+            if songs.len() >= ARTIST_SONGS {
+                break;
+            }
+        }
+    }
     songs.truncate(ARTIST_SONGS);
     let portrait = match &item.cover {
         Some(cover) => covers::get(account, cover).await,

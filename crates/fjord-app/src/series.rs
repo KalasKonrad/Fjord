@@ -90,6 +90,7 @@ pub(crate) fn ep_to_card(ep: &MediaItem) -> CardItem {
         request_pending: false,
         request_mine: false,
         on_watchlist: false,
+        ..Default::default()
     }
 }
 
@@ -645,6 +646,7 @@ impl SeriesCtx {
                     request_pending: false,
                     request_mine: false,
                     on_watchlist: false,
+                    ..Default::default()
                 };
                 g.set_series_next_up_cards(ModelRc::new(VecModel::from(vec![card])));
             });
@@ -753,6 +755,7 @@ pub(crate) fn refresh_series_next_up(
                 request_pending: false,
                 request_mine: false,
                 on_watchlist: false,
+                ..Default::default()
             };
             g.set_series_next_up_section_title(section_title);
             g.set_series_next_up_id(ep_id.as_str().into());

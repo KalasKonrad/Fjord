@@ -1,15 +1,17 @@
 // ── fjord-app · ma_library/rows.rs ───────────────────────────────────────────
 //   Music Assistant's rows on the Music page: what was played last, playlists, favorites, new albums and
-//   songs, artists.
+//   songs, artists, radio stations. New albums are also Home's music row while all music is from there.
 //   Card / card_items   an item as a card (any thread) → CardItem, with the picture that's known already
-//   Place               rows or the library's grid: how large the pictures are, and which cards get them
+//   Place               rows, the library's grid or its list of songs: how large the pictures are, and which
+//                       cards get them
 //   item_type           the Fjord item type of its kind
 //   ROWS                each row's AppState model
 //   models / patch      every card model that can hold one of these cards (also search's, the artist
 //                       page's albums and the library's grid)
-//   refresh             asks for all rows at once; one that fails keeps what it shows
-//                       (the focus follows its card)
-//   refresh_if_old      the Music page was opened
+//   refresh             asks for all rows at once, and which services the account has (mod.rs, Mode); one that
+//                       fails keeps what it shows (the focus follows its card)
+//   refresh_if_old / _if_changed  the Music page / Home was opened
+//   swapped             Jellyfin's rows and these took each other's place: so do the keys
 //   clear               signed out: no rows, and the focus isn't left in one
 //   changed             the library changed on the server: at once while the page is open, else when it opens
 //   fair                a mixed row's share of each kind
@@ -25,6 +27,7 @@ use slint::{Global, Model, ModelRc, VecModel};
 use tracing::debug;
 
 use super::{Account, Ctx, ask, covers, item_id};
+use crate::playback::fmt_secs;
 use crate::{AppState, CardItem};
 
 const PER_ROW: u32 = 20;
@@ -39,6 +42,7 @@ pub(super) fn item_type(kind: Kind) -> &'static str {
         Kind::Album => "MusicAlbum",
         Kind::Artist => "MusicArtist",
         Kind::Playlist => "Playlist",
+        Kind::Radio => "Radio",
         Kind::Track | Kind::Other => "Audio",
     }
 }
@@ -53,23 +57,40 @@ pub(super) struct Card {
     pub year: i32,
     pub favorite: bool,
     pub cover: Option<String>,
+    /// The service it's from, unless it's in the library.
+    pub source: String,
+    /// A song's.
+    pub album: String,
+    pub length: String,
 }
 
 impl Card {
     pub(super) fn new(item: &Item) -> Card {
         let subtitle = match item.kind {
             Kind::Playlist => item.owner.clone(),
-            Kind::Artist => String::new(),
+            Kind::Artist | Kind::Radio => String::new(),
             _ => item.artist_names(),
         };
+        let song = item.kind == Kind::Track;
+        let length = (song && item.duration > 0.0).then(|| fmt_secs(item.duration).to_string());
         Card {
             id: item_id(&item.uri),
             item_type: item_type(item.kind),
             title: item.title(),
             subtitle,
-            year: item.year.unwrap_or(0),
+            // A song has only its album's.
+            year: item
+                .year
+                .or(item.album.as_ref().and_then(|a| a.year))
+                .unwrap_or(0),
             favorite: item.favorite,
             cover: item.cover.clone(),
+            source: item.service().unwrap_or_default(),
+            album: match &item.album {
+                Some(album) if song => album.title(),
+                _ => String::new(),
+            },
+            length: length.unwrap_or_default(),
         }
     }
 }
@@ -80,6 +101,8 @@ pub(super) enum Place {
     Rows,
     /// Hundreds of them.
     Grid,
+    /// Thousands, without a picture.
+    List,
 }
 
 /// The cards for `old`'s place (UI thread). A picture comes from the ones the account has, else from
@@ -95,8 +118,9 @@ pub(super) fn card_items(
     let fresh = cards
         .into_iter()
         .map(|c| {
-            let known = c.cover.as_ref().and_then(|c| covers::known(account, c));
-            let poster = match (known, &c.cover) {
+            let cover = c.cover.as_ref().filter(|_| place != Place::List);
+            let known = cover.and_then(|c| covers::known(account, c));
+            let poster = match (known, cover) {
                 (Some(pixels), _) => Some(slint::Image::from_rgba8(pixels)),
                 (None, Some(cover)) => {
                     wanted.push((c.id.clone(), cover.clone()));
@@ -115,6 +139,9 @@ pub(super) fn card_items(
                 is_favorite: c.favorite,
                 has_poster: poster.is_some(),
                 poster: poster.unwrap_or_default(),
+                source: c.source.into(),
+                album: c.album.into(),
+                length: c.length.into(),
                 ..Default::default()
             }
         })
@@ -131,14 +158,18 @@ type Set = fn(&AppState, ModelRc<CardItem>);
 pub(crate) const FIRST_ROW: i32 = 4;
 
 /// In the order `fetch` gives them and AppState.music-rows has them, from FIRST_ROW on.
-const ROWS: [(Get, Set); 6] = [
+const ROWS: [(Get, Set); 7] = [
     (|g| g.get_ma_recent(), |g, m| g.set_ma_recent(m)),
     (|g| g.get_ma_playlists(), |g, m| g.set_ma_playlists(m)),
     (|g| g.get_ma_favorites(), |g, m| g.set_ma_favorites(m)),
     (|g| g.get_ma_new_albums(), |g, m| g.set_ma_new_albums(m)),
     (|g| g.get_ma_new_songs(), |g, m| g.set_ma_new_songs(m)),
     (|g| g.get_ma_artists(), |g, m| g.set_ma_artists(m)),
+    (|g| g.get_ma_radios(), |g, m| g.set_ma_radios(m)),
 ];
+
+/// Home's row with new music (AppState.home-rows).
+const HOME_ROW: i32 = 4;
 
 /// Every model a card of Music Assistant's can be in (context_menu::card_models lists them too).
 pub(crate) fn models(g: &AppState) -> Vec<ModelRc<CardItem>> {
@@ -150,7 +181,7 @@ pub(crate) fn models(g: &AppState) -> Vec<ModelRc<CardItem>> {
 }
 
 /// Changes cards in place; only those that differ after it are written.
-pub(super) fn patch(models: &[ModelRc<CardItem>], change: impl Fn(&mut CardItem)) {
+pub(crate) fn patch(models: &[ModelRc<CardItem>], change: impl Fn(&mut CardItem)) {
     for model in models {
         for i in 0..model.row_count() {
             let Some(old) = model.row_data(i) else {
@@ -170,8 +201,37 @@ pub(super) fn clear(g: &AppState) {
     for (_, set) in ROWS {
         set(g, ModelRc::new(VecModel::default()));
     }
-    if page_open(g) && g.get_focused_section() >= FIRST_ROW {
+    if ours(g, g.get_focused_section()) {
         to_first_row(g);
+    }
+}
+
+/// Jellyfin's rows and these took each other's place (AppState.music-mode): the keys go on in the row
+/// with the same things, as far as it's shown.
+pub(super) fn swapped(g: &AppState) {
+    let row = g.get_focused_section();
+    if row < 0 || g.get_show_library() || g.get_show_browse() {
+        return;
+    }
+    let to = match g.get_active_nav() {
+        0 if row == HOME_ROW => row,
+        // Recently Added → New Albums, Recently Played, Favorites, Playlists.
+        4 if g.get_music_one() && row < FIRST_ROW => [7, 4, 6, 5][row as usize],
+        4 if g.get_music_mode() == 0 && row >= FIRST_ROW => match row {
+            4 => 1,
+            5 => 3,
+            6 => 2,
+            _ => 0,
+        },
+        _ => return,
+    };
+    let shown = g.invoke_nav_row_order().iter().any(|r| r == to);
+    match g.invoke_section_len(to) {
+        n if n > 0 && shown => {
+            g.set_focused_section(to);
+            g.set_focused_card(g.get_focused_card().min(n - 1));
+        }
+        _ => to_first_row(g),
     }
 }
 
@@ -200,8 +260,8 @@ fn fair(lists: Vec<Vec<Item>>, max: usize) -> Vec<Item> {
         .collect()
 }
 
-/// The six rows; None = couldn't be fetched.
-async fn fetch(client: &Client) -> [Option<Vec<Item>>; 6] {
+/// The rows; None = couldn't be fetched.
+async fn fetch(client: &Client) -> [Option<Vec<Item>>; 7] {
     let list = |kind, favorites, field, limit| {
         let sort = Some((field, true));
         client.library(
@@ -215,22 +275,24 @@ async fn fetch(client: &Client) -> [Option<Vec<Item>>; 6] {
     };
     let favorites = async {
         let of = |kind| list(kind, true, "favorite_timestamp", PER_ROW);
-        let (playlists, albums, artists, songs) = tokio::try_join!(
+        let (playlists, albums, artists, songs, radios) = tokio::try_join!(
             of(Kind::Playlist),
             of(Kind::Album),
             of(Kind::Artist),
-            of(Kind::Track)
+            of(Kind::Track),
+            of(Kind::Radio)
         )?;
-        let kinds = vec![playlists, albums, artists, songs];
+        let kinds = vec![playlists, albums, artists, songs, radios];
         anyhow::Ok(fair(kinds, PER_ROW as usize))
     };
-    let (recent, playlists, favorites, albums, songs, artists) = tokio::join!(
+    let (recent, playlists, favorites, albums, songs, artists, radios) = tokio::join!(
         client.recently_played(PER_ROW),
         list(Kind::Playlist, false, "last_played", PLAYLISTS),
         favorites,
         list(Kind::Album, false, "timestamp_added", PER_ROW),
         list(Kind::Track, false, "timestamp_added", PER_ROW),
         list(Kind::Artist, false, "play_count", PER_ROW),
+        list(Kind::Radio, false, "last_played", PER_ROW),
     );
     let kept = |what: &str, r: Result<Vec<Item>>| {
         r.inspect_err(|e| debug!("music assistant library: {what}: {e:#}"))
@@ -243,6 +305,7 @@ async fn fetch(client: &Client) -> [Option<Vec<Item>>; 6] {
         kept("new albums", albums),
         kept("new songs", songs),
         kept("artists", artists),
+        kept("radio", radios),
     ]
 }
 
@@ -260,12 +323,15 @@ pub(super) fn refresh(ctx: &Ctx, account: &Arc<Account>) {
         |account| async move {
             // One that's refused because the token is dead must be heard of (`ask`).
             account.client.me().await?;
-            Ok(fetch(&account.client).await)
+            Ok(tokio::join!(
+                fetch(&account.client),
+                account.client.sources()
+            ))
         },
         move |w, lists| {
             account2.rows_loading.store(false, Ordering::SeqCst);
             let g = AppState::get(w);
-            let Ok(lists) = lists else {
+            let Ok((lists, sources)) = lists else {
                 // Again when the page opens or the server is back.
                 *account2.rows_at.lock().unwrap() = None;
                 return;
@@ -283,6 +349,14 @@ pub(super) fn refresh(ctx: &Ctx, account: &Arc<Account>) {
             if let Some((row, id)) = focused {
                 follow(&g, row, &id);
             }
+            match sources {
+                Ok(sources) => {
+                    *account2.sources.lock().unwrap() = sources;
+                    account2.loaded.store(true, Ordering::SeqCst);
+                    super::apply_mode(&ctx2, w);
+                }
+                Err(e) => debug!("music assistant library: its services: {e:#}"),
+            }
             if account2.rows_old.load(Ordering::SeqCst) {
                 refresh(&ctx2, &account2);
             }
@@ -293,7 +367,7 @@ pub(super) fn refresh(ctx: &Ctx, account: &Arc<Account>) {
 /// Which card of these rows has the focus: its row number (dashboard_rows.rs) and id.
 fn focused_card(g: &AppState) -> Option<(i32, String)> {
     let row = g.get_focused_section();
-    if !page_open(g) || row < FIRST_ROW {
+    if !ours(g, row) {
         return None;
     }
     let card = g.invoke_section_card_item(row, g.get_focused_card());
@@ -302,7 +376,7 @@ fn focused_card(g: &AppState) -> Option<(i32, String)> {
 
 /// The focus stays on that card, else in its row, else on the page.
 fn follow(g: &AppState, row: i32, id: &str) {
-    let cards = g.get_music_rows().row_data(row as usize);
+    let cards = g.invoke_nav_rows().row_data(row as usize);
     let cards = cards.map(|r| r.items).unwrap_or_default();
     match cards.row_count() as i32 {
         0 => to_first_row(g),
@@ -314,8 +388,19 @@ fn follow(g: &AppState, row: i32, id: &str) {
     }
 }
 
+/// `row` of the page that shows is one of these.
+fn ours(g: &AppState, row: i32) -> bool {
+    match g.get_active_nav() {
+        4 => row >= FIRST_ROW && page_open(g),
+        0 => row == HOME_ROW && page_open(g),
+        _ => false,
+    }
+}
+
+/// The page that shows has rows of these.
 fn page_open(g: &AppState) -> bool {
-    g.get_active_nav() == 4 && !g.get_show_library()
+    let nav = g.get_active_nav();
+    !g.get_show_library() && (nav == 4 || (nav == 0 && g.get_music_one()))
 }
 
 pub(super) fn just_loaded(account: &Account) -> bool {
@@ -327,6 +412,15 @@ pub(super) fn just_loaded(account: &Account) -> bool {
 pub(super) fn refresh_if_old(ctx: &Ctx) {
     if let Some(account) = ctx.account()
         && (!just_loaded(&account) || account.rows_old.load(Ordering::SeqCst))
+    {
+        refresh(ctx, &account);
+    }
+}
+
+/// Home is opened.
+pub(super) fn refresh_if_changed(ctx: &Ctx) {
+    if let Some(account) = ctx.account()
+        && account.rows_old.load(Ordering::SeqCst)
     {
         refresh(ctx, &account);
     }
@@ -387,6 +481,7 @@ mod tests {
         let g = AppState::get(&w);
         let cards = |n: usize| ModelRc::new(VecModel::from(vec![CardItem::default(); n]));
         g.set_active_nav(4);
+        g.set_music_mode(2);
         g.set_recently_added_albums(cards(3));
         for jellyfin_has_music in [true, false] {
             if !jellyfin_has_music {
@@ -402,13 +497,65 @@ mod tests {
         assert!(g.get_sidebar_kb_active());
     }
 
+    /// Jellyfin's rows go, Music Assistant's come, and back: the keys stay with the same things.
+    #[test]
+    fn the_keys_follow_the_rows_that_take_over() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = crate::MainWindow::new().unwrap();
+        let g = AppState::get(&w);
+        let cards = |n: usize| ModelRc::new(VecModel::from(vec![CardItem::default(); n]));
+        g.set_recently_added_albums(cards(9));
+        g.set_music_playlists(cards(2));
+        g.set_ma_new_albums(cards(5));
+        g.set_ma_playlists(cards(8));
+        g.set_ma_radios(cards(1));
+        let at = || (g.get_focused_section(), g.get_focused_card());
+        let to = |mode: i32| {
+            g.set_music_mode(mode);
+            swapped(&g);
+            at()
+        };
+        g.set_active_nav(4);
+        g.set_focused_section(0);
+        g.set_focused_card(7);
+        assert_eq!(to(1), (7, 4), "New Albums, as far as it goes");
+        assert_eq!(g.invoke_section_len(0), 0, "Jellyfin's row isn't shown");
+        assert_eq!(to(0), (0, 4));
+        assert_eq!(g.invoke_section_len(7), 0);
+        g.set_focused_section(3);
+        assert_eq!(to(1).0, 5, "Playlists");
+        g.set_focused_section(10);
+        g.set_focused_card(0);
+        assert_eq!(to(0), (0, 0), "Jellyfin has no stations");
+        // Side by side nothing moves; from there these rows can take over too.
+        assert_eq!(to(2), (0, 0));
+        assert_eq!(to(1), (7, 0));
+        // Home's music row.
+        g.set_active_nav(0);
+        g.set_focused_section(4);
+        g.set_focused_card(4);
+        assert_eq!(to(0), (4, 4));
+        g.set_focused_card(8);
+        assert_eq!(to(1), (4, 4));
+        // The sidebar keeps the keys.
+        g.set_focused_section(-1);
+        assert_eq!(to(0).0, -1);
+    }
+
     /// app_state.slint lists the types with a square cover itself.
     #[test]
     fn all_music_has_covers() {
         i_slint_backend_testing::init_no_event_loop();
         let w = crate::MainWindow::new().unwrap();
         let g = AppState::get(&w);
-        for kind in [Kind::Album, Kind::Artist, Kind::Playlist, Kind::Track] {
+        let kinds = [
+            Kind::Album,
+            Kind::Artist,
+            Kind::Playlist,
+            Kind::Track,
+            Kind::Radio,
+        ];
+        for kind in kinds {
             assert!(g.invoke_is_cover(item_type(kind).into()), "{kind:?}");
         }
         for other in ["Movie", "Series", "BoxSet", "DiscoverTv", ""] {
@@ -428,6 +575,9 @@ mod tests {
             name: "A Song".into(),
             version: "Live".into(),
             artists: vec![artist("One"), artist("Two")],
+            album: Some(Box::new(artist("An Album"))),
+            duration: 125.0,
+            provider: "library".into(),
             favorite: true,
             ..Default::default()
         };
@@ -436,6 +586,18 @@ mod tests {
         assert_eq!((card.item_type, card.favorite), ("Audio", true));
         assert_eq!(card.title, "A Song (Live)");
         assert_eq!(card.subtitle, "One, Two");
+        assert_eq!(
+            (card.album.as_str(), card.length.as_str()),
+            ("An Album", "2:05")
+        );
+        assert_eq!(card.source, "", "it's in the library");
+        let theirs = Item {
+            provider: "spotify--a1b2".into(),
+            kind: Kind::Radio,
+            ..Default::default()
+        };
+        let card = Card::new(&theirs);
+        assert_eq!((card.item_type, card.source.as_str()), ("Radio", "Spotify"));
         let playlist = Item {
             kind: Kind::Playlist,
             owner: "Someone".into(),

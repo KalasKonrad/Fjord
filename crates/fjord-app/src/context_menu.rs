@@ -99,6 +99,7 @@ fn card_models(g: &AppState) -> Vec<ModelRc<CardItem>> {
         g.get_detail_collection(),
         g.get_series_similar(),
         g.get_person_filmography(),
+        g.get_found_videos(),
     ];
     models.extend(crate::ma_library::rows::models(g));
     models
@@ -1213,10 +1214,14 @@ pub(crate) fn existing_discover_menu_rows(g: &AppState) -> Vec<i32> {
 /// from a playlist — context-menu-playlist-index), 8 Watchlist (a resolvable TMDB id + Seerr
 /// connected), 6 View Details (always, last — as in every menu). A list, not a min/max range:
 /// 7 can be absent while 8 is present. Something of Music Assistant's: it knows no resume position
-/// and no played mark (rows 0, 4 and 8 aren't there).
+/// and no played mark (rows 0, 4 and 8 aren't there); a station has no end and no page, so it's only
+/// played.
 fn existing_jellyfin_menu_rows(g: &AppState) -> Vec<i32> {
     let item_type = g.get_context_menu_item_type();
     if is_music_assistants(g) {
+        if item_type.as_str() == "Radio" {
+            return vec![1, 5];
+        }
         let mut rows = vec![1, 2, 3, 5];
         if is_music_type(item_type.as_str()) {
             rows.push(7);
@@ -1840,6 +1845,10 @@ mod menu_tests {
         for kind in ["MusicArtist", "Playlist"] {
             assert!(!labels("ma:library://x/1", kind, false).contains(&"Mark as Played".into()));
         }
+        assert_eq!(
+            labels("ma:library://radio/1", "Radio", false),
+            ["Play", "Add to Favorites"]
+        );
         // A Jellyfin album keeps its own.
         let theirs = labels("0123", "MusicAlbum", false);
         assert!(theirs.contains(&"Play from Start".into()), "{theirs:?}");

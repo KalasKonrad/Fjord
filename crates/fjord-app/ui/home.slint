@@ -16,13 +16,16 @@
 //                         inward with AppState.card-edge of room for their glow (grid-h / grid-row-y),
 //                         the focused card's row is raised (z) — as in the Discover/artist/collection grids;
 //                         cards, count and letter strip hidden while AppState.library-waiting; an empty
-//                         grid says that nothing matched, Music Assistant's also ma-library-note
+//                         grid says that nothing matched, Music Assistant's also ma-library-note;
+//                         library-list (Songs) shows a SongRow each instead of cards: only the rows in
+//                         view exist, a row that scrolls out comes back at the other end; a search
+//                         there ends with what the music services have (library-more, ma-more-note)
 //   Card sizes            SectionRow's default and the grid's cards scale with AppState.card-scale
 //                         (Settings → Interface → Card size); the dashboards pass dash-cw/-ch (scaled too)
 //   CardRows              the rows of a [DashRow] in row-order, scrolled by kb-y; `stagger` builds
 //                         them one row per frame (Discover, whose first frame built every row at once, and
 //                         the Music page with Music Assistant's rows); DashRow.source behind the title; also
-//                         Search's Music tab (browse.slint);
+//                         what Search found (browse.slint);
 //                         the count built is mirrored to AppState.discover-rows-mounted (ui_watch trace)
 //   DashboardView         Home, TV Shows, Movies, Collections and Music — one component: title bar,
 //                         the hero (HeroBand between title bar and rows when AppState.hero-active;
@@ -41,6 +44,7 @@ import {
     FocusGlow,
     FjordButton,
     MediaCard,
+    SongRow,
     LoadingSpinner,
     PressPulse,
     QwertyKeyboard,
@@ -186,13 +190,38 @@ export component LibraryGrid inherits Rectangle {
         AppState.library-scrubber-cursor = letter;
     }
 
+    function focus-card(idx: int, row: int) {
+        AppState.library-sidebar-focused = false;
+        AppState.library-header-focused = false;
+        AppState.library-sort-focused = false;
+        AppState.library-back-focused = false;
+        AppState.library-scrubber-focused = false;
+        AppState.library-focused = idx;
+        AppState.library-focused-row = row;
+    }
+    function open-menu(idx: int) {
+        let c = AppState.library-display[idx];
+        AppState.context-menu-title = c.title;
+        AppState.open-context-menu(c.id, c.has-played, c.is-favorite, c.resume-pct, c.item-type, c.series-id);
+    }
+    // No card ring while focus is in another zone (search, sort bar, alphabet scrubber, Back, the
+    // sidebar) — like every other grid screen.
+    property <bool> cards-focused: !AppState.library-sidebar-focused
+        && !AppState.library-header-focused
+        && !AppState.library-sort-focused
+        && !AppState.library-back-focused
+        && !AppState.library-scrubber-focused;
+
     in property <string> grid-title;
 
     property <length> card-w: AppState.grid-card-w(root.width - AppState.card-edge - AppState.grid-letters, AppState.library-cols);
     property <length> card-h: AppState.active-nav == 4 ? card-w + AppState.cover-caption : AppState.poster-h(card-w);
     // Total height of the poster content; kept outside the Flickable to avoid
     // the self-reference binding gotcha (see Slint gotchas in CLAUDE.md).
-    property <length> grid-content-height: AppState.grid-h(AppState.library-display.length, AppState.library-cols, card-h);
+    property <length> song-h: 44px * AppState.text-scale;
+    property <length> grid-content-height: AppState.library-list
+        ? AppState.library-display.length * song-h + 2 * AppState.card-edge
+        : AppState.grid-h(AppState.library-display.length, AppState.library-cols, card-h);
 
     background: (AppState.video-behind-ui && AppState.has-background-player) ? transparent : Theme.bg;
 
@@ -233,8 +262,12 @@ export component LibraryGrid inherits Rectangle {
                 Text {
                     // Not the previous grid's count while this one waits to be built.
                     visible: !AppState.library-waiting;
-                    text: AppState.library-query != "" ? AppState.plural(AppState.library-display.length, "result", "results")
-                        : AppState.plural(AppState.library-display.length, "item", "items");
+                    text: (AppState.library-more > 0
+                        ? (AppState.library-display.length - AppState.library-more) + " in your library, " + AppState.library-more + " more from your music services"
+                        : AppState.library-query != "" ? AppState.plural(AppState.library-display.length, "result", "results")
+                        : AppState.library-list ? AppState.plural(AppState.library-display.length, "song", "songs")
+                        : AppState.plural(AppState.library-display.length, "item", "items"))
+                        + (AppState.ma-more-note != "" && AppState.library-display.length > 0 ? " — " + AppState.ma-more-note : "");
                     color: AppState.library-query != "" ? Theme.accent : Theme.text-muted;
                     font-size: Theme.fs-md * AppState.text-scale;
                     vertical-alignment: center;
@@ -259,14 +292,13 @@ export component LibraryGrid inherits Rectangle {
                 spacing: Theme.sp-sm;
                 alignment: start;
 
-                // Music: view pills (Artists/Albums/Playlists) at LEFT of sort pills (cursor 0-2)
+                // Music: view pills (library-views) left of the sort pills (the bar's first cursor numbers)
                 if AppState.active-nav == 4: HorizontalLayout {
                     spacing: Theme.sp-xs;
                     alignment: center;
-                    for vi in 3: FocusGlow {
-                        property <bool> v-active:  AppState.library-music-view == vi;
+                    for view[vi] in AppState.library-views: FocusGlow {
+                        property <bool> v-active:  AppState.library-music-view == view.id;
                         property <bool> v-focused: { let hf = AppState.library-sort-focused; let sc = AppState.library-sort-cursor; hf && sc == vi };
-                        property <string> v-lbl:   vi == 0 ? "Artists" : vi == 1 ? "Albums" : "Playlists";
                         width: v-t.preferred-width + 18px;
                         height: 26px;
                         y: (parent.height - self.height) / 2;
@@ -281,7 +313,7 @@ export component LibraryGrid inherits Rectangle {
                         }
 
                         v-t := Text {
-                            text: v-lbl;
+                            text: view.name;
                             color: v-active ? Theme.bg : (v-focused ? Theme.text : Theme.text-muted);
                             font-size: Theme.fs-sm * AppState.text-scale;
                             vertical-alignment: center;
@@ -292,7 +324,7 @@ export component LibraryGrid inherits Rectangle {
 
                         v-ta := TouchArea {
                             mouse-cursor: MouseCursor.pointer;
-                            clicked => { root.focus-bar(vi); AppState.library-music-view-changed(vi); }
+                            clicked => { root.focus-bar(vi); AppState.library-music-view-changed(view.id); }
                         }
                     }
                 }
@@ -309,13 +341,13 @@ export component LibraryGrid inherits Rectangle {
                     width: 30px * AppState.text-scale;
                 }
 
-                // Sort pills — for Music (nav=4) these are at cursor offset 3 (so cursor = si + 3)
+                // Sort pills — their cursor numbers come after the views'
                 for si in 5: FocusGlow {
                     property <bool> pill-active:  AppState.library-sort == si;
                     property <bool> pill-focused: {
                         let hf = AppState.library-sort-focused;
                         let sc = AppState.library-sort-cursor;
-                        let off = AppState.active-nav == 4 ? 3 : 0;
+                        let off = AppState.library-views.length;
                         hf && sc == si + off
                     };
                     property <string> pill-lbl:     si == 0 ? "A→Z" : si == 1 ? "Z→A" : si == 2 ? "Year ↓" : si == 3 ? "Year ↑" : "Shuffle";
@@ -344,17 +376,17 @@ export component LibraryGrid inherits Rectangle {
 
                     sort-ta := TouchArea {
                         mouse-cursor: MouseCursor.pointer;
-                        clicked => { root.focus-bar(AppState.active-nav == 4 ? si + 3 : si); AppState.library-sort-apply(si, AppState.library-filter-unwatched, AppState.library-filter-favorites); }
+                        clicked => { root.focus-bar(AppState.library-views.length + si); AppState.library-sort-apply(si, AppState.library-filter-unwatched, AppState.library-filter-favorites); }
                     }
                 }
 
-                // Music: Favorites filter at cursor 8 (right of sort pills)
+                // Music: Favorites filter, right of the sort pills
                 if AppState.active-nav == 4: Rectangle {
                     width: 8px;
                 }
                 if AppState.active-nav == 4: FocusGlow {
                     property <bool> mf-active:  AppState.library-filter-favorites;
-                    property <bool> mf-focused: { let hf = AppState.library-sort-focused; let sc = AppState.library-sort-cursor; hf && sc == 8 };
+                    property <bool> mf-focused: { let hf = AppState.library-sort-focused; let sc = AppState.library-sort-cursor; let at = AppState.library-views.length + 5; hf && sc == at };
                     width: mf-t.preferred-width + 18px;
                     height: 26px;
                     y: (parent.height - self.height) / 2;
@@ -380,7 +412,7 @@ export component LibraryGrid inherits Rectangle {
 
                     mf-ta := TouchArea {
                         mouse-cursor: MouseCursor.pointer;
-                        clicked => { root.focus-bar(8); AppState.library-sort-apply(AppState.library-sort, AppState.library-filter-unwatched, !AppState.library-filter-favorites); }
+                        clicked => { root.focus-bar(AppState.library-views.length + 5); AppState.library-sort-apply(AppState.library-sort, AppState.library-filter-unwatched, !AppState.library-filter-favorites); }
                     }
                 }
 
@@ -559,7 +591,9 @@ export component LibraryGrid inherits Rectangle {
             // entries), hidden until this grid is built.
             visible: !AppState.library-waiting;
             property <length> kb-y: clamp(
-                self.height / 2 - AppState.grid-row-y(AppState.library-focused-row, card-h) - card-h / 2,
+                self.height / 2 - (AppState.library-list
+                ? AppState.card-edge + AppState.library-focused-row * song-h + song-h / 2
+                : AppState.grid-row-y(AppState.library-focused-row, card-h) + card-h / 2),
                 min(0px, self.height - root.grid-content-height),
                 0px);
             changed kb-y => { fl.content-y = kb-y; }
@@ -573,11 +607,44 @@ export component LibraryGrid inherits Rectangle {
                 }
                 changed content-y => {
                     if AppState.library-sort == 0 && AppState.library-query == "" {
-                        AppState.library-grid-scrolled(round(-self.content-y / (card-h + AppState.grid-gap)) * AppState.library-cols);
+                        AppState.library-grid-scrolled(AppState.library-list ? round(-self.content-y / song-h)
+                            : round(-self.content-y / (card-h + AppState.grid-gap)) * AppState.library-cols);
                     }
                 }
 
-                VerticalLayout {
+                // Thousands of songs: only as many rows as fit (and a few more) exist. Each keeps its song
+                // until it scrolls out, then takes the next one at the other end.
+                if AppState.library-list: Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: fl-container.width;
+                    height: root.grid-content-height;
+                    property <int> built: ceil(root.height / root.song-h) + 6;
+                    property <int> first: max(0, floor((-fl.content-y - AppState.card-edge) / root.song-h) - 3);
+                    property <int> lap: self.built * (floor(self.first / self.built) + 1) - self.first;
+                    for k in self.built: SongRow {
+                        property <int> idx: parent.first + mod(k + parent.lap, parent.built);
+                        visible: idx < AppState.library-display.length;
+                        z: self.focused ? 1 : 0;
+                        x: AppState.card-edge;
+                        y: AppState.card-edge + idx * root.song-h;
+                        width: fl-container.width - AppState.card-edge - AppState.grid-letters;
+                        height: root.song-h;
+                        item: AppState.library-display[idx];
+                        focused: idx == AppState.library-focused && root.cards-focused;
+                        clicked => {
+                            root.focus-card(idx, idx);
+                            AppState.library-activate(idx);
+                        }
+                        right-clicked => {
+                            root.focus-card(idx, idx);
+                            root.open-menu(idx);
+                        }
+                    }
+                }
+
+                // Not beside the list: a layout without rows would hold the whole area down to its padding.
+                if !AppState.library-list: VerticalLayout {
                     padding: AppState.card-edge;
                     spacing: AppState.grid-gap;
 
@@ -597,32 +664,16 @@ export component LibraryGrid inherits Rectangle {
                             item: AppState.library-display[idx];
                             width: card-w;
                             height: card-h;
-                            // No card ring while focus is in another zone (search, sort bar, alphabet scrubber, Back,
-                            // the sidebar) — like every other grid screen.
-                            focused: idx == AppState.library-focused
-                                && !AppState.library-sidebar-focused
-                                && !AppState.library-header-focused
-                                && !AppState.library-sort-focused
-                                && !AppState.library-back-focused
-                                && !AppState.library-scrubber-focused;
+                            focused: idx == AppState.library-focused && root.cards-focused;
+                            // The click takes the focus first, so Back returns the cursor to where the user
+                            // actually was (and the menu to its card).
                             clicked => {
-                                // Sync keyboard focus to the clicked card so Back
-                                // returns the cursor to where the user actually was.
-                                AppState.library-sidebar-focused = false;
-                                AppState.library-focused = idx;
-                                AppState.library-focused-row = row-idx;
-                                let c = AppState.library-display[idx];
-                                // The item's page by its type (open_item.rs) — a BoxSet opens CollectionScreen.
-                                AppState.open-detail(c.id, c.item-type);
+                                root.focus-card(idx, row-idx);
+                                AppState.library-activate(idx);
                             }
-                            // Focus the card first, like a click (the menu returns to it when it closes).
                             right-clicked => {
-                                AppState.library-sidebar-focused = false;
-                                AppState.library-focused = idx;
-                                AppState.library-focused-row = row-idx;
-                                let c = AppState.library-display[idx];
-                                AppState.context-menu-title = c.title;
-                                AppState.open-context-menu(c.id, c.has-played, c.is-favorite, c.resume-pct, c.item-type, c.series-id);
+                                root.focus-card(idx, row-idx);
+                                root.open-menu(idx);
                             }
                         }
                     }
@@ -720,8 +771,9 @@ export component LibraryGrid inherits Rectangle {
             // A library search or filter (Unwatched/Favorites) that matched nothing says so. Not for an
             // unfiltered empty grid: that can just be a library still loading.
             if (AppState.library-query != "" || AppState.library-filter-unwatched || AppState.library-filter-favorites) && AppState.library-display.length == 0: Text {
-                text: (AppState.library-query != "" ? "No results for \"\{AppState.library-query}\"" : "No results match the current filters")
-                    + (AppState.library-music-assistant && AppState.library-query != "" ? " in your library.\nSearch in the sidebar also looks in your music services, such as Spotify." : "");
+                text: AppState.library-query == "" ? "No results match the current filters"
+                    : AppState.ma-more-note != "" ? AppState.ma-more-note
+                    : "No results for \"\{AppState.library-query}\"";
                 color: Theme.text-muted;
                 font-size: Theme.fs-base * AppState.text-scale;
                 horizontal-alignment: center;
@@ -812,7 +864,7 @@ export component CardRows inherits Rectangle {
     }
     // Position of row s in row-order (99 = not shown); unrolled — Slint functions have no loops.
     pure function row-pos(s: int) -> int {
-        row-order.length > 0 && row-order[0] == s ? 0 : row-order.length > 1 && row-order[1] == s ? 1 : row-order.length > 2 && row-order[2] == s ? 2 : row-order.length > 3 && row-order[3] == s ? 3 : row-order.length > 4 && row-order[4] == s ? 4 : row-order.length > 5 && row-order[5] == s ? 5 : row-order.length > 6 && row-order[6] == s ? 6 : row-order.length > 7 && row-order[7] == s ? 7 : row-order.length > 8 && row-order[8] == s ? 8 : row-order.length > 9 && row-order[9] == s ? 9 : 99
+        row-order.length > 0 && row-order[0] == s ? 0 : row-order.length > 1 && row-order[1] == s ? 1 : row-order.length > 2 && row-order[2] == s ? 2 : row-order.length > 3 && row-order[3] == s ? 3 : row-order.length > 4 && row-order[4] == s ? 4 : row-order.length > 5 && row-order[5] == s ? 5 : row-order.length > 6 && row-order[6] == s ? 6 : row-order.length > 7 && row-order[7] == s ? 7 : row-order.length > 8 && row-order[8] == s ? 8 : row-order.length > 9 && row-order[9] == s ? 9 : row-order.length > 10 && row-order[10] == s ? 10 : 99
     }
     // The row at position k with the gap below it; 0 when there is none or it's empty.
     pure function slot-h(k: int) -> length {
@@ -820,7 +872,7 @@ export component CardRows inherits Rectangle {
     }
     pure function section-y(s: int) -> length {
         let p = row-pos(s);
-        Theme.sp-lg + (p > 0 ? slot-h(0) : 0px) + (p > 1 ? slot-h(1) : 0px) + (p > 2 ? slot-h(2) : 0px) + (p > 3 ? slot-h(3) : 0px) + (p > 4 ? slot-h(4) : 0px) + (p > 5 ? slot-h(5) : 0px) + (p > 6 ? slot-h(6) : 0px) + (p > 7 ? slot-h(7) : 0px) + (p > 8 ? slot-h(8) : 0px)
+        Theme.sp-lg + (p > 0 ? slot-h(0) : 0px) + (p > 1 ? slot-h(1) : 0px) + (p > 2 ? slot-h(2) : 0px) + (p > 3 ? slot-h(3) : 0px) + (p > 4 ? slot-h(4) : 0px) + (p > 5 ? slot-h(5) : 0px) + (p > 6 ? slot-h(6) : 0px) + (p > 7 ? slot-h(7) : 0px) + (p > 8 ? slot-h(8) : 0px) + (p > 9 ? slot-h(9) : 0px)
     }
 
     property <length> kb-y: AppState.focused-section < 0 ? 0px
@@ -908,7 +960,7 @@ export component DashboardView inherits Rectangle {
     pure function library-row-filled(k: int) -> bool {
         rows.length > k && !rows[k].discover && rows[k].items.length > 0
     }
-    property <bool> loading: !library-row-filled(0) && !library-row-filled(1) && !library-row-filled(2) && !library-row-filled(3) && !library-row-filled(4) && !library-row-filled(5) && !library-row-filled(6) && !library-row-filled(7) && !library-row-filled(8) && !library-row-filled(9);
+    property <bool> loading: !library-row-filled(0) && !library-row-filled(1) && !library-row-filled(2) && !library-row-filled(3) && !library-row-filled(4) && !library-row-filled(5) && !library-row-filled(6) && !library-row-filled(7) && !library-row-filled(8) && !library-row-filled(9) && !library-row-filled(10);
 
     // Dashboard hero, Background style (hero.slint): the picture behind everything below the title bar.
     if AppState.hero-active && AppState.hero-background && AppState.hero-target().id != "": HeroBackdrop {

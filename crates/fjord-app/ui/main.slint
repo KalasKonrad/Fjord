@@ -420,7 +420,7 @@ export component MainWindow inherits Window {
             screen-title: "Music";
             rows: AppState.music-rows;
             row-order: AppState.music-row-order;
-            stagger: AppState.ma-signed-in;
+            stagger: AppState.music-mode != 0;
             opacity: nav-fade;
             animate opacity {
                 duration: 200ms * AppState.settings-animation-speed;

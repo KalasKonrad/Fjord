@@ -341,19 +341,26 @@ pub(crate) fn wire_library(
                     let e = g.get_library_entries().row_data(i)?;
                     (e.nav == nav && e.music_view >= 0).then_some(e.music_view)
                 });
+                // Songs and Radio are only there with Music Assistant's lists.
+                let views: Vec<i32> = ww_ol
+                    .upgrade()
+                    .map(|w| AppState::get(&w).get_library_views())
+                    .map(|views| views.iter().map(|v| v.id).collect())
+                    .unwrap_or_default();
                 let (sort_val, music_view) = {
                     let s = state_ol.lock().unwrap();
                     let cp = s.config.active();
                     let music_view = entry_view.unwrap_or(cp.library_music_view as i32);
+                    let music_view = if views.contains(&music_view) {
+                        music_view
+                    } else {
+                        0
+                    };
                     let sort = match nav {
                         1 => cp.library_series_sort,
                         2 => cp.library_movies_sort,
                         3 => cp.library_collections_sort,
-                        4 => match music_view {
-                            1 => cp.library_albums_sort,
-                            2 => cp.library_playlists_sort,
-                            _ => cp.library_artists_sort,
-                        },
+                        4 => cp.music_sort(music_view),
                         _ => 0,
                     };
                     (sort, music_view)
@@ -379,6 +386,7 @@ pub(crate) fn wire_library(
                     if g.get_library_music_assistant() {
                         let ctx = crate::ma_library::Ctx::new(&state_ol, &ww_ol, &rth_ol);
                         crate::ma_library::grid::opened(&ctx);
+                        crate::ma_library::grid::search(&ctx);
                         return;
                     }
                 }
@@ -396,13 +404,9 @@ pub(crate) fn wire_library(
             {
                 let mut s = state_mv.lock().unwrap();
                 let cp = s.config.active_mut();
-                cp.library_music_view = view.clamp(0, 2) as u8;
+                cp.library_music_view = view.clamp(0, 4) as u8;
                 // Restore the correct sort for the new view.
-                let sort_val = match view {
-                    1 => cp.library_albums_sort,
-                    2 => cp.library_playlists_sort,
-                    _ => cp.library_artists_sort,
-                };
+                let sort_val = cp.music_sort(view);
                 let cfg = s.config.clone();
                 drop(s);
                 crate::config::save_config(&cfg);
@@ -411,11 +415,14 @@ pub(crate) fn wire_library(
                     g.set_library_music_view(view);
                     g.set_library_sort(sort_val as i32);
                     g.set_library_focused(0);
+                    g.set_library_focused_row(0);
                     browse::refresh_library_display(&w);
                     crate::libraries::ensure_view_ids(&g, &state_mv, ww_mv.clone(), &rth_mv);
                     if g.get_library_music_assistant() {
                         let ctx = crate::ma_library::Ctx::new(&state_mv, &ww_mv, &rth_mv);
                         crate::ma_library::grid::opened(&ctx);
+                        // The same words, now for this kind.
+                        crate::ma_library::grid::search(&ctx);
                         return;
                     }
                 }

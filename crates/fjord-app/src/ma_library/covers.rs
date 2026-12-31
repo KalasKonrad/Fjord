@@ -96,7 +96,7 @@ pub(super) fn known(account: &Account, cover: &str) -> Option<Pixels> {
 
 /// Puts the pictures onto the cards that wait for one: `wanted` is card id → cover.
 pub(super) fn fill(ctx: &Ctx, account: &Arc<Account>, wanted: Vec<(String, String)>, place: Place) {
-    if wanted.is_empty() {
+    if wanted.is_empty() || place == Place::List {
         return;
     }
     let (ctx, account) = (ctx.clone(), Arc::clone(account));
@@ -119,7 +119,7 @@ pub(super) fn fill(ctx: &Ctx, account: &Arc<Account>, wanted: Vec<(String, Strin
                 let _turn = gate.acquire_owned().await.ok()?;
                 let pixels = match place {
                     Place::Rows => get(&account, &cover).await?,
-                    Place::Grid => {
+                    Place::Grid | Place::List => {
                         poster::decode_scaled(&bytes(&account, &cover).await?, SHOWN_IN_GRID)?
                     }
                 };
@@ -158,7 +158,7 @@ fn show(ctx: &Ctx, account: &Arc<Account>, batch: HashMap<String, Pixels>, place
                 super::queue::show_pictures(&g, &batch);
                 super::rows::models(&g)
             }
-            Place::Grid => super::grid::models(&g).to_vec(),
+            Place::Grid | Place::List => super::grid::models(&g),
         };
         super::rows::patch(&models, |card| {
             if let Some(pixels) = batch.get(card.id.as_str()) {

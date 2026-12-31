@@ -31,19 +31,24 @@ are bumped together as one step, not separately.
   Off by default: Settings → Integrations → "Play Music Assistant's music".
   Jellyfin's music still plays without it. After a long pause the song is
   still there, and Play goes on where it was.
-- **Your Music Assistant library in Fjord.** Sign in under Settings →
+- **All your music in one place.** Sign in to Music Assistant under Settings →
   Integrations, each profile with its own account there: through Home
-  Assistant in the web browser, with a password, or with a token. The Music
-  page then has rows with what you played last, your playlists, favorites,
-  new albums and songs, and artists, with pages of their own. The options
-  menu plays something next or adds it to the queue, to your favorites or to
-  a playlist. The rows can be hidden and moved like the others.
-- **All of it in one place.** Library in the sidebar gets a Music Assistant
-  entry with every artist, album and playlist in your library there, to sort,
-  search and narrow to favorites like the other grids.
-- **Search finds music.** With Music Assistant signed in, Search has a Music
-  tab: songs, artists, albums and playlists from all its services at once,
-  such as Spotify and your Jellyfin library.
+  Assistant in the web browser, with a password, or with a token. When that
+  server has your Jellyfin library too, Fjord's Music is one library: your own
+  songs, Spotify and the other services together, each thing listed once and
+  all of it in one queue. Home → Music has rows with what you played last, your
+  playlists, radio, favorites, new albums and songs, and artists. Without an
+  account, or while the server is off, Music shows Jellyfin's as before.
+- **Songs and radio in the library.** Library → Music then also lists all your
+  songs, to scroll, sort and search, and your radio stations, AI Radio's shows
+  with their host included.
+- **Search finds music, from your services too.** The search box over the music
+  library shows your own music at once and after it what Spotify and the others
+  have. Search in the sidebar shows films and shows, songs, artists, albums,
+  playlists and stations in rows. What isn't in your library says where it's
+  from.
+- The options menu plays music next or adds it to the queue, to your favorites
+  or to a playlist.
 - **Put the queue in order.** In the queue panel, Right on a song leads to
   ▲, ▼ and ✕ to move it or take it out; the mouse shows them on the row it's
   over. For Jellyfin's queue and for Music Assistant's.

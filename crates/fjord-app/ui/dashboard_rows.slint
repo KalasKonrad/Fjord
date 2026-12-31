@@ -18,7 +18,7 @@ export component DashboardRowsScreen inherits Rectangle {
     // Dragging a row by its name: which row, how far the mouse has moved, where it would land.
     property <int> drag-from: -1;
     property <length> drag-dy: 0px;
-    // Lower in a window that hasn't room for them all (the Music page has ten).
+    // Lower in a window that hasn't room for them all (the Music page can have eleven).
     property <length> row-h: clamp(
         (root.height - 48px - 200px * AppState.text-scale) / max(1, AppState.dash-rows-items.length) - Theme.sp-xs,
         40px,

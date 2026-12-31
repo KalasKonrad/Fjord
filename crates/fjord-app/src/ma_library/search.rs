@@ -1,14 +1,14 @@
 // ── fjord-app · ma_library/search.rs ─────────────────────────────────────────
-//   Search's Music tab: songs, artists, albums and playlists from everything the profile's Music
-//   Assistant account has (browse.slint draws AppState.found-rows).
+//   The music Search finds: songs, artists, albums, playlists and stations, the person's own first, then
+//   what their services have (rows of AppState.found-rows, below the films and shows browse.rs finds).
 //   find     looks the words up once typing pauses; rows of the words before stay until the answer
 //   clear    nothing found, nothing asked (the field was emptied, Search was left)
-//   Note     what the tab says while it has no rows
+//   Note     what Search says of it: that it's looking, that there's nothing, why not
 // ─────────────────────────────────────────────────────────────────────────────
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use fjord_music_assistant::items::{Item, SearchResults};
+use fjord_music_assistant::items::Kind;
 use slint::{Global, Model, ModelRc, VecModel};
 use tracing::debug;
 
@@ -17,72 +17,70 @@ use super::{Ctx, ask};
 use crate::{AppState, CardItem, short_error};
 
 /// Typing pauses this long before the server is asked: it asks every service in turn.
-const SETTLES: Duration = Duration::from_millis(400);
+pub(super) const SETTLES: Duration = Duration::from_millis(400);
 /// One letter finds everything and nothing.
-const LEAST: usize = 2;
+pub(super) const LEAST: usize = 2;
 const PER_KIND: u32 = 20;
 
 type Get = fn(&AppState) -> ModelRc<CardItem>;
 type Set = fn(&AppState, ModelRc<CardItem>);
-type Take = fn(&mut SearchResults) -> Vec<Item>;
 
-/// In the order of AppState.found-rows.
-const ROWS: [(Get, Set, Take); 4] = [
+const ROWS: [(Kind, Get, Set); 5] = [
     (
+        Kind::Track,
         |g| g.get_ma_found_songs(),
         |g, m| g.set_ma_found_songs(m),
-        |r| std::mem::take(&mut r.tracks),
     ),
     (
+        Kind::Artist,
         |g| g.get_ma_found_artists(),
         |g, m| g.set_ma_found_artists(m),
-        |r| std::mem::take(&mut r.artists),
     ),
     (
+        Kind::Album,
         |g| g.get_ma_found_albums(),
         |g, m| g.set_ma_found_albums(m),
-        |r| std::mem::take(&mut r.albums),
     ),
     (
+        Kind::Playlist,
         |g| g.get_ma_found_playlists(),
         |g, m| g.set_ma_found_playlists(m),
-        |r| std::mem::take(&mut r.playlists),
+    ),
+    (
+        Kind::Radio,
+        |g| g.get_ma_found_radios(),
+        |g, m| g.set_ma_found_radios(m),
     ),
 ];
 
-pub(super) fn models(g: &AppState) -> [ModelRc<CardItem>; 4] {
-    ROWS.map(|(get, _, _)| get(g))
+pub(super) fn models(g: &AppState) -> [ModelRc<CardItem>; 5] {
+    ROWS.map(|(_, get, _)| get(g))
 }
 
 enum Note<'a> {
-    Prompt,
     Searching,
     Nothing(&'a str),
     Failed(&'a str),
 }
 
 impl Note<'_> {
-    fn text(&self) -> String {
-        match self {
-            Note::Prompt => "Search for songs, artists, albums and playlists".into(),
+    fn show(&self, g: &AppState) {
+        let text = match self {
             Note::Searching => "Searching…".into(),
             Note::Nothing(words) => format!("No results for \"{words}\""),
-            Note::Failed(why) => format!("Couldn't search Music Assistant — {why}"),
-        }
+            Note::Failed(why) => format!("Couldn't search your music — {why}"),
+        };
+        g.set_ma_search_note(text.into());
     }
 }
 
 /// The words as they're asked for.
-fn words(query: &str) -> &str {
+pub(super) fn words(query: &str) -> &str {
     query.trim()
 }
 
-fn has_rows(g: &AppState) -> bool {
-    models(g).iter().any(|m| m.row_count() > 0)
-}
-
 fn empty_rows(g: &AppState) {
-    for (get, set, _) in ROWS {
+    for (_, get, set) in ROWS {
         if get(g).row_count() > 0 {
             set(g, ModelRc::new(VecModel::default()));
         }
@@ -92,10 +90,10 @@ fn empty_rows(g: &AppState) {
 /// UI thread.
 pub(crate) fn clear(g: &AppState) {
     empty_rows(g);
-    g.set_ma_search_note(Note::Prompt.text().into());
+    g.set_ma_search_note("".into());
 }
 
-/// The words in the search field changed, or the Music tab was opened with some there (UI thread).
+/// The words in the search field changed (UI thread).
 pub(crate) fn find(ctx: &Ctx, query: &str) {
     let (Some(w), Some(account)) = (ctx.window.upgrade(), ctx.account()) else {
         return;
@@ -105,11 +103,10 @@ pub(crate) fn find(ctx: &Ctx, query: &str) {
     let wanted = words(query).to_string();
     if wanted.chars().count() < LEAST {
         clear(&g);
+        keep_the_keys(&g);
         return;
     }
-    if !has_rows(&g) {
-        g.set_ma_search_note(Note::Searching.text().into());
-    }
+    Note::Searching.show(&g);
     let (ctx2, account2, asked) = (ctx.clone(), account, wanted.clone());
     ask(
         ctx,
@@ -118,7 +115,9 @@ pub(crate) fn find(ctx: &Ctx, query: &str) {
             if account.search_turn.load(Ordering::SeqCst) != turn {
                 return Ok(None);
             }
-            account.client.search(&asked, PER_KIND).await.map(Some)
+            let kinds = ROWS.map(|(kind, ..)| kind);
+            let found = account.search(&asked, &kinds, PER_KIND).await?;
+            Ok(Some(found))
         },
         move |w, found| {
             let g = AppState::get(w);
@@ -133,25 +132,26 @@ pub(crate) fn find(ctx: &Ctx, query: &str) {
                 Ok(None) => return,
                 Err(e) => {
                     empty_rows(&g);
-                    g.set_ma_search_note(Note::Failed(&short_error(&e)).text().into());
-                    step_out_of_empty(&g);
+                    Note::Failed(&short_error(&e)).show(&g);
+                    keep_the_keys(&g);
                     return;
                 }
             };
             debug!(
-                "music assistant search: {} songs, {} artists, {} albums, {} playlists",
+                "music assistant search: {} songs, {} artists, {} albums, {} playlists, {} stations",
                 found.tracks.len(),
                 found.artists.len(),
                 found.albums.len(),
-                found.playlists.len()
+                found.playlists.len(),
+                found.radios.len()
             );
-            let note = if found.is_empty() {
-                Note::Nothing(&wanted).text()
+            if found.is_empty() && g.get_found_videos().row_count() == 0 {
+                Note::Nothing(&wanted).show(&g);
             } else {
-                String::new()
-            };
-            for (get, set, take) in ROWS {
-                let items = take(&mut found);
+                g.set_ma_search_note("".into());
+            }
+            for (kind, get, set) in ROWS {
+                let items = found.take(kind);
                 account2.remember(&items);
                 let cards = items.iter().map(Card::new).collect();
                 set(
@@ -159,44 +159,31 @@ pub(crate) fn find(ctx: &Ctx, query: &str) {
                     card_items(&ctx2, &account2, &get(&g), cards, Place::Rows),
                 );
             }
-            g.set_ma_search_note(note.into());
-            step_out_of_empty(&g);
+            keep_the_keys(&g);
         },
     );
 }
 
 /// The keys were in the rows before the ones there now: they stay in the row as far as it goes, else
-/// go to the first one, else to the tabs.
-fn step_out_of_empty(g: &AppState) {
+/// go to the first one, else to the field.
+pub(crate) fn keep_the_keys(g: &AppState) {
     let row = g.get_focused_section();
-    if row < 0 || !g.get_browse_shows_music() || !g.get_show_browse() {
+    if row < 0 || !g.get_show_browse() {
         return;
     }
     match g.invoke_section_len(row) {
-        0 if has_rows(g) => {
-            g.set_focused_section(g.invoke_find_first_section());
-            g.set_focused_card(0);
-        }
-        0 => {
-            g.set_focused_section(-1);
-            g.set_browse_tabs_focused(true);
-        }
+        0 => crate::browse::first_result_or_field(g),
         n => g.set_focused_card(g.get_focused_card().min(n - 1)),
-    }
-}
-
-/// The account is gone: so is the Music tab.
-pub(super) fn gone(g: &AppState) {
-    clear(g);
-    if g.get_show_browse() {
-        g.set_browse_tabs_focused(false);
-        g.set_focused_section(-1);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn cards(n: usize) -> ModelRc<CardItem> {
+        ModelRc::new(VecModel::from(vec![CardItem::default(); n]))
+    }
 
     #[test]
     fn the_keys_leave_a_row_that_went_away() {
@@ -205,35 +192,30 @@ mod tests {
         let g = AppState::get(&w);
         g.set_active_nav(5);
         g.set_show_browse(true);
-        g.set_browse_music(true);
-        g.set_ma_signed_in(true);
-        let cards = |n: usize| ModelRc::new(VecModel::from(vec![CardItem::default(); n]));
+        g.set_music_mode(1);
+        g.set_browse_query("words".into());
         g.set_ma_found_songs(cards(2));
         g.set_ma_found_albums(cards(3));
 
         // Fewer cards in the row.
-        g.set_focused_section(2);
+        g.set_focused_section(3);
         g.set_focused_card(7);
-        step_out_of_empty(&g);
-        assert_eq!((g.get_focused_section(), g.get_focused_card()), (2, 2));
+        keep_the_keys(&g);
+        assert_eq!((g.get_focused_section(), g.get_focused_card()), (3, 2));
         // The row is gone, another one is there.
         g.set_ma_found_albums(cards(0));
-        step_out_of_empty(&g);
-        assert_eq!((g.get_focused_section(), g.get_focused_card()), (0, 0));
+        keep_the_keys(&g);
+        assert_eq!((g.get_focused_section(), g.get_focused_card()), (1, 0));
         // None is.
         clear(&g);
-        step_out_of_empty(&g);
-        assert!(g.get_focused_section() < 0 && g.get_browse_tabs_focused());
+        keep_the_keys(&g);
+        assert!(g.get_focused_section() < 0 && g.get_browse_header_focused());
         assert!(!g.get_sidebar_kb_active());
-        // Signed out: the list again, and the sidebar has the keys.
-        g.set_ma_signed_in(false);
-        gone(&g);
-        assert!(!g.get_browse_shows_music() && g.get_sidebar_kb_active());
     }
 
-    /// Search's places with the real keys: field ↔ tabs ↔ what was found, and the page's own Back.
+    /// Search's places with the real keys: field ↔ rows, the sidebar, and the page's own Back.
     #[test]
-    fn the_keys_go_through_the_music_tab() {
+    fn the_keys_go_through_what_was_found() {
         use std::sync::{Arc, Mutex};
         i_slint_backend_testing::init_no_event_loop();
         let w = crate::MainWindow::new().unwrap();
@@ -249,7 +231,6 @@ mod tests {
         let place = || {
             (
                 g.get_browse_header_focused(),
-                g.get_browse_tabs_focused(),
                 g.get_focused_section(),
                 g.get_focused_card(),
             )
@@ -257,38 +238,56 @@ mod tests {
         g.set_show_login(false);
         g.set_active_nav(5);
         g.set_show_browse(true);
-        g.set_ma_signed_in(true);
+        let film = |title: &str| CardItem {
+            title: title.into(),
+            ..Default::default()
+        };
+        g.set_all_movies(ModelRc::new(VecModel::from(vec![
+            film("Some words"),
+            film("Another film"),
+            film("Words first"),
+        ])));
+        // Jellyfin only: the list, as before.
         g.set_browse_header_focused(true);
+        press("w");
+        assert!(!g.get_browse_rows());
+        press(&key(slint::platform::Key::Backspace));
 
-        press(&key(DownArrow));
-        assert!(!place().0 && place().1, "the tabs are below the field");
-        press(&key(RightArrow));
-        assert!(g.get_browse_shows_music() && place().1);
-        press(&key(DownArrow));
-        assert!(place().1, "nothing found: the keys stay");
-        let cards = |n: usize| ModelRc::new(VecModel::from(vec![CardItem::default(); n]));
+        g.set_music_mode(1);
+        press("w");
+        assert!(g.get_browse_rows() && place().0, "still typing");
+        let found: Vec<_> = g.get_found_videos().iter().map(|c| c.title).collect();
+        assert_eq!(found, ["Words first", "Some words"]);
         g.set_ma_found_artists(cards(3));
         g.set_ma_found_playlists(cards(2));
         press(&key(DownArrow));
-        assert_eq!(place(), (false, false, 1, 0), "the first row that's there");
+        assert_eq!(place(), (false, 0, 0), "the films first");
         press(&key(RightArrow));
         press(&key(DownArrow));
-        assert_eq!((place().2, place().3), (3, 0));
+        assert_eq!(place(), (false, 2, 0));
+        press(&key(DownArrow));
+        assert_eq!(place().1, 4);
         press(&key(UpArrow));
-        assert_eq!(place().2, 1);
         press(&key(UpArrow));
-        assert!(place().1 && place().2 < 0);
         press(&key(UpArrow));
-        assert!(place().0 && !place().1);
-        // The other tab has the list again.
+        assert_eq!(
+            (place().0, place().1),
+            (true, -1),
+            "the field is above them"
+        );
         press(&key(DownArrow));
         press(&key(LeftArrow));
-        assert!(!g.get_browse_shows_music() && place().1);
+        assert!(g.get_sidebar_kb_active());
         press(&key(RightArrow));
-        press(&key(DownArrow));
+        assert_eq!(place(), (false, 0, 0));
         press(&key(Escape));
         assert!(!g.get_show_browse());
         assert_eq!((g.get_focused_section(), g.get_active_nav()), (-1, 0));
-        assert!(!has_rows(&g), "nothing found is kept");
+        let left: usize = models(&g).iter().map(|m| m.row_count()).sum();
+        assert_eq!(
+            left + g.get_found_videos().row_count(),
+            0,
+            "nothing found is kept"
+        );
     }
 }

@@ -873,8 +873,12 @@ pub(crate) struct ProfileSettings {
     pub library_albums_sort: u8,
     #[serde(default)]
     pub library_playlists_sort: u8,
+    #[serde(default)]
+    pub library_songs_sort: u8,
+    #[serde(default)]
+    pub library_radio_sort: u8,
 
-    // ── Music library view (0=Artists, 1=Albums, 2=Playlists) ────────────────
+    // ── Music library view (AppState.library-music-view: 0=Artists … 4=Radio) ─
     #[serde(default)]
     pub library_music_view: u8,
 
@@ -1021,6 +1025,27 @@ pub(crate) struct RequestPreference {
 }
 
 impl ProfileSettings {
+    /// The Music grid's sort for one of its views (AppState.library-music-view).
+    pub fn music_sort(&self, view: i32) -> u8 {
+        match view {
+            1 => self.library_albums_sort,
+            2 => self.library_playlists_sort,
+            3 => self.library_songs_sort,
+            4 => self.library_radio_sort,
+            _ => self.library_artists_sort,
+        }
+    }
+
+    pub fn music_sort_mut(&mut self, view: i32) -> &mut u8 {
+        match view {
+            1 => &mut self.library_albums_sort,
+            2 => &mut self.library_playlists_sort,
+            3 => &mut self.library_songs_sort,
+            4 => &mut self.library_radio_sort,
+            _ => &mut self.library_artists_sort,
+        }
+    }
+
     /// Settings → Profiles → "Copy settings from…": this profile's own settings — the rows tagged
     /// "Profile" in Settings (`per-profile: true`) — taken from `src`. Never sign-in, identity,
     /// the Seerr connection (Integrations) or remembered browsing state (library sorts, Discover
@@ -1078,6 +1103,8 @@ impl Default for ProfileSettings {
             library_artists_sort: 0,
             library_albums_sort: 0,
             library_playlists_sort: 0,
+            library_songs_sort: 0,
+            library_radio_sort: 0,
             library_music_view: 0,
             card_size: default_card_size(),
             text_size: default_card_size(),
@@ -1480,6 +1507,8 @@ fn migrate_legacy_config(l: LegacyConfig) -> Config {
         library_artists_sort: l.library_artists_sort,
         library_albums_sort: l.library_albums_sort,
         library_playlists_sort: l.library_playlists_sort,
+        library_songs_sort: 0,
+        library_radio_sort: 0,
         library_music_view: l.library_music_view,
         seerr_enabled: l.seerr_enabled,
         seerr_url: l.seerr_url,

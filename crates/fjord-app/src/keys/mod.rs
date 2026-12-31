@@ -8,7 +8,7 @@
 //     global     GLOBAL_SHORTCUTS: Quit/fullscreen/resume/queue/Now Playing/music/bar focus (+ KeyCtx)
 //     library    library grid dispatch
 //     player     player, queue panel and Now Playing dispatch
-//     (Search: its Music tab's rows are a dashboard's, the rest is browse::handle_key)
+//     (Search: the rows of what it found are a dashboard's, the rest is browse::handle_key)
 //     page_header  the album and artist pages' shared header (← Back, ▶ Play All + ♥, bio)
 //     text_input on-screen keyboard opener/cursor math, drawn search fields, playlist picker
 //   key          Slint key string constants
@@ -388,14 +388,14 @@ pub(crate) fn handle_key(
             let Some(action) = action else {
                 return false;
             };
-            // The Music tab's rows are a dashboard's; Back and the search key are the page's.
+            // The rows of what was found are a dashboard's; Back and the search key are the page's.
             if g.get_focused_section() >= 0 && !matches!(action, Action::Back | Action::SearchJump)
             {
                 if dispatch_dashboard(&action, repeat, window) {
                     return true;
                 }
                 if action == Action::Up {
-                    crate::browse::leave_results_up(&g);
+                    crate::browse::focus_field(&g);
                     return true;
                 }
                 return focus_bar_on_down(&action, window);
@@ -477,12 +477,8 @@ pub(crate) fn settle(slots: &slint::ModelRc<crate::ZoneSlot>, focused: i32) -> i
 // Returns the sort-bar cursor position that lands on the currently active sort pill.
 // For Music (nav=4) view pills occupy cursor 0-1, so sort pills start at offset 2.
 fn sort_bar_init_cursor(g: &crate::AppState) -> i32 {
-    let sort = g.get_library_sort();
-    if g.get_active_nav() == 4 {
-        sort + 3
-    } else {
-        sort
-    }
+    // The views are left of the sorts.
+    g.get_library_views().row_count() as i32 + g.get_library_sort()
 }
 
 fn nav_to(window: &crate::MainWindow, nav: i32) {

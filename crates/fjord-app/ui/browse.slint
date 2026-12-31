@@ -2,8 +2,8 @@
 //   BrowseScreen  the sidebar's Search (was Browse All): 70px top bar (Back at x/y 16 like every page) with the keyboard-driven
 //                 search bar (browse-query, caret at browse-query-cursor)
 //                 + scrollable list; on-screen keyboard window-centered, target-guarded
-//   Tabs           "Movies & shows" / "Music", while signed in to Music Assistant: Music shows what it
-//                 found (AppState.found-rows, drawn by CardRows) instead of the list
+//   Rows           signed in to Music Assistant, a search shows rows of cards instead of the list:
+//                 films and shows, then the music (AppState.browse-rows / found-rows, drawn by CardRows)
 //   Mouse = keys   a row's click and right-click (context menu) select it first
 // ─────────────────────────────────────────────────────────────────────────────
 import { Theme } from "theme.slint";
@@ -13,13 +13,11 @@ import {
     FjordButton,
     BrowseItem,
     QwertyKeyboard,
-    TabButton,
 } from "widgets.slint";
 import { CardRows } from "home.slint";
 
 export component BrowseScreen inherits Rectangle {
     background: (AppState.video-behind-ui && AppState.has-background-player) ? transparent : Theme.bg;
-    property <length> tabs-h: AppState.ma-signed-in ? 34px * AppState.text-scale + 2 * Theme.sp-sm : 0px;
 
     VerticalLayout {
         spacing: 0px;
@@ -33,7 +31,6 @@ export component BrowseScreen inherits Rectangle {
                 padding: 16px;
                 padding-right: Theme.sp;
                 spacing: Theme.sp-sm;
-                alignment: start;
 
                 FjordButton {
                     text: "← Back";
@@ -62,7 +59,6 @@ export component BrowseScreen inherits Rectangle {
                         mouse-cursor: MouseCursor.text;
                         clicked => {
                             AppState.browse-header-focused = true;
-                            AppState.browse-tabs-focused = false;
                             AppState.focused-section = -1;
                             AppState.current-item = -1;
                         }
@@ -98,6 +94,15 @@ export component BrowseScreen inherits Rectangle {
                             horizontal-stretch: 1;
                         }
 
+                        // Beside what's found already; with nothing on the screen yet it's said there.
+                        if AppState.browse-rows && AppState.ma-search-note != "" && results.found: Text {
+                            text: AppState.ma-search-note;
+                            color: Theme.text-subtle;
+                            font-size: Theme.fs-sm * AppState.text-scale;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+
                         if AppState.browse-query != "" && !AppState.browse-header-focused: Text {
                             text: "Esc to clear";
                             color: Theme.text-subtle;
@@ -115,33 +120,12 @@ export component BrowseScreen inherits Rectangle {
             }
         }
 
-        if AppState.ma-signed-in: Rectangle {
-            height: root.tabs-h;
-
-            HorizontalLayout {
-                padding-left: AppState.card-edge;
-                padding-right: Theme.sp;
-                padding-top: Theme.sp-sm;
-                spacing: Theme.sp-sm;
-                alignment: start;
-
-                for name[i] in ["Movies & shows", "Music"]: TabButton {
-                    width: 160px * AppState.text-scale;
-                    height: 34px * AppState.text-scale;
-                    label: name;
-                    active: AppState.browse-shows-music == (i == 1);
-                    kbd-focused: AppState.browse-tabs-focused;
-                    clicked => { AppState.browse-pick-tab(i == 1); }
-                }
-            }
-        }
-
         // The results' place (content below).
         Rectangle {
             vertical-stretch: 1;
         }
 
-        if !AppState.browse-shows-music: Rectangle {
+        if !AppState.browse-rows: Rectangle {
             height: 50px;
             background: Theme.surface;
 
@@ -177,18 +161,22 @@ export component BrowseScreen inherits Rectangle {
         }
     }
 
-    // The list, or the Music tab's rows. Beside the layout with a size of its own: in it, these
-    // children without a layout of theirs left it almost no height.
-    content := Rectangle {
+    // The list, or a search's rows. Beside the layout with a size of its own: in it, these children
+    // without a layout of theirs left it almost no height.
+    results := Rectangle {
+        // There's a row to show.
+        out property <bool> found: AppState.found-videos.length > 0 || AppState.ma-found-songs.length > 0
+            || AppState.ma-found-artists.length > 0 || AppState.ma-found-albums.length > 0
+            || AppState.ma-found-playlists.length > 0 || AppState.ma-found-radios.length > 0;
         x: 0;
-        y: 70px + root.tabs-h;
+        y: 70px;
         width: root.width;
-        height: root.height - self.y - (AppState.browse-shows-music ? 0px : 50px);
+        height: root.height - self.y - (AppState.browse-rows ? 0px : 50px);
 
         list-container := Rectangle {
             width: parent.width;
             height: parent.height;
-            visible: !AppState.browse-shows-music;
+            visible: !AppState.browse-rows;
             property <length> kb-y: AppState.current-item < 0 ? 0px
                 : clamp(
                       -(AppState.current-item * 42px + 21px - self.height / 2),
@@ -213,13 +201,11 @@ export component BrowseScreen inherits Rectangle {
                         clicked => {
                             AppState.current-item = i;
                             AppState.browse-header-focused = false;
-                            AppState.browse-tabs-focused = false;
                         }
                         activated => { AppState.play-item(i); }
                         right-clicked => {
                             AppState.current-item = i;
                             AppState.browse-header-focused = false;
-                            AppState.browse-tabs-focused = false;
                             AppState.open-context-menu-browse(i);
                         }
                     }
@@ -238,24 +224,22 @@ export component BrowseScreen inherits Rectangle {
             }
         }
 
-        // What Music Assistant found, only while it's looked at: a hidden copy would follow every
-        // dashboard's focus.
-        if AppState.show-browse && AppState.browse-shows-music: CardRows {
+        // Only while they're looked at: a hidden copy would follow every dashboard's focus.
+        if AppState.show-browse && AppState.browse-rows: CardRows {
             width: parent.width;
             height: parent.height;
-            view-h: content.height;
+            view-h: results.height;
             rows: AppState.found-rows;
             row-order: AppState.found-row-order;
             focused-card: AppState.focused-card;
             card-clicked(row, card) => {
                 AppState.browse-header-focused = false;
-                AppState.browse-tabs-focused = false;
                 AppState.focused-section = row;
                 AppState.focused-card = card;
             }
         }
 
-        if AppState.browse-shows-music && AppState.ma-search-note != "": Text {
+        if AppState.browse-rows && AppState.ma-search-note != "" && !results.found: Text {
             text: AppState.ma-search-note;
             color: Theme.text-muted;
             font-size: Theme.fs-base * AppState.text-scale;

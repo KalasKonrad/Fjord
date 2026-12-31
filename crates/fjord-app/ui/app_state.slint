@@ -50,11 +50,13 @@
 //   Library grid          library-cols (page-cols: the item pages')/-query/-header-focused/-sort (0-4)/-filter-unwatched/-filter-favorites/
 //                         -sort-focused/-sort-cursor/-back-focused/-scrubber-focused/-scrubber-cursor
 //                         (0=#, 1..26=A..Z)/-alpha-offsets (27)/-has-filters (false for Collections/Music)/
-//                         -music-view (0=Artists 1=Albums 2=Playlists); library-music-assistant (its entry
-//                         shows: ma-all-artists/-albums/-playlists, ma-library-note)
-//   Browse list           media-items, current-item, browse-query, browse-header-focused; its Music tab
-//                         (Music Assistant): browse-music, browse-shows-music, browse-tabs-focused,
-//                         browse-pick-tab(), browse-close(), found-rows / -row-order, ma-search-note
+//                         -music-view (0=Artists 1=Albums 2=Playlists 3=Songs 4=Radio) and library-views (the
+//                         ones there are, in order); library-activate(i); library-columns, library-list (songs)
+//   Music Assistant       music-mode / music-one (whose music it is), library-music-assistant
+//                         (the Music grid shows its lists: ma-all-*, ma-library-note; ma-library-more /
+//                         library-more / ma-more-note: what the services have for a search there)
+//   Browse list           media-items, current-item, browse-query, browse-header-focused, browse-close();
+//                         browse-rows (signed in to Music Assistant: found-rows / -row-order, ma-search-note)
 //   Dashboard data        continue-watching, next-up, recently-added, recently-added-albums, …
 //   Auto-advance          show-next-ep-banner, next-ep-title/-ends-at/-secs
 //   Volume overlay        show-volume-overlay, volume-level, audio-passthrough-active (~1.5 s);
@@ -220,6 +222,7 @@ import {
     HeroInfo,
     KeyHint,
     LibraryEntry,
+    LibraryView,
 } from "theme.slint";
 import { StandardListView } from "std-widgets.slint";
 
@@ -618,8 +621,7 @@ export global AppState {
         && !show-sidebar-profile-menu
         && !show-manage-profiles
         && !show-profile-edit
-        && ((show-browse && current-item < 0 && !browse-header-focused && !browse-tabs-focused
-        && focused-section < 0)
+        && ((show-browse && current-item < 0 && !browse-header-focused && focused-section < 0)
         || (!show-browse && active-nav == 10 && settings-section == "")
         || (!show-browse && active-nav != 10 && focused-section < 0
         && !(active-nav == 6 && discover-retry-focused)));
@@ -717,8 +719,40 @@ export global AppState {
     // whole type).
     in-out property <int> library-entry: -1;
     in-out property <string> library-view-id: "";
-    // It's Music Assistant's entry (ma_library/grid.rs, VIEW_ID): the Music grid with its lists.
-    out property <bool> library-music-assistant: library-view-id == "ma:library";
+    // Where the profile's music comes from (ma_library/mod.rs, Mode): 0 Jellyfin (not signed in to
+    // Music Assistant, or its server is away), 1 Music Assistant, which has the Jellyfin library in it
+    // (its rows, its lists in the Music grid, one queue), 2 both, side by side (it doesn't have it).
+    in-out property <int> music-mode: 0;
+    out property <bool> music-one: music-mode == 1;
+    // The Music grid shows Music Assistant's lists (ma_library/grid.rs, VIEW_ID): its own entry, or
+    // Music itself while that's one.
+    out property <bool> library-music-assistant: active-nav == 4
+        && (library-view-id == "ma:library" || (music-one && library-view-id == ""));
+    // The Music grid's views, as the bar shows them (none in the other grids): keys/library.rs
+    // counts its cursor over these, then the five sort pills, then the filters.
+    out property <[LibraryView]> library-views: active-nav != 4 ? []
+        : library-music-assistant ? [
+        { id: 0, name: "Artists" },
+        { id: 1, name: "Albums" },
+        { id: 3, name: "Songs" },
+        { id: 2, name: "Playlists" },
+        { id: 4, name: "Radio" },
+    ] : [
+        { id: 0, name: "Artists" },
+        { id: 1, name: "Albums" },
+        { id: 2, name: "Playlists" },
+    ];
+    // Songs are a list, a row each; everything else is a grid of cards.
+    out property <bool> library-list: library-music-assistant && library-music-view == 3;
+    // Cards side by side in what shows (the keys, the jumps to a letter).
+    out property <int> library-columns: library-list ? 1 : library-cols;
+    // What the music services have for the words searched for in the Music grid, behind the library's
+    // own (ma_library/grid.rs), how many of them library-display ends with, and what's going on.
+    in-out property <[CardItem]> ma-library-more: [];
+    in-out property <int> library-more: 0;
+    in-out property <string> ma-more-note: "";
+    // A card or song of the grid: a song or station plays, anything else opens its page.
+    callback library-activate(int);
     // Library entry `i`'s grid with the cursor still on its sidebar entry: the grid shows at once
     // (as a dashboard does), Right/Enter go into it. open-library resets its search, sort and filters.
     public function sidebar-open-grid(i: int) {
@@ -945,7 +979,7 @@ export global AppState {
     in-out property <[int]> library-alpha-offsets:     [];
     // false for Collections library (hides Unwatched/Favorites filter toggles)
     in-out property <bool> library-has-filters:       true;
-    // Music library view: 0=Artists  1=Albums
+    // Music library view (library-views): 0=Artists 1=Albums 2=Playlists 3=Songs 4=Radio
     in-out property <int> library-music-view:        0;
     in-out property <length> dash-cw:                140px; // written by MainWindow on resize
     in-out property <length> dash-ch:                224px; // written by MainWindow on resize
@@ -957,27 +991,13 @@ export global AppState {
     in-out property <string> browse-query:  ""; // tracks keyboard search text
     in-out property <int> browse-query-cursor: -1; // caret, see text_field.rs (-1 = end)
     in-out property <bool> browse-header-focused: false;
-    // Search's tabs, there while the profile is signed in to Music Assistant: "Movies & shows" (the
-    // list above) and "Music" (found-rows, filled by ma_library/search.rs). Its rows use
-    // focused-section / focused-card like a dashboard's (active-nav 5 in nav-rows).
-    in-out property <bool> browse-music: false; // the one chosen last
-    out property <bool> browse-shows-music: browse-music && ma-signed-in;
-    in-out property <bool> browse-tabs-focused: false;
-    // The click and the keys: the other tab shows the same words' results.
-    public function browse-pick-tab(music: bool) {
-        browse-header-focused = false;
-        browse-tabs-focused = true;
-        current-item = -1;
-        focused-section = -1;
-        if music != browse-music {
-            browse-music = music;
-            filter-changed(browse-query);
-        }
-    }
+    // Signed in to Music Assistant, a search shows rows of cards instead of the list above
+    // (found-rows: films and shows, then the music), with focused-section / focused-card like a
+    // dashboard's (active-nav 5 in nav-rows).
+    out property <bool> browse-rows: music-mode != 0 && browse-query != "";
     // Leaving Search: the page's Back button and the Back key.
     public function browse-close() {
         browse-header-focused = false;
-        browse-tabs-focused = false;
         current-item = -1;
         focused-section = -1;
         show-browse = false;
@@ -2186,6 +2206,7 @@ export global AppState {
     // title on them: a cover's card is cover-caption higher than it's wide.
     public pure function is-cover(item-type: string) -> bool {
         item-type == "MusicAlbum" || item-type == "MusicArtist" || item-type == "Audio" || item-type == "Playlist"
+            || item-type == "Radio"
     }
     out property <length> cover-caption: 54px * text-scale;
     public pure function grid-h(count: int, cols: int, card-h: length) -> length {
@@ -2279,24 +2300,30 @@ export global AppState {
     callback music-assistant-server-save(string);
 
     // ── Music Assistant's library (ma_library/): a profile's own account there ──────────
-    // Its rows on the Music page and what a search found (ma_library/rows.rs, search.rs).
+    // Its rows on the Music page and what a search found (ma_library/rows.rs, search.rs; the films and
+    // shows: browse.rs).
+    in-out property <[CardItem]> found-videos: [];
     in-out property <[CardItem]> ma-recent: [];
     in-out property <[CardItem]> ma-playlists: [];
     in-out property <[CardItem]> ma-favorites: [];
     in-out property <[CardItem]> ma-new-albums: [];
     in-out property <[CardItem]> ma-new-songs: [];
     in-out property <[CardItem]> ma-artists: [];
+    in-out property <[CardItem]> ma-radios: [];
     in-out property <[CardItem]> ma-found-songs: [];
     in-out property <[CardItem]> ma-found-artists: [];
     in-out property <[CardItem]> ma-found-albums: [];
     in-out property <[CardItem]> ma-found-playlists: [];
-    // The whole library, for its own entry in the sidebar's Library group (ma_library/grid.rs), and what
-    // its grid says while it's empty.
+    in-out property <[CardItem]> ma-found-radios: [];
+    // The whole library, for the Music grid (ma_library/grid.rs), and what the grid says while it's
+    // empty.
     in-out property <[CardItem]> ma-all-artists: [];
     in-out property <[CardItem]> ma-all-albums: [];
     in-out property <[CardItem]> ma-all-playlists: [];
+    in-out property <[CardItem]> ma-all-songs: [];
+    in-out property <[CardItem]> ma-all-radios: [];
     in-out property <string> ma-library-note: "";
-    // What Search's Music tab says while there's no row to show ("" = nothing).
+    // What Search says of the music it looks for ("" = nothing).
     in-out property <string> ma-search-note: "";
     // Signed in, and Music Assistant on: its rows, pages, search and queue are there.
     in property <bool> ma-signed-in: false;
@@ -2473,7 +2500,11 @@ export global AppState {
         { title: "Next Up", items: next-up, discover: false },
         { title: "Recently Added Shows", items: recently-added, discover: false },
         { title: "Recently Added Movies", items: recently-added-movies, discover: false },
-        { title: "Recently Added Music", items: recently-added-albums, discover: false },
+        {
+            title: "Recently Added Music",
+            items: music-one ? ma-new-albums : recently-added-albums,
+            discover: false
+        },
         { title: "Watchlist", items: discover-watchlist-mixed, discover: true },
         { title: "Coming Up", items: discover-coming-up-mixed, discover: true },
     ];
@@ -2500,19 +2531,56 @@ export global AppState {
         { title: "Unwatched", items: unwatched-collections, discover: false },
     ];
     out property <[DashRow]> music-rows: [
-        { title: "Recently Added", items: recently-added-albums, discover: false },
-        { title: "Recently Played", items: recently-played-albums, discover: false },
-        { title: "Favorite Albums", items: favorite-albums, discover: false },
-        { title: "Playlists", items: music-playlists, discover: false },
-        // Music Assistant's, empty (so not shown) while the profile isn't signed in there; the
-        // numbers are ma_library/rows.rs's (FIRST_ROW).
-        { title: "Recently Played", items: ma-recent, discover: false, source: "Music Assistant" },
-        { title: "Playlists", items: ma-playlists, discover: false, source: "Music Assistant" },
-        { title: "Favorites", items: ma-favorites, discover: false, source: "Music Assistant" },
-        { title: "New Albums", items: ma-new-albums, discover: false, source: "Music Assistant" },
-        { title: "New Songs", items: ma-new-songs, discover: false, source: "Music Assistant" },
-        { title: "Artists", items: ma-artists, discover: false, source: "Music Assistant" },
+        // Jellyfin's own, not shown while Music Assistant's have the same music (music-one).
+        { title: "Recently Added", items: music-one ? [] : recently-added-albums, discover: false },
+        {
+            title: "Recently Played",
+            items: music-one ? [] : recently-played-albums,
+            discover: false
+        },
+        { title: "Favorite Albums", items: music-one ? [] : favorite-albums, discover: false },
+        { title: "Playlists", items: music-one ? [] : music-playlists, discover: false },
+        // Music Assistant's; the numbers are ma_library/rows.rs's (FIRST_ROW).
+        {
+            title: "Recently Played",
+            items: music-mode == 0 ? [] : ma-recent,
+            discover: false,
+            source: ma-source
+        },
+        {
+            title: "Playlists",
+            items: music-mode == 0 ? [] : ma-playlists,
+            discover: false,
+            source: ma-source
+        },
+        {
+            title: "Favorites",
+            items: music-mode == 0 ? [] : ma-favorites,
+            discover: false,
+            source: ma-source
+        },
+        {
+            title: "New Albums",
+            items: music-mode == 0 ? [] : ma-new-albums,
+            discover: false,
+            source: ma-source
+        },
+        {
+            title: "New Songs",
+            items: music-mode == 0 ? [] : ma-new-songs,
+            discover: false,
+            source: ma-source
+        },
+        {
+            title: "Artists",
+            items: music-mode == 0 ? [] : ma-artists,
+            discover: false,
+            source: ma-source
+        },
+        { title: "Radio", items: music-mode == 0 ? [] : ma-radios, discover: false, source: ma-source },
     ];
+    // Whose rows they are is only said beside Jellyfin's.
+    property <string> ma-source: music-one ? "" : "Music Assistant";
     // Discover's landing rows (focus: focused-section = row number + discover-landing-card); the
     // indexes are discover/landing.rs's landing_row_get/_set (appended only, never inserted).
     out property <[DashRow]> discover-rows: [
@@ -2528,14 +2596,16 @@ export global AppState {
         // Every Seerr watchlist item, not deduped against Coming Up or the other rows.
         { title: "Watchlist", items: discover-watchlist-mixed, discover: true },
     ];
-    // Search's Music tab.
+    // What a search found (browse-rows).
     out property <[DashRow]> found-rows: [
+        { title: "Movies & Shows", items: found-videos, discover: false },
         { title: "Songs", items: ma-found-songs, discover: false },
         { title: "Artists", items: ma-found-artists, discover: false },
         { title: "Albums", items: ma-found-albums, discover: false },
         { title: "Playlists", items: ma-found-playlists, discover: false },
+        { title: "Radio", items: ma-found-radios, discover: false },
     ];
-    out property <[int]> found-row-order: [0, 1, 2, 3];
+    out property <[int]> found-row-order: [0, 1, 2, 3, 4, 5];
     // The active dashboard's rows, or Search's (none elsewhere).
     public pure function nav-rows() -> [DashRow] {
         active-nav == 0 ? home-rows : active-nav == 1 ? tv-rows : active-nav == 2 ? movies-rows
@@ -2560,7 +2630,7 @@ export global AppState {
     in-out property <[int]> tv-row-order: [0, 1, 2, 3, 4, 5, 6];
     in-out property <[int]> movies-row-order: [0, 2, 3, 4, 5, 6];
     in-out property <[int]> collections-row-order: [0, 1];
-    in-out property <[int]> music-row-order: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+    in-out property <[int]> music-row-order: [0, 1, 2, 3, 4, 5, 10, 6, 7, 8, 9];
     // Settings → Interface → Dashboard rows… editor (dashboard_rows.rs; keys in its raw tier,
     // keys/mod.rs): tab 0 Home … 4 Music, the open tab's rows, cursor -2 = ✕ close, -1 = tabs,
     // else a row; col 0 = ✓ shown, 1 = ▲, 2 = ▼.
@@ -2597,7 +2667,7 @@ export global AppState {
     }
     // Position of row s in o (99 = not shown).
     pure function row-pos-in(o: [int], s: int) -> int {
-        o.length > 0 && o[0] == s ? 0 : o.length > 1 && o[1] == s ? 1 : o.length > 2 && o[2] == s ? 2 : o.length > 3 && o[3] == s ? 3 : o.length > 4 && o[4] == s ? 4 : o.length > 5 && o[5] == s ? 5 : o.length > 6 && o[6] == s ? 6 : o.length > 7 && o[7] == s ? 7 : o.length > 8 && o[8] == s ? 8 : o.length > 9 && o[9] == s ? 9 : 99
+        o.length > 0 && o[0] == s ? 0 : o.length > 1 && o[1] == s ? 1 : o.length > 2 && o[2] == s ? 2 : o.length > 3 && o[3] == s ? 3 : o.length > 4 && o[4] == s ? 4 : o.length > 5 && o[5] == s ? 5 : o.length > 6 && o[6] == s ? 6 : o.length > 7 && o[7] == s ? 7 : o.length > 8 && o[8] == s ? 8 : o.length > 9 && o[9] == s ? 9 : o.length > 10 && o[10] == s ? 10 : 99
     }
 
     // First / next / previous non-empty row in the dashboard's order.
@@ -2613,6 +2683,7 @@ export global AppState {
         if o.length > 7 && section-len(o[7]) > 0 { return o[7]; }
         if o.length > 8 && section-len(o[8]) > 0 { return o[8]; }
         if o.length > 9 && section-len(o[9]) > 0 { return o[9]; }
+        if o.length > 10 && section-len(o[10]) > 0 { return o[10]; }
         return 0;
     }
 
@@ -2630,6 +2701,7 @@ export global AppState {
         if p + 7 < o.length && section-len(o[p + 7]) > 0 { return o[p + 7]; }
         if p + 8 < o.length && section-len(o[p + 8]) > 0 { return o[p + 8]; }
         if p + 9 < o.length && section-len(o[p + 9]) > 0 { return o[p + 9]; }
+        if p + 10 < o.length && section-len(o[p + 10]) > 0 { return o[p + 10]; }
         return from;
     }
 
@@ -2645,6 +2717,7 @@ export global AppState {
         if p - 7 >= 0 && p < 99 && section-len(o[p - 7]) > 0 { return o[p - 7]; }
         if p - 8 >= 0 && p < 99 && section-len(o[p - 8]) > 0 { return o[p - 8]; }
         if p - 9 >= 0 && p < 99 && section-len(o[p - 9]) > 0 { return o[p - 9]; }
+        if p - 10 >= 0 && p < 99 && section-len(o[p - 10]) > 0 { return o[p - 10]; }
         return -1;
     }
 

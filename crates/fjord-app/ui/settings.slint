@@ -2168,7 +2168,7 @@ export component SettingsScreen inherits Rectangle {
                                     }
 
                                     Text {
-                                        text: AppState.ma-signed-in ? "Signed in as " + AppState.ma-account + " — its music is on the Music page and in Search"
+                                        text: AppState.ma-signed-in ? "Signed in as " + AppState.ma-account + " — its music is in Music and in Search"
                                             : "Its playlists, albums, favorites and search in Fjord, for this profile";
                                         color: Theme.text-muted;
                                         font-size: Theme.fs-sm * AppState.text-scale;
@@ -2481,7 +2481,7 @@ export component SettingsScreen inherits Rectangle {
 
     if AppState.show-ma-sign-out-confirm: ConfirmDialog {
         title: "Sign Out of Music Assistant?";
-        message: "Its rows, search and queue go away for this profile. Fjord stays a player you can pick in Music Assistant.";
+        message: "Music shows only what's on the Jellyfin server then, for this profile. Fjord stays a player you can pick in Music Assistant.";
         confirm-label: "Sign Out";
         focused: AppState.ma-sign-out-confirm-focused;
         confirmed => {

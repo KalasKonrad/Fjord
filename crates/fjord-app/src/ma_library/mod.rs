@@ -5,31 +5,33 @@
 //   Account        one signed-in session: its client, the listener for changes, Fjord's own player there.
 //                  FjordState.ma_account holds it while the profile is signed in and Music Assistant is on
 //   restart        starts, replaces or ends it when the settings or the profile ask for another (any thread)
+//   Mode / apply_mode  whose music Fjord shows: Jellyfin's, all of it from there (it has the Jellyfin library
+//                  too), or both side by side; the rows, the Music grid, the sidebar and Search follow
 //   ask            a request, and what to do with its answer on the UI thread — dropped when another
 //                  account is in use by then; a token that isn't valid any more signs out here, after it
 //   item_id / uri  Music Assistant's things among Fjord's items: "ma:" + their address there
 //   on_event       what changed on the server → what to ask for again
 //   hero           what the hero above the rows shows of a card
-//   music_page_opened  its rows are asked for again when they're old
+//   page_opened    the rows are asked for again when they're old
 //   login.rs       the sign-in dialog, sign-out
 //   rows.rs        the rows on the Music page; an item as a card
-//   grid.rs        the whole library, as an entry of the sidebar's Library group
+//   grid.rs        the whole library in the Music grid, and what the services have for a search there
 //   pages.rs       album, playlist and artist on Fjord's own pages
-//   search.rs      Search's Music tab
+//   search.rs      the music Search finds
 //   play.rs        plays on this Fjord, now or later
 //   queue.rs       what's coming on this Fjord, in the queue panel
 //   edit.rs        favorites, playlists
 //   covers.rs      pictures
 // ─────────────────────────────────────────────────────────────────────────────
 use std::future::Future;
-use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use anyhow::Result;
 use fjord_music_assistant::api::{self, Client};
 use fjord_music_assistant::events::{Event, Listener};
-use fjord_music_assistant::items::{Item, Kind};
+use fjord_music_assistant::items::{Item, Kind, SearchResults, Source};
 use slint::{ComponentHandle, Global};
 use tracing::{debug, info};
 
@@ -82,6 +84,11 @@ pub(crate) struct Account {
     items: Mutex<BoundedCache<Item>>,
     rows_at: Mutex<Option<Instant>>,
     rows_loading: AtomicBool,
+    /// The rows were there once: what this account has is known.
+    loaded: AtomicBool,
+    /// Its server can't be reached (`Event::Away`).
+    away: AtomicBool,
+    sources: Mutex<Vec<Source>>,
     /// Something changed since the rows were asked for.
     rows_old: AtomicBool,
     shelves: Mutex<grid::Shelves>,
@@ -89,6 +96,8 @@ pub(crate) struct Account {
     page_old: AtomicBool,
     /// Counts the searches: only the last one's words are asked for.
     search_turn: AtomicU64,
+    /// The same for the Music grid's.
+    more_turn: AtomicU64,
     /// Counts what's asked about the queue and changed in it: only the last answer is shown.
     queue_turn: AtomicU64,
     /// Fjord's own player there, once asked for.
@@ -106,10 +115,14 @@ impl Account {
             items: Mutex::new(BoundedCache::new(500)),
             rows_at: Default::default(),
             rows_loading: Default::default(),
+            loaded: Default::default(),
+            away: Default::default(),
+            sources: Default::default(),
             rows_old: Default::default(),
             shelves: Default::default(),
             page_old: Default::default(),
             search_turn: Default::default(),
+            more_turn: Default::default(),
             queue_turn: Default::default(),
             player: Default::default(),
             starting: Default::default(),
@@ -125,6 +138,86 @@ impl Account {
 
     fn known(&self, address: &str) -> Option<Item> {
         self.items.lock().unwrap().get(address)
+    }
+
+    async fn search(&self, text: &str, kinds: &[Kind], limit: u32) -> Result<SearchResults> {
+        let found = self.client.search(text, kinds, limit).await?;
+        Ok(found.without_own_files(&self.sources.lock().unwrap()))
+    }
+
+    fn mode(&self) -> Mode {
+        if self.away.load(Ordering::SeqCst) || !self.loaded.load(Ordering::SeqCst) {
+            Mode::Jellyfin
+        } else {
+            Mode::of(&self.sources.lock().unwrap())
+        }
+    }
+}
+
+// ── Mode ──────────────────────────────────────────────────────────────────────
+/// Where the profile's music comes from (AppState.music-mode).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mode {
+    /// Not signed in to Music Assistant, nothing known of it yet, or its server is away.
+    Jellyfin = 0,
+    /// Everything from Music Assistant: it has the Jellyfin library too, so nothing is there twice.
+    One = 1,
+    /// It hasn't: both, side by side.
+    Beside = 2,
+}
+
+impl Mode {
+    /// For an account whose server answers.
+    fn of(sources: &[Source]) -> Mode {
+        let jellyfin = |s: &Source| s.domain == "jellyfin" && s.available;
+        if sources.iter().any(jellyfin) {
+            Mode::One
+        } else {
+            Mode::Beside
+        }
+    }
+
+    pub(crate) fn shown(g: &AppState) -> Mode {
+        match g.get_music_mode() {
+            1 => Mode::One,
+            2 => Mode::Beside,
+            _ => Mode::Jellyfin,
+        }
+    }
+}
+
+/// Shows the music the account in use has: its rows came, its server went away or is back, another
+/// account or none is in use (UI thread).
+fn apply_mode(ctx: &Ctx, w: &MainWindow) {
+    let g = AppState::get(w);
+    let mode = ctx.account().map_or(Mode::Jellyfin, |a| a.mode());
+    let was = Mode::shown(&g);
+    if mode == was {
+        return;
+    }
+    info!("music: {was:?} → {mode:?}");
+    let grid = |g: &AppState| {
+        let music = g.get_show_library() && g.get_active_nav() == 4;
+        music.then(|| (g.get_library_view_id(), g.get_library_music_assistant()))
+    };
+    let shown = grid(&g);
+    g.set_music_mode(mode as i32);
+    rows::swapped(&g);
+    crate::libraries::with_music_assistant(w);
+    // The same entry, now with the other lists (another one was opened already).
+    if let (Some((entry, theirs)), Some((now, theirs_now))) = (shown, grid(&g))
+        && entry == now
+        && theirs != theirs_now
+    {
+        g.set_library_focused(0);
+        g.set_library_focused_row(0);
+        g.invoke_open_library(4);
+    }
+    // Search shows rows, or its list.
+    if g.get_show_browse() && !g.get_browse_query().is_empty() {
+        g.set_focused_section(-1);
+        g.set_current_item(-1);
+        g.invoke_filter_changed(g.get_browse_query());
     }
 }
 
@@ -223,15 +316,12 @@ pub(crate) fn restart(
         if let Some(w) = ctx.window.upgrade() {
             let g = AppState::get(&w);
             push_status(&g, &ctx.state);
+            apply_mode(&ctx, &w);
             if changed {
                 rows::clear(&g);
                 grid::clear(&g);
-                search::gone(&g);
-            }
-            crate::libraries::with_music_assistant(&w);
-            if changed {
+                search::clear(&g);
                 rows::refresh_if_old(&ctx);
-                grid::opened(&ctx);
                 g.invoke_refresh_server_queue();
             }
         }
@@ -248,11 +338,11 @@ fn push_status(g: &AppState, state: &Mutex<FjordState>) {
 /// The session ended: what this profile's account shows goes with it (UI thread).
 pub(crate) fn reset(g: &AppState) {
     login::reset(g);
+    g.set_music_mode(Mode::Jellyfin as i32);
     rows::clear(g);
     grid::clear(g);
+    search::clear(g);
     g.set_ma_signed_in(false);
-    g.set_browse_music(false);
-    search::gone(g);
     g.set_ma_account("".into());
 }
 
@@ -264,12 +354,18 @@ fn on_event(ctx: &Ctx, account: &Arc<Account>, event: Event) {
     match event {
         // After a lost connection nobody told what changed meanwhile.
         Event::Connected => {
+            account.away.store(false, Ordering::SeqCst);
+            show_mode(ctx);
             account.player.lock().unwrap().take();
             if !rows::just_loaded(account) {
                 rows::changed(ctx, account);
             }
             grid::changed(ctx, account);
             queue::changed(ctx, account, "");
+        }
+        Event::Away => {
+            account.away.store(true, Ordering::SeqCst);
+            show_mode(ctx);
         }
         Event::Library => {
             rows::changed(ctx, account);
@@ -281,6 +377,12 @@ fn on_event(ctx: &Ctx, account: &Arc<Account>, event: Event) {
         }
         Event::Queue(id) => queue::changed(ctx, account, &id),
         Event::SignedOut => forget(ctx, account),
+    }
+}
+
+fn show_mode(ctx: &Ctx) {
+    if let Some(w) = ctx.window.upgrade() {
+        apply_mode(ctx, &w);
     }
 }
 
@@ -309,6 +411,7 @@ fn hero_text(item: &Item) -> HeroText {
     match item.kind {
         Kind::Playlist => meta.extend(["Playlist".to_string(), item.owner.clone()]),
         Kind::Artist => meta.push("Artist".into()),
+        Kind::Radio => meta.push("Radio".into()),
         _ => {
             meta.push(item.artist_names());
             meta.extend(item.album.as_ref().map(|a| a.title()));
@@ -327,13 +430,20 @@ fn hero_text(item: &Item) -> HeroText {
     }
 }
 
-/// The Music page is opened (discover/wire.rs's one nav handler).
-pub(crate) fn music_page_opened(
+/// The Music page (`nav` 4) or Home is opened (discover/wire.rs's one nav handler).
+pub(crate) fn page_opened(
     state: &Arc<Mutex<FjordState>>,
     window: &slint::Weak<MainWindow>,
     rt: &tokio::runtime::Handle,
+    nav: i32,
 ) {
-    rows::refresh_if_old(&Ctx::new(state, window, rt));
+    let ctx = Ctx::new(state, window, rt);
+    match nav {
+        4 => rows::refresh_if_old(&ctx),
+        // Its music row: only after a change.
+        0 => rows::refresh_if_changed(&ctx),
+        _ => {}
+    }
 }
 
 /// The server doesn't take the token any more: this profile isn't signed in now.

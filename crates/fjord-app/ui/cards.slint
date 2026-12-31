@@ -9,7 +9,9 @@
 //                      zoom-anchor-x/-y (edge cards grow inward), raised with z; no poster fade;
 //                      the calendar card's (id "") 🗓 title pinned to Noto Sans Symbols 2.
 //                      Music (AppState.is-cover): a square cover, an artist's round, with title (two
-//                      lines) and subtitle below it; ring and glow go around the picture
+//                      lines) and subtitle below it; ring and glow go around the picture; a pill says
+//                      which service something is from that isn't in the library (CardItem.source)
+//   SongRow            one song of the library's Songs list: title, artist, album, length, ♥
 //   TrackRow           one track of a track list (album/playlist page, the artist page's Tracks):
 //                      number, title (+ artist if not the page's), format/quality, duration, ♥, ✕
 //                      (playlists), disc label
@@ -293,6 +295,25 @@ export component MediaCard inherits Rectangle {
                 }
             }
 
+            // From a music service, not in the library: "Spotify". On a round picture at its bottom,
+            // where there's room for it.
+            if item.source != "": Rectangle {
+                x: root.round ? (parent.width - self.width) / 2 : parent.width - self.width - 4px;
+                y: root.round ? parent.height - self.height - 10px : 4px;
+                height: 20px * AppState.text-scale;
+                width: source-text.preferred-width + 14px;
+                border-radius: self.height / 2;
+                background: Theme.dark-surface-overlay;
+                source-text := Text {
+                    text: item.source;
+                    color: Theme.text-bright;
+                    font-size: Theme.fs-2xs * AppState.text-scale;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
             // Hover highlight — on top of image and badges so it is visible even
             // when a poster image fills the rectangle.
             Rectangle {
@@ -526,6 +547,92 @@ export component TrackRow inherits Rectangle {
                 width: parent.width;
                 height: parent.height;
             }
+        }
+    }
+}
+
+// ── Song row (the library's Songs list) ───────────────────────────────────────
+export component SongRow inherits Rectangle {
+    in property <CardItem> item;
+    in property <bool> focused;
+    callback clicked;
+    callback right-clicked;
+
+    border-radius: Theme.radius;
+    background: root.focused ? Theme.accent-muted : (ta.has-hover ? Theme.surface : transparent);
+    border-width: AppState.ring-width(pulse.active, ta.pressed || pulse.pulsing);
+    border-color: AppState.focus-color;
+    FocusHalo {
+        glowing: pulse.active;
+        radius: Theme.radius;
+    }
+
+    pulse := PressPulse {
+        trigger: AppState.kb-activate-pulse;
+        active: root.focused;
+    }
+
+    ta := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                root.right-clicked();
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.sp;
+        padding-right: Theme.sp;
+        spacing: Theme.sp;
+
+        Text {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            text: root.item.title;
+            color: Theme.text;
+            font-size: Theme.fs-base * AppState.text-scale;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            width: root.width * 0.24;
+            text: root.item.subtitle;
+            color: Theme.text-muted;
+            font-size: Theme.fs-md * AppState.text-scale;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        // Where it's from says more than its album for one that isn't in the library.
+        Text {
+            width: root.width * 0.24;
+            text: root.item.source != "" ? root.item.source : root.item.album;
+            color: root.item.source != "" ? Theme.accent : Theme.text-subtle;
+            font-size: Theme.fs-md * AppState.text-scale;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            width: 16px * AppState.text-scale;
+            text: root.item.is-favorite ? "♥" : "";
+            font-family: "Adwaita Sans";
+            color: Theme.accent;
+            font-size: Theme.fs-md * AppState.text-scale;
+            vertical-alignment: center;
+        }
+
+        Text {
+            width: 52px * AppState.text-scale;
+            text: root.item.length;
+            color: Theme.text-muted;
+            font-size: Theme.fs-md * AppState.text-scale;
+            vertical-alignment: center;
+            horizontal-alignment: right;
         }
     }
 }

@@ -2,22 +2,29 @@
 //   Plays Music Assistant's things on this Fjord: the server is asked to, and sends the sound to Fjord as
 //   its player (music_assistant.rs).
 //   When             now / next / at the end
-//   item             a card or a menu row: a song plays now and what was coming stays; an album, playlist or
-//                    artist replaces the queue
+//   press            a card's Enter / click: a song or a station plays, anything else opens its page
+//   library_press    the same in the library's grid; in its list of songs, the ones below it follow
+//   item             a card or a menu row: a song plays now and what was coming stays; an album, playlist,
+//                    artist or station replaces the queue
 //   list / artist_songs   Play All, or a song in the list: the list from there on
+//   with_songs       an artist without songs of their own there: their albums
 //   player           Fjord's own player on the server (kept until the players change)
 //   start            the request: the same one again while it's on its way is one press too many
 // ─────────────────────────────────────────────────────────────────────────────
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail, ensure};
-use fjord_music_assistant::api::{Enqueue, split_uri};
+use fjord_music_assistant::api::{Client, Enqueue, split_uri};
 use fjord_music_assistant::items::Kind;
-use slint::Global;
+use slint::{Global, Model, ModelRc};
 use tracing::warn;
 
-use super::{Account, Ctx, ask, pages};
-use crate::{AppState, short_error, show_toast};
+use super::{Account, Ctx, ask, pages, uri};
+use crate::{AppState, CardItem, short_error, show_toast};
+
+/// Songs of the library's list that come along with the one pressed: hours of music, and the server
+/// looks each of them up.
+const FOLLOWING: usize = 100;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum When {
@@ -30,12 +37,30 @@ fn is_song(address: &str) -> bool {
     matches!(split_uri(address), Some((_, Kind::Track, _)))
 }
 
-/// A card's Enter / click: a song plays, anything else opens its page.
+/// A card's Enter / click: a song or a station plays, anything else opens its page.
 pub(crate) fn press(ctx: &Ctx, address: &str) {
-    if is_song(address) {
-        item(ctx, address, When::Now);
+    match split_uri(address) {
+        Some((_, Kind::Track | Kind::Radio, _)) => item(ctx, address, When::Now),
+        _ => pages::open(ctx, address),
+    }
+}
+
+/// Song `at` of `list` and the ones below it.
+fn from_there(list: &ModelRc<CardItem>, at: usize) -> Vec<String> {
+    let below = list.iter().skip(at).take(FOLLOWING);
+    below
+        .filter_map(|c| uri(&c.id).map(str::to_string))
+        .collect()
+}
+
+/// Card `at` of the library's grid. In the whole list of songs it's where to start; of what a search
+/// found, it's the one that was looked for.
+pub(crate) fn library_press(ctx: &Ctx, g: &AppState, at: usize, address: &str) {
+    if g.get_library_list() && g.get_library_query().is_empty() {
+        let songs = from_there(&g.get_library_display(), at);
+        start(ctx, songs, Enqueue::Replace, None);
     } else {
-        pages::open(ctx, address);
+        press(ctx, address);
     }
 }
 
@@ -86,6 +111,24 @@ pub(super) async fn player(ctx: &Ctx, account: &Account) -> Result<String> {
     Ok(player.id)
 }
 
+/// An artist who is only named on albums has no songs of their own on the server: it's those albums then
+/// (grid::with_album_artists).
+async fn with_songs(client: &Client, addresses: Vec<String>) -> Vec<String> {
+    let [one] = &addresses[..] else {
+        return addresses;
+    };
+    let artist = matches!(split_uri(one), Some(("library", Kind::Artist, _)));
+    if !artist || !client.tracks(one).await.is_ok_and(|songs| songs.is_empty()) {
+        return addresses;
+    }
+    let mut albums = client.artist_albums(one).await.unwrap_or_default();
+    if albums.is_empty() {
+        return addresses;
+    }
+    albums.sort_by_key(|a| std::cmp::Reverse(a.year.unwrap_or(0)));
+    albums.into_iter().map(|a| a.uri).collect()
+}
+
 pub(super) type Request = (Vec<String>, Enqueue, Option<String>);
 
 fn start(ctx: &Ctx, addresses: Vec<String>, how: Enqueue, from: Option<String>) {
@@ -111,6 +154,7 @@ fn start(ctx: &Ctx, addresses: Vec<String>, how: Enqueue, from: Option<String>) 
         ctx,
         |account| async move {
             let queue = player(&ctx2, &account).await?;
+            let addresses = with_songs(&account.client, addresses).await;
             let from = from.as_deref();
             let client = &account.client;
             client.play(&queue, &addresses, how, from, None).await
@@ -148,4 +192,25 @@ fn start(ctx: &Ctx, addresses: Vec<String>, how: Enqueue, from: Option<String>) 
             }
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_song_of_the_list_brings_the_ones_below_it() {
+        let card = |n: usize| CardItem {
+            id: format!("ma:library://track/{n}").into(),
+            ..Default::default()
+        };
+        let list =
+            |n: usize| -> ModelRc<CardItem> { (0..n).map(card).collect::<Vec<_>>()[..].into() };
+        assert_eq!(
+            from_there(&list(3), 1),
+            ["library://track/1", "library://track/2"]
+        );
+        assert_eq!(from_there(&list(500), 7).len(), FOLLOWING);
+        assert!(from_there(&list(3), 3).is_empty());
+    }
 }

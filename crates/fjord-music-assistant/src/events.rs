@@ -1,12 +1,13 @@
 // ── fjord-music-assistant · events.rs ────────────────────────────────────────
 //   What changes on the server while somebody is signed in, over its WebSocket (/ws): a queue changed,
 //   the library did. Fjord asks again for what it shows (api.rs) — the events only say when.
-//   Event          Connected (also after a lost connection: anything may have changed), Queue(id),
-//                  Library, Players, SignedOut (the token isn't valid any more — the listener ends)
+//   Event          Connected (also after a lost connection: anything may have changed), Away (no
+//                  connection for a while), Queue(id), Library, Players, SignedOut (the token isn't
+//                  valid any more — the listener ends)
 //   Listener       connects again by itself (1 s → 60 s between tries); ends when dropped
 // ─────────────────────────────────────────────────────────────────────────────
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use futures_util::{SinkExt, StreamExt};
@@ -19,6 +20,8 @@ use crate::api::Client;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     Connected,
+    /// The server can't be reached, and this isn't just a moment (told once until `Connected`).
+    Away,
     /// The queue's songs, their order or which one plays.
     Queue(String),
     /// Something was added, removed or marked as a favorite.
@@ -49,24 +52,60 @@ impl Drop for Listener {
 /// How long the connection may be silent: the server pings well within it.
 const SILENCE: Duration = Duration::from_secs(90);
 const ANSWER: Duration = Duration::from_secs(15);
+/// Without a connection for this long the server counts as away: longer than its restart takes to
+/// answer again after an update of its settings, and than a short network drop.
+const AWAY: Duration = Duration::from_secs(20);
+
+/// The connection between two tries.
+struct Tries {
+    wait: Duration,
+    /// Since when there's no connection.
+    lost: Option<Instant>,
+    away: bool,
+}
+
+impl Tries {
+    fn new() -> Tries {
+        Tries {
+            wait: Duration::from_secs(1),
+            lost: Some(Instant::now()),
+            away: false,
+        }
+    }
+
+    fn connected(&mut self) {
+        self.wait = Duration::from_secs(1);
+        self.lost = None;
+        self.away = false;
+    }
+
+    /// Another try failed or the connection was lost; true = the server is away now.
+    fn failed(&mut self) -> bool {
+        let gone = self.lost.get_or_insert_with(Instant::now).elapsed() >= AWAY;
+        gone && !std::mem::replace(&mut self.away, true)
+    }
+}
 
 async fn run(base: String, token: String, sink: EventSink) {
-    let mut wait = Duration::from_secs(1);
+    let mut tries = Tries::new();
     loop {
-        match listen(&base, &token, &sink, &mut wait).await {
+        match listen(&base, &token, &sink, &mut tries).await {
             Ok(()) => {
                 sink(Event::SignedOut);
                 return;
             }
-            Err(e) => debug!("music assistant events: {e:#} — again in {wait:?}"),
+            Err(e) => debug!("music assistant events: {e:#} — again in {:?}", tries.wait),
         }
-        tokio::time::sleep(wait).await;
-        wait = (wait * 2).min(Duration::from_secs(60));
+        if tries.failed() {
+            sink(Event::Away);
+        }
+        tokio::time::sleep(tries.wait).await;
+        tries.wait = (tries.wait * 2).min(Duration::from_secs(60));
     }
 }
 
 /// Until the connection is lost (Err), or the server doesn't take the token (Ok).
-async fn listen(base: &str, token: &str, sink: &EventSink, wait: &mut Duration) -> Result<()> {
+async fn listen(base: &str, token: &str, sink: &EventSink, tries: &mut Tries) -> Result<()> {
     // http → ws, https → wss
     let url = format!("ws{}/ws", base.strip_prefix("http").context("no address")?);
     let (mut ws, _) = tokio::time::timeout(ANSWER, tokio_tungstenite::connect_async(url))
@@ -96,7 +135,7 @@ async fn listen(base: &str, token: &str, sink: &EventSink, wait: &mut Duration) 
                 Some(code) => bail!("not signed in (error {code})"),
             }
             signed_in = true;
-            *wait = Duration::from_secs(1);
+            tries.connected();
             sink(Event::Connected);
         } else if let Some(event) = read(&v) {
             sink(event);
@@ -141,6 +180,20 @@ mod tests {
         assert_eq!(e("something_new"), None);
         assert_eq!(read(&json!({ "event": "queue_updated" })), None);
         assert_eq!(read(&json!({ "message_id": "1" })), None);
+    }
+
+    /// A short drop isn't "away", a long one is, once.
+    #[test]
+    fn a_server_that_stays_gone_is_away() {
+        let mut t = Tries::new();
+        assert!(!t.failed(), "it has only just begun");
+        t.lost = Instant::now().checked_sub(AWAY);
+        assert!(t.failed());
+        assert!(!t.failed(), "told already");
+        t.connected();
+        assert!(!t.failed(), "lost right now");
+        t.lost = Instant::now().checked_sub(AWAY);
+        assert!(t.failed());
     }
 
     /// Against a stand-in server: signs in, passes an event on, comes back after the connection is

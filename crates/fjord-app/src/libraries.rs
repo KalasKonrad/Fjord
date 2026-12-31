@@ -8,8 +8,9 @@
 //                   narrowed to its own items only when the type's whole list holds more: another
 //                   library of that kind, or a mixed one (view_id); other kinds (books, photos,
 //                   mixed…) are left out
-//   with_music_assistant  its own entry below them (ma_library/grid.rs) while the profile is signed in
-//                   there; gone while it shows: Music's grid
+//   with_music_assistant  Music Assistant's library (ma_library/grid.rs): behind Music while all music is
+//                   from there; an entry of its own below the others when it's beside Jellyfin's, or no
+//                   entry has all music. Gone while it shows: Music's grid
 //   refresh_entries  the active profile's list → AppState.library-entries: types at once; server:
 //                   the cached list (library_views.json), then /UserViews (saved; dropped if the
 //                   session or the setting changed meanwhile). apply_entries keeps the shown entry.
@@ -31,6 +32,7 @@ use slint::{Global, Model, ModelRc, VecModel};
 use tracing::{debug, warn};
 
 use crate::config::FjordState;
+use crate::ma_library::Mode;
 use crate::{AppState, LibraryEntry, MainWindow};
 
 /// Settings → Interface → Library shows: Fjord's four type grids.
@@ -79,15 +81,22 @@ pub(crate) fn type_entries() -> Vec<Entry> {
     .collect()
 }
 
-/// The signed-in profile's library in Music Assistant, on the Music grid.
-fn music_assistant_entry() -> Entry {
-    Entry {
-        name: "Music Assistant".into(),
-        title: "Music Assistant".into(),
+/// The signed-in profile's library in Music Assistant, when none of the entries is that already.
+fn music_assistant_entry(g: &AppState, others: &[Entry]) -> Option<Entry> {
+    let name = match Mode::shown(g) {
+        Mode::Jellyfin => return None,
+        // The server's libraries are there instead of one Music, or it has none.
+        Mode::One if others.iter().any(|e| e.nav == 4 && e.view_id.is_empty()) => return None,
+        Mode::One => "All Music",
+        Mode::Beside => "Music Assistant",
+    };
+    Some(Entry {
+        name: name.into(),
+        title: name.into(),
         nav: 4,
         view_id: crate::ma_library::grid::VIEW_ID.into(),
         music_view: -1,
-    }
+    })
 }
 
 /// The type grid a server library's kind opens (nav, music view), None for a kind Fjord has no
@@ -148,10 +157,9 @@ pub(crate) fn server_entries(views: &[MediaItem]) -> Vec<Entry> {
 /// longer narrowed to a library that's gone from the list, and is redrawn.
 fn set_entries(w: &MainWindow, mut entries: Vec<Entry>) {
     let g = AppState::get(w);
-    let was_music_assistant = g.get_show_library() && g.get_library_music_assistant();
-    if g.get_ma_signed_in() {
-        entries.push(music_assistant_entry());
-    }
+    let was_music_assistant =
+        g.get_show_library() && g.get_library_view_id() == crate::ma_library::grid::VIEW_ID;
+    entries.extend(music_assistant_entry(&g, &entries));
     if apply_entries(&g, &entries) {
         // Its place is taken by the rest of the music.
         let music = entries.iter().position(|e| e.nav == 4);
@@ -166,7 +174,7 @@ fn set_entries(w: &MainWindow, mut entries: Vec<Entry>) {
     }
 }
 
-/// The profile signed in to Music Assistant or out: its entry comes or goes.
+/// AppState.music-mode changed: Music Assistant's entry comes or goes.
 pub(crate) fn with_music_assistant(w: &MainWindow) {
     let shown = AppState::get(w).get_library_entries();
     let others = shown
@@ -572,17 +580,17 @@ mod tests {
         entries.iter().map(|e| e.name.into()).collect()
     }
 
-    /// Music Assistant's entry is below the others while the profile is signed in there, whichever
-    /// list they are, and is never narrowed like a server library.
+    /// Beside Jellyfin's music, Music Assistant's has an entry below the others, whichever list they
+    /// are, and is never narrowed like a server library.
     #[test]
-    fn music_assistant_has_an_entry_while_signed_in() {
+    fn music_assistant_has_an_entry_beside_jellyfins() {
         i_slint_backend_testing::init_no_event_loop();
         let w = crate::MainWindow::new().unwrap();
         let g = AppState::get(&w);
         let types = ["TV Shows", "Movies", "Collections", "Music"];
         with_music_assistant(&w);
         assert_eq!(names(&g), types);
-        g.set_ma_signed_in(true);
+        g.set_music_mode(2);
         with_music_assistant(&w);
         with_music_assistant(&w);
         assert_eq!(names(&g)[..4], types);
@@ -599,9 +607,38 @@ mod tests {
         assert_eq!(g.get_library_entry(), 4);
         assert!(g.get_library_music_assistant());
 
-        g.set_ma_signed_in(false);
+        g.set_music_mode(0);
         set_entries(&w, server_entries(&views));
         assert_eq!(names(&g), ["Songs"]);
+    }
+
+    /// While all music is Music Assistant's there's one Music; only where no entry has everything,
+    /// there's another one that does.
+    #[test]
+    fn one_music_needs_no_second_entry() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = crate::MainWindow::new().unwrap();
+        let g = AppState::get(&w);
+        g.set_music_mode(1);
+        with_music_assistant(&w);
+        assert_eq!(names(&g), ["TV Shows", "Movies", "Collections", "Music"]);
+        g.invoke_sidebar_select_grid(3);
+        assert!(g.get_library_music_assistant());
+        set_entries(&w, server_entries(&[view("c", "Songs", Some("music"))]));
+        assert_eq!(names(&g), ["Songs"]);
+        let two = [
+            view("c", "Songs", Some("music")),
+            view("d", "Kids' songs", Some("music")),
+        ];
+        set_entries(&w, server_entries(&two));
+        assert_eq!(names(&g), ["Songs", "Kids' songs", "All Music"]);
+        g.invoke_sidebar_select_grid(1);
+        assert!(!g.get_library_music_assistant(), "that library's own");
+        g.invoke_sidebar_select_grid(2);
+        assert!(g.get_library_music_assistant());
+        g.set_music_mode(0);
+        with_music_assistant(&w);
+        assert_eq!(names(&g), ["Songs", "Kids' songs"]);
     }
 
     /// Signed out while it shows: the rest of the music takes its place, the keys stay where they were.
@@ -611,22 +648,22 @@ mod tests {
         let w = crate::MainWindow::new().unwrap();
         let g = AppState::get(&w);
         for in_grid in [true, false] {
-            g.set_ma_signed_in(true);
+            g.set_music_mode(2);
             with_music_assistant(&w);
             g.invoke_sidebar_open_grid(4);
             g.set_library_sidebar_focused(!in_grid);
             assert!(g.get_library_music_assistant());
-            g.set_ma_signed_in(false);
+            g.set_music_mode(0);
             with_music_assistant(&w);
             assert_eq!((g.get_active_nav(), g.get_library_entry()), (4, 3));
             assert!(g.get_show_library() && !g.get_library_music_assistant());
             assert_eq!(g.get_library_sidebar_focused(), !in_grid);
         }
         // Another grid isn't disturbed.
-        g.set_ma_signed_in(true);
+        g.set_music_mode(2);
         with_music_assistant(&w);
         g.invoke_sidebar_open_grid(1);
-        g.set_ma_signed_in(false);
+        g.set_music_mode(0);
         with_music_assistant(&w);
         assert_eq!((g.get_active_nav(), g.get_library_entry()), (2, 1));
     }

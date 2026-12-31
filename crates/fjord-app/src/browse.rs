@@ -1,20 +1,23 @@
 // ── fjord-app · browse.rs ────────────────────────────────────────────────────
 //   refresh_library_display  the type's list narrowed to one server library (libraries.rs's
 //                            view_filter), or Music Assistant's (ma_library/grid.rs), + current sort +
-//                            filter + query (albums: the artist too) → library-display
-//                            (preserving identity; empty when the type has nothing) +
+//                            filter + query (albums: the artist too; songs: also the album), then what the
+//                            music services have for it → library-display
+//                            (preserving identity; empty when there's nothing) +
 //                            alpha-offsets; #[track_caller] logs the caller
 //   refresh_library_in_place  the same for a change behind the open grid: the focus follows its card
 //   build_alpha_offsets      [i32; 27] first flat index for A–Z + # in the display model
 //   pseudo_shuffle / SHUFFLE_SEED / reseed_shuffle  deterministic Fisher-Yates; the Shuffle
 //                            sort's seed changes only when a sort is applied or a grid opens
-//   update_library_filter    set library-query, then refresh_library_display (#[track_caller])
+//   update_library_filter    set library-query, then refresh_library_display (#[track_caller]); the music
+//                            services are asked too (ma_library::grid::search)
+//   find_videos              Search's films and shows as cards (signed in to Music Assistant: rows)
 //   populate_browse_async    filter all_movies + all_series off the UI thread
 //   wire_browse              browse + library-search + sort + jump callbacks (edits at the caret
 //                            via text_field.rs); Browse All built once per session
 //                            (browse_populated), first build debounced
-//   focus_field / leave_field_down / enter_results / leave_results_up / handle_tabs  Search's places:
-//                            field, tabs ("Movies & shows" / "Music", ma_library/search.rs), results
+//   focus_field / leave_field_down / enter_results / first_result_or_field  Search's places: the field,
+//                            and below it the list or what was found (AppState.browse-rows)
 //   clear_browse_results     on leaving Browse All (from discover's on_nav_selected): rebuild only
 //                            after a search, reset the search field focus
 //   handle_key               keyboard dispatch for the browse list / sidebar
@@ -118,7 +121,14 @@ pub(crate) fn refresh_library_display(w: &MainWindow) {
         },
         _ => g.get_all_series(),
     };
-    if source.row_count() == 0 {
+    // What the music services have for the search, behind the library's own (ma_library/grid.rs).
+    let more: Vec<CardItem> = if g.get_library_music_assistant() && !query.is_empty() && !ff {
+        g.get_ma_library_more().iter().collect()
+    } else {
+        Vec::new()
+    };
+    g.set_library_more(more.len() as i32);
+    if source.row_count() == 0 && more.is_empty() {
         // Nothing loaded yet, or the server has none: an empty grid — never the cards of the grid
         // shown before.
         g.set_library_alpha_offsets(ModelRc::new(VecModel::from(vec![-1i32; 27])));
@@ -174,18 +184,19 @@ pub(crate) fn refresh_library_display(w: &MainWindow) {
     }
 
     // Search query on top of sort
-    let final_items: Vec<CardItem> = if query.is_empty() {
+    let mut final_items: Vec<CardItem> = if query.is_empty() {
         items
     } else {
         let q = query.to_lowercase();
         let has = |text: &str| text.to_lowercase().contains(q.as_str());
-        // An album is found by its artist too.
-        let albums = nav == 4 && g.get_library_music_view() == 1;
+        // An album or a song is found by its artist too, a song also by its album.
+        let by = nav == 4 && matches!(g.get_library_music_view(), 1 | 3);
         items
             .into_iter()
-            .filter(|c| has(&c.title) || (albums && has(&c.subtitle)))
+            .filter(|c| has(&c.title) || (by && (has(&c.subtitle) || has(&c.album))))
             .collect()
     };
+    final_items.extend(more);
 
     // Applied preserving identity: this runs on every grid open, fetch landing and poster decode,
     // and library-display (what the grid renders) would otherwise flash every card. Only really
@@ -226,7 +237,7 @@ pub(crate) fn refresh_library_in_place(w: &MainWindow) {
 }
 
 #[track_caller]
-fn update_library_filter(w: &MainWindow, query: &str) {
+fn update_library_filter(ctx: &ma_library::Ctx, w: &MainWindow, query: &str) {
     let caller = std::panic::Location::caller();
     tracing::debug!(
         "update_library_filter: query={query:?}, called from {}:{}",
@@ -235,6 +246,85 @@ fn update_library_filter(w: &MainWindow, query: &str) {
     );
     AppState::get(w).set_library_query(query.into());
     refresh_library_display(w);
+    ma_library::grid::search(ctx);
+}
+
+/// Of the films and shows a search finds.
+const MOST_VIDEOS: usize = 40;
+
+/// The films and shows with these words in their title, the ones that begin with them first, as cards
+/// (AppState.found-videos). Posters that aren't loaded yet — the grids do that when they first open —
+/// come once typing pauses.
+fn find_videos(ctx: &ma_library::Ctx, w: &MainWindow, query: &str) {
+    static TURN: AtomicU64 = AtomicU64::new(0);
+    let turn = TURN.fetch_add(1, Ordering::Relaxed) + 1;
+    let g = AppState::get(w);
+    let words = query.trim().to_lowercase();
+    let mut found: Vec<(bool, String, CardItem)> = Vec::new();
+    if !words.is_empty() {
+        for card in g.get_all_movies().iter().chain(g.get_all_series().iter()) {
+            let title = card.title.to_lowercase();
+            if title.contains(&words) {
+                found.push((!title.starts_with(&words), title, card));
+            }
+        }
+    }
+    found.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+    found.truncate(MOST_VIDEOS);
+    let cards: Vec<CardItem> = found.into_iter().map(|(.., card)| card).collect();
+    let bare: Vec<String> = cards
+        .iter()
+        .filter(|c| !c.has_poster)
+        .map(|c| c.id.to_string())
+        .collect();
+    g.set_found_videos(crate::apply_cards_preserving_identity(
+        &g.get_found_videos(),
+        cards,
+    ));
+    if bare.is_empty() {
+        return;
+    }
+    let (client, items) = {
+        let s = ctx.state.lock().unwrap();
+        let Some(client) = s.client.clone() else {
+            return;
+        };
+        let all = s.all_movies.iter().chain(s.all_series.iter());
+        let items: Vec<_> = all.filter(|i| bare.contains(&i.id)).cloned().collect();
+        (client, items)
+    };
+    let ctx = ctx.clone();
+    ctx.rt.clone().spawn(async move {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        if TURN.load(Ordering::Relaxed) != turn {
+            return;
+        }
+        let posters = crate::poster::fetch_posters_for_delta(&client, &items).await;
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(w) = ctx.window.upgrade() else {
+                return;
+            };
+            if !crate::session_current(&ctx.state, &client) {
+                return;
+            }
+            let g = AppState::get(&w);
+            let models = [g.get_found_videos(), g.get_all_movies(), g.get_all_series()];
+            ma_library::rows::patch(&models, |card| {
+                if let Some(pixels) = posters.get(card.id.as_str())
+                    && !card.has_poster
+                {
+                    card.poster = slint::Image::from_rgba8(pixels.clone());
+                    card.has_poster = true;
+                }
+            });
+        });
+    });
+}
+
+/// Nothing found: the films and shows, and the music.
+fn clear_found(g: &AppState) {
+    g.set_found_videos(ModelRc::default());
+    ma_library::search::clear(g);
 }
 
 // ── Browse async populate ─────────────────────────────────────────────────────
@@ -311,11 +401,15 @@ pub(crate) fn wire_browse(
         let rt = rt_handle.clone();
         let ww = window.as_weak();
         AppState::get(window).on_filter_changed(move |query| {
-            if let Some(w) = ww.upgrade()
-                && AppState::get(&w).get_browse_shows_music()
-            {
-                ma_library::search::find(&ma_library::Ctx::new(&state, &ww, &rt), &query);
-                return;
+            if let Some(w) = ww.upgrade() {
+                let g = AppState::get(&w);
+                if g.get_browse_rows() {
+                    let ctx = ma_library::Ctx::new(&state, &ww, &rt);
+                    find_videos(&ctx, &w, &query);
+                    ma_library::search::find(&ctx, &query);
+                    return;
+                }
+                clear_found(&g);
             }
             populate_browse_async(
                 ww.clone(),
@@ -365,10 +459,11 @@ pub(crate) fn wire_browse(
         AppState::get(window).on_browse_search_clear(move || {
             let Some(w) = ww.upgrade() else { return };
             let g = AppState::get(&w);
-            let searched = !g.get_browse_query().is_empty();
+            // Only a search in the list left just what it found there.
+            let searched = !g.get_browse_query().is_empty() && !g.get_browse_rows();
             g.set_browse_query("".into());
             g.set_current_item(-1);
-            ma_library::search::clear(&g);
+            clear_found(&g);
             // Built once per session (until a WS LibraryChanged invalidates it, see ws.rs):
             // media_items already holds the list, so arriving again rebuilds nothing (like
             // discover_landing_fetched) — unless a search left only what it found there.
@@ -409,40 +504,64 @@ pub(crate) fn wire_browse(
         });
     }
     // ── Library grid: client-side filter over loaded movies/series ───────────
+    let ctx = ma_library::Ctx::new(&state, &window.as_weak(), &rt_handle);
     {
-        let ww = window.as_weak();
-        AppState::get(window).on_library_search_append(move |ch| {
-            let Some(w) = ww.upgrade() else { return };
-            let q = crate::text_field::LIBRARY_SEARCH.insert(&AppState::get(&w), ch.as_str());
-            update_library_filter(&w, &q);
+        let ctx = ctx.clone();
+        AppState::get(window).on_library_activate(move |i| {
+            let Some(w) = ctx.window.upgrade() else {
+                return;
+            };
+            let g = AppState::get(&w);
+            let Ok(at) = usize::try_from(i) else { return };
+            let Some(card) = g.get_library_display().row_data(at) else {
+                return;
+            };
+            match ma_library::uri(&card.id) {
+                Some(address) => ma_library::play::library_press(&ctx, &g, at, address),
+                // The item's page by its type (open_item.rs) — a BoxSet opens the collection.
+                None => g.invoke_open_detail(card.id, card.item_type),
+            }
         });
     }
     {
-        let ww = window.as_weak();
+        let ctx = ctx.clone();
+        AppState::get(window).on_library_search_append(move |ch| {
+            let Some(w) = ctx.window.upgrade() else {
+                return;
+            };
+            let q = crate::text_field::LIBRARY_SEARCH.insert(&AppState::get(&w), ch.as_str());
+            update_library_filter(&ctx, &w, &q);
+        });
+    }
+    {
+        let ctx = ctx.clone();
         AppState::get(window).on_library_search_backspace(move || {
-            let Some(w) = ww.upgrade() else { return };
+            let Some(w) = ctx.window.upgrade() else {
+                return;
+            };
             if let Some(q) = crate::text_field::LIBRARY_SEARCH.backspace(&AppState::get(&w)) {
-                update_library_filter(&w, &q);
+                update_library_filter(&ctx, &w, &q);
             }
         });
     }
     // Delete key (2026-10-05): the letter after the caret.
     {
-        let ww = window.as_weak();
+        let ctx = ctx.clone();
         AppState::get(window).on_library_search_delete(move || {
-            let Some(w) = ww.upgrade() else { return };
+            let Some(w) = ctx.window.upgrade() else {
+                return;
+            };
             if let Some(q) = crate::text_field::LIBRARY_SEARCH.delete(&AppState::get(&w)) {
-                update_library_filter(&w, &q);
+                update_library_filter(&ctx, &w, &q);
             }
         });
     }
-    {
-        let ww = window.as_weak();
-        AppState::get(window).on_library_search_clear(move || {
-            let Some(w) = ww.upgrade() else { return };
-            update_library_filter(&w, "");
-        });
-    }
+    AppState::get(window).on_library_search_clear(move || {
+        let Some(w) = ctx.window.upgrade() else {
+            return;
+        };
+        update_library_filter(&ctx, &w, "");
+    });
     // ── Library sort: apply new sort/filter, persist to Config ───────────────
     {
         let state = Arc::clone(&state);
@@ -464,11 +583,7 @@ pub(crate) fn wire_browse(
                     2 => cp.library_movies_sort = sort.clamp(0, 4) as u8,
                     1 => cp.library_series_sort = sort.clamp(0, 4) as u8,
                     3 => cp.library_collections_sort = sort.clamp(0, 4) as u8,
-                    4 => match g.get_library_music_view() {
-                        1 => cp.library_albums_sort = sort.clamp(0, 4) as u8,
-                        2 => cp.library_playlists_sort = sort.clamp(0, 4) as u8,
-                        _ => cp.library_artists_sort = sort.clamp(0, 4) as u8,
-                    },
+                    4 => *cp.music_sort_mut(g.get_library_music_view()) = sort.clamp(0, 4) as u8,
                     _ => {}
                 }
                 s.config.clone()
@@ -483,7 +598,7 @@ pub(crate) fn wire_browse(
         AppState::get(window).on_library_jump_to_letter(move |letter_idx| {
             let Some(w) = ww.upgrade() else { return };
             let g = AppState::get(&w);
-            let cols = g.get_library_cols();
+            let cols = g.get_library_columns();
             let offsets = g.get_library_alpha_offsets();
             if let Some(flat_idx) = offsets.row_data(letter_idx as usize)
                 && flat_idx >= 0
@@ -530,7 +645,7 @@ pub(crate) fn clear_browse_results(state: &Arc<Mutex<FjordState>>, g: &AppState,
     // later visit. Only after leaving mid-search, rebuild the full list synchronously (cheap)
     // from all_movies/all_series — the query resets to "" below and a filtered subset would
     // stay.
-    if !g.get_browse_query().is_empty() {
+    if !g.get_browse_query().is_empty() && !g.get_browse_rows() {
         let mut s = state.lock().unwrap();
         let all: Vec<_> = s
             .all_movies
@@ -549,35 +664,23 @@ pub(crate) fn clear_browse_results(state: &Arc<Mutex<FjordState>>, g: &AppState,
     // true made keys.rs's raw-key pre-dispatch send arrows to handle_browse_search on the next
     // visit, so Up/Left/Right did nothing.
     g.set_browse_header_focused(false);
-    g.set_browse_tabs_focused(false);
-    ma_library::search::clear(g);
+    clear_found(g);
 }
 
 // ── Keyboard dispatch ─────────────────────────────────────────────────────────
-// Search, top to bottom: the field, the tabs (while signed in to Music Assistant), the results — the
-// list, or the Music tab's rows (keys/mod.rs gives those to dispatch_dashboard).
+// Search, top to bottom: the field, then the list, or the rows of what was found (keys/mod.rs gives
+// those to dispatch_dashboard).
 
-fn focus_field(g: &AppState) {
-    g.set_browse_tabs_focused(false);
+/// Also Up from the first result.
+pub(crate) fn focus_field(g: &AppState) {
     g.set_current_item(-1);
     g.set_focused_section(-1);
     g.set_browse_header_focused(true);
 }
 
-/// Up from the first result.
-pub(crate) fn leave_results_up(g: &AppState) {
-    if g.get_ma_signed_in() {
-        g.set_current_item(-1);
-        g.set_focused_section(-1);
-        g.set_browse_tabs_focused(true);
-    } else {
-        focus_field(g);
-    }
-}
-
 /// Into the first result; false when there is none.
 fn enter_results(g: &AppState) -> bool {
-    if g.get_browse_shows_music() {
+    if g.get_browse_rows() {
         let first = g.invoke_find_first_section();
         if first < 0 || g.invoke_section_len(first) == 0 {
             return false;
@@ -590,36 +693,21 @@ fn enter_results(g: &AppState) -> bool {
         }
         g.set_current_item(0);
     }
-    g.set_browse_tabs_focused(false);
     g.set_browse_header_focused(false);
     true
+}
+
+/// The row the keys were in is gone.
+pub(crate) fn first_result_or_field(g: &AppState) {
+    if !enter_results(g) {
+        focus_field(g);
+    }
 }
 
 /// Down from the search field; the keys are the sidebar's when there's nothing below it.
 pub(crate) fn leave_field_down(g: &AppState) {
     g.set_browse_header_focused(false);
-    if g.get_ma_signed_in() {
-        g.set_browse_tabs_focused(true);
-    } else {
-        enter_results(g);
-    }
-}
-
-fn handle_tabs(action: &crate::keys::Action, g: &AppState) -> bool {
-    use crate::keys::Action;
-    match action {
-        Action::Up | Action::SearchJump => focus_field(g),
-        Action::Right => g.invoke_browse_pick_tab(true),
-        Action::Left if g.get_browse_shows_music() => g.invoke_browse_pick_tab(false),
-        Action::Left => g.set_browse_tabs_focused(false),
-        Action::Confirm => {
-            enter_results(g);
-        }
-        // With nothing below, a bottom bar may be next.
-        Action::Down => return enter_results(g),
-        _ => return false,
-    }
-    true
+    enter_results(g);
 }
 
 pub(crate) fn handle_key(action: &crate::keys::Action, g: &AppState) -> bool {
@@ -636,7 +724,6 @@ pub(crate) fn handle_key(action: &crate::keys::Action, g: &AppState) -> bool {
             g.invoke_refocus();
             true
         }
-        _ if g.get_browse_tabs_focused() => handle_tabs(action, g),
         Action::SearchJump if ci >= 0 || g.get_focused_section() >= 0 => {
             focus_field(g);
             true
@@ -660,7 +747,7 @@ pub(crate) fn handle_key(action: &crate::keys::Action, g: &AppState) -> bool {
             if ci > 0 {
                 g.set_current_item(ci - 1);
             } else {
-                leave_results_up(g);
+                focus_field(g);
             }
             true
         }

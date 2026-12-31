@@ -1,10 +1,13 @@
 // ── fjord-music-assistant · items.rs ─────────────────────────────────────────
 //   What the server's API answers with, read leniently: a field may be missing, null or of another
 //   kind in another version, and one odd entry never costs the whole list.
-//   Kind           track / album / artist / playlist (Other: radio, podcasts … — left out here)
+//   Kind           track / album / artist / playlist / radio station (Other: podcasts … — left out here)
 //   Item / items   one thing of the library or a service; `short` ones (an artist in a song, what was
-//                  played last) have just the name, address and picture
-//   SearchResults  songs, artists, albums and playlists
+//                  played last) have just the name, address and picture. in_library, `services` (whose
+//                  library it's in) and service() = where a thing outside the library is from
+//   Source         one of the server's music services
+//   service_name   "ytmusic" → "YouTube Music"
+//   SearchResults  songs, artists, albums, playlists and stations; without_own_files
 //   Player         one player, with the addresses that tell which one is Fjord (has_mac, has_ip)
 //   Queue / QueueItem  what a player plays and what comes next
 // ─────────────────────────────────────────────────────────────────────────────
@@ -16,6 +19,8 @@ pub enum Kind {
     Album,
     Artist,
     Playlist,
+    /// A station: one from the internet, or one the server makes itself (AI Radio's shows).
+    Radio,
     #[default]
     Other,
 }
@@ -27,6 +32,7 @@ impl Kind {
             "album" => Kind::Album,
             "artist" => Kind::Artist,
             "playlist" => Kind::Playlist,
+            "radio" => Kind::Radio,
             _ => Kind::Other,
         }
     }
@@ -37,6 +43,7 @@ impl Kind {
             Kind::Album => "album",
             Kind::Artist => "artist",
             Kind::Playlist => "playlist",
+            Kind::Radio => "radio",
             Kind::Other => "unknown",
         }
     }
@@ -47,6 +54,7 @@ impl Kind {
             Kind::Album => "albums",
             Kind::Artist => "artists",
             Kind::Playlist => "playlists",
+            Kind::Radio => "radios",
             Kind::Other => "unknown",
         }
     }
@@ -80,6 +88,70 @@ pub struct Item {
     pub description: String,
     /// False when no service can play it right now.
     pub available: bool,
+    /// The services ("spotify", "jellyfin") that have it in the person's library there.
+    pub services: Vec<String>,
+}
+
+/// One of the server's music services, as the person sees them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Source {
+    /// "spotify", "jellyfin" …
+    pub domain: String,
+    pub available: bool,
+    /// A service with everything there is, not somebody's own files.
+    pub streaming: bool,
+}
+
+impl Source {
+    /// None for what isn't a music service (a player, metadata …).
+    pub(crate) fn parse(v: &Value) -> Option<Source> {
+        let domain = text(v, "domain");
+        (text(v, "type") == "music" && !domain.is_empty()).then(|| Source {
+            available: flag(v, "available").unwrap_or(false),
+            streaming: flag(v, "is_streaming_provider").unwrap_or(false),
+            domain,
+        })
+    }
+}
+
+/// A service's name for people, from its `domain`.
+pub fn service_name(domain: &str) -> String {
+    match domain {
+        "ytmusic" => "YouTube Music".into(),
+        "soundcloud" => "SoundCloud".into(),
+        "radiobrowser" => "Radio Browser".into(),
+        "tunein" => "TuneIn".into(),
+        "builtin" => "Music Assistant".into(),
+        _ => domain
+            .split(['_', '-'])
+            .filter(|w| !w.is_empty())
+            .map(|w| {
+                let (first, rest) = w.split_at(w.chars().next().map_or(0, char::len_utf8));
+                first.to_uppercase() + rest
+            })
+            .collect::<Vec<_>>()
+            .join(" "),
+    }
+}
+
+/// The services whose library has the item, by its provider mappings.
+fn services(v: &Value) -> Vec<String> {
+    let mut found = Vec::new();
+    for mapping in v
+        .get("provider_mappings")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let domain = text(mapping, "provider_domain");
+        if flag(mapping, "in_library") == Some(true)
+            && !domain.is_empty()
+            && !found.contains(&domain)
+        {
+            found.push(domain);
+        }
+    }
+    found
 }
 
 /// A text field; "" when it's missing or something else.
@@ -149,8 +221,26 @@ impl Item {
                 .map(|m| text(m, "description"))
                 .unwrap_or_default(),
             available: flag(v, "available").unwrap_or(true),
+            services: services(v),
             uri,
         })
+    }
+
+    /// It's in the person's own library.
+    pub fn in_library(&self) -> bool {
+        self.provider == "library"
+    }
+
+    /// The service it's from ("spotify"), "library" for what's in the library.
+    fn domain(&self) -> &str {
+        // "spotify--a1b2" is one of the person's accounts there.
+        self.provider.split("--").next().unwrap_or("")
+    }
+
+    /// Where something that isn't in the library is from ("Spotify"); None for what is.
+    pub fn service(&self) -> Option<String> {
+        let domain = self.domain();
+        (!self.in_library() && !domain.is_empty()).then(|| service_name(domain))
     }
 
     /// "A Song (Live)"
@@ -182,6 +272,7 @@ pub struct SearchResults {
     pub artists: Vec<Item>,
     pub albums: Vec<Item>,
     pub playlists: Vec<Item>,
+    pub radios: Vec<Item>,
 }
 
 impl SearchResults {
@@ -192,7 +283,39 @@ impl SearchResults {
             artists: list("artists"),
             albums: list("albums"),
             playlists: list("playlists"),
+            radios: list("radio"),
         }
+    }
+
+    /// One kind's.
+    pub fn take(&mut self, kind: Kind) -> Vec<Item> {
+        std::mem::take(match kind {
+            Kind::Track => &mut self.tracks,
+            Kind::Artist => &mut self.artists,
+            Kind::Album => &mut self.albums,
+            Kind::Playlist => &mut self.playlists,
+            Kind::Radio | Kind::Other => &mut self.radios,
+        })
+    }
+
+    /// Without what a source of the person's own files found: all of that is in the library, so the
+    /// library's search has it. (The server takes out only what's among the library's results of the
+    /// same search, and those have a limit.)
+    pub fn without_own_files(mut self, sources: &[Source]) -> SearchResults {
+        let own = |i: &Item| {
+            let its = |s: &Source| s.domain == i.domain();
+            sources.iter().any(|s| its(s) && !s.streaming)
+        };
+        for list in [
+            &mut self.tracks,
+            &mut self.artists,
+            &mut self.albums,
+            &mut self.playlists,
+            &mut self.radios,
+        ] {
+            list.retain(|i| !own(i));
+        }
+        self
     }
 
     pub fn is_empty(&self) -> bool {
@@ -200,6 +323,7 @@ impl SearchResults {
             && self.artists.is_empty()
             && self.albums.is_empty()
             && self.playlists.is_empty()
+            && self.radios.is_empty()
     }
 }
 
@@ -365,6 +489,56 @@ mod tests {
         assert_eq!((got[0].id.as_str(), got[0].cover.as_ref()), ("1", None));
         assert!(items(&json!({ "a": 1 })).is_empty());
         assert!(SearchResults::parse(&Value::Null).is_empty());
+    }
+
+    /// What's in the library, whose, and where the rest is from.
+    #[test]
+    fn an_item_knows_whose_it_is() {
+        let own = Item::parse(&json!({ "uri": "library://album/1", "provider_mappings": [
+            { "provider_domain": "spotify", "in_library": false },
+            { "provider_domain": "jellyfin", "in_library": true },
+            { "provider_domain": "jellyfin", "in_library": true }, 5 ] }))
+        .unwrap();
+        assert!(own.in_library() && own.service().is_none());
+        assert_eq!(own.services, ["jellyfin"]);
+        let theirs = |uri: &str| Item::parse(&json!({ "uri": uri })).unwrap().service();
+        assert_eq!(theirs("spotify--a1b2://album/x").unwrap(), "Spotify");
+        assert_eq!(theirs("ytmusic://album/x").unwrap(), "YouTube Music");
+        assert_eq!(theirs("apple_music://album/x").unwrap(), "Apple Music");
+        let source = |v| Source::parse(&v);
+        let spotify = json!({ "type": "music", "domain": "spotify", "available": true,
+                              "is_streaming_provider": true });
+        assert!(source(spotify).unwrap().streaming);
+        assert!(
+            !source(json!({ "type": "music", "domain": "jellyfin" }))
+                .unwrap()
+                .available
+        );
+        assert_eq!(source(json!({ "type": "player", "domain": "mpd" })), None);
+    }
+
+    #[test]
+    fn a_search_finds_own_files_once() {
+        let song = |uri: &str| json!({ "uri": uri, "name": "A song" });
+        let found = SearchResults::parse(&json!({ "tracks": [song("library://track/1"),
+            song("jellyfin--a1://track/x"), song("spotify--b2://track/y"), song("tidal://track/z")] }));
+        let source = |domain: &str, streaming| Source {
+            domain: domain.into(),
+            available: true,
+            streaming,
+        };
+        let sources = [source("jellyfin", false), source("spotify", true)];
+        let left: Vec<_> = found.without_own_files(&sources).tracks;
+        let left: Vec<_> = left.iter().map(|i| i.uri.as_str()).collect();
+        // What nothing is known of stays.
+        assert_eq!(
+            left,
+            [
+                "library://track/1",
+                "spotify--b2://track/y",
+                "tidal://track/z"
+            ]
+        );
     }
 
     #[test]

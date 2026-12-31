@@ -76,8 +76,8 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
 - `controls.rs` (player callbacks), `stats.rs` (stats overlay), `music.rs` (music bar, queue controls/panel, lyrics),
   `music_assistant.rs` (a Music Assistant server's songs in Fjord's player: `VideoState.ma` — while `ma.playing()`, the
   player holds the server's stream and no Jellyfin item; Settings → Integrations, off by default),
-  `ma_library/` (a profile's own account there: rows on the Music page, its whole library as a sidebar entry, pages,
-  Search's Music tab, queue, playlists),
+  `ma_library/` (a profile's own account there: its library on the Music page, in the Music grid and in Search — instead of
+  Jellyfin's or beside it, `Mode` —, pages, queue, playlists),
   `trickplay.rs` (seek-bar thumbnails from Jellyfin's trickplay images), `halo.rs` (the focus glow image around rows).
 - Screens: `detail`, `series`, `season`, `collection`, `album` (albums + playlists), `artist`, `person`,
   `browse`, `home`/`movies`/`poster` (dashboards, library grid, poster loading), `discover/` (Discover,
@@ -227,11 +227,9 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
 - The sidebar (layout.slint) and its Up/Down are one list: `browse::NavStop`/`next_stop` mirror the rows layout.slint
   shows (Home's dashboards and Library's entries, always expanded; Library's heading is passed by). Library's entries are
   `AppState.library-entries` (the four type grids or the server's libraries — `libraries.rs` sets them; each opens one of
-  the four type grids, narrowed by `library-view-id`; below them Music Assistant's own while signed in there: the Music
-  grid with `ma_library::grid`'s lists, never narrowed or fetched as Jellyfin's — `library-music-assistant`). An entry
-  is selected only through `AppState.sidebar-open-nav(nav)` / `sidebar-open-grid(i)` (`i` = the entry's position) — the
-  clicks and the keys (quick key steps over a grid: `sidebar-select-grid` + browse.rs's waiting grid, built when the
-  cursor rests).
+  the four type grids, narrowed by `library-view-id`). An entry is selected only through
+  `AppState.sidebar-open-nav(nav)` / `sidebar-open-grid(i)` (`i` = the entry's position) — the clicks and the keys (quick
+  key steps over a grid: `sidebar-select-grid` + browse.rs's waiting grid, built when the cursor rests).
 - Dashboard rows and Discover's landing rows are lists in AppState (`home-rows` … `music-rows`, `discover-rows`:
   `DashRow { title, items, discover }`, index = row number) drawn by home.slint's `CardRows` (dashboards through
   `DashboardView`); keyboard nav reads the same lists (`nav-rows()`). A new row: append it there, to the
@@ -290,6 +288,12 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
 - A Jellyfin item's page is opened only through the router: `AppState.open-detail(id, type)` / `open_item::open_item`
   (open_item.rs — one type → page table, unit-tested). Every page takes its title from the server's detail, never only
   from the caller (callers may know just the id).
+- Whose music shows is `AppState.music-mode`, set only by `ma_library::apply_mode`: 0 Jellyfin's (no account, or its server
+  is away), 1 (`music-one`) all of it from Music Assistant, which has the Jellyfin library too, so nothing is there twice,
+  2 both side by side (it hasn't; then its library is a sidebar entry of its own). The Music grid with its lists
+  (`ma_library::grid`) is `library-music-assistant` — never narrowed or fetched as Jellyfin's; its views are
+  `library-views`, songs a list (`library-list`: `SongRow`s for the rows in view) instead of cards. Anything new about
+  music has to work in all three.
 - Music Assistant's things are ordinary items with the id `ma:<address>` (`ma_library::item_id`) and Jellyfin's types.
   Every handler that opens, plays, queues or changes an item asks `ma_library::uri(&id)` first and hands those over —
   such an id never goes to Jellyfin. Requests go through `ma_library::ask` (its answer is dropped when another account

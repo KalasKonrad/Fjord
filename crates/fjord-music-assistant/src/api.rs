@@ -5,8 +5,9 @@
 //                  sends on to another (http → https) is known by that one from then on
 //   sign_in        user name + password → a token of Fjord's own that keeps (needs sign_out to end it);
 //                  own_token = its second half, also for the sign-in in the web browser (browser.rs)
-//   Client         one signed-in person: library lists, one item, its songs/albums, search, favorites,
-//                  playlists, players (my_player = Fjord itself) and queues, covers
+//   Client         one signed-in person: library lists (add_to_/remove_from_library), its music services,
+//                  one item, its songs/albums, lyrics, search, favorites, playlists, players (my_player =
+//                  Fjord itself) and queues (play_similar), covers
 //   is_cover_id / split_uri  what a cover's id and an item's address look like
 //   ApiError       what the server refused: its text for people, `is_signed_out` for a dead token,
 //                  `is_refused` for a user name and password that aren't right
@@ -18,7 +19,8 @@ use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use tracing::debug;
 
-use crate::items::{Item, Kind, Player, Queue, QueueItem, SearchResults, items};
+use crate::items::{Item, Kind, Player, Queue, QueueItem, SearchResults, Source, items};
+use crate::lyrics::Line;
 
 /// The server's web port.
 pub const WEB_PORT: u16 = 8095;
@@ -421,18 +423,51 @@ impl Client {
 
     /// What was played last, by this person.
     pub async fn recently_played(&self, limit: u32) -> Result<Vec<Item>> {
-        let args =
-            json!({ "limit": limit, "media_types": ["album", "playlist", "artist", "track"] });
+        let kinds = ["album", "playlist", "artist", "track", "radio"];
+        let args = json!({ "limit": limit, "media_types": kinds });
         Ok(items(
             &self.call("music/recently_played_items", args).await?,
         ))
     }
 
+    /// The music services the person can use.
+    pub async fn sources(&self) -> Result<Vec<Source>> {
+        let v = self.call("providers", json!({})).await?;
+        Ok(v.as_array()
+            .map(|l| l.iter().filter_map(Source::parse).collect())
+            .unwrap_or_default())
+    }
+
+    /// Into the person's library, also the one at the service it's from.
+    pub async fn add_to_library(&self, uri: &str) -> Result<()> {
+        self.call("music/library/add_item", json!({ "item": uri }))
+            .await
+            .map(drop)
+    }
+
+    /// Out of the library again, an album with its songs.
+    pub async fn remove_from_library(&self, item: &Item) -> Result<()> {
+        anyhow::ensure!(item.in_library(), "it isn't in the library");
+        let args = json!({ "media_type": item.kind.wire(), "library_item_id": item.id });
+        self.call("music/library/remove_item", args).await.map(drop)
+    }
+
+    async fn raw_item(&self, uri: &str) -> Result<Value> {
+        self.call("music/item_by_uri", json!({ "uri": uri })).await
+    }
+
     pub async fn item(&self, uri: &str) -> Result<Item> {
+        Item::parse(&self.raw_item(uri).await?).context("the server gave no item")
+    }
+
+    /// A song's lyrics, with times when there are any; empty when there are no lyrics.
+    pub async fn lyrics(&self, uri: &str) -> Result<Vec<Line>> {
+        // The server wants the song itself, not its address.
+        let song = self.raw_item(uri).await?;
         let v = self
-            .call("music/item_by_uri", json!({ "uri": uri }))
+            .call("metadata/get_track_lyrics", json!({ "track": song }))
             .await?;
-        Item::parse(&v).context("the server gave no item")
+        Ok(crate::lyrics::read(&v))
     }
 
     async fn part_of(&self, uri: &str, command: &str) -> Result<Vec<Item>> {
@@ -456,13 +491,11 @@ impl Client {
         self.part_of(uri, "music/artists/artist_albums").await
     }
 
-    /// Everything the person's services have for `text`.
-    pub async fn search(&self, text: &str, limit: u32) -> Result<SearchResults> {
-        let args = json!({
-            "search_query": text,
-            "media_types": ["track", "artist", "album", "playlist"],
-            "limit": limit,
-        });
+    /// What the person's library and services have for `text`, of each of these kinds. What's in the
+    /// library comes first, and only as that.
+    pub async fn search(&self, text: &str, kinds: &[Kind], limit: u32) -> Result<SearchResults> {
+        let kinds: Vec<&str> = kinds.iter().map(|k| k.wire()).collect();
+        let args = json!({ "search_query": text, "media_types": kinds, "limit": limit });
         Ok(SearchResults::parse(
             &self.call("music/search", args).await?,
         ))
@@ -598,6 +631,13 @@ impl Client {
         if let Some(shuffle) = shuffle {
             args["shuffle"] = shuffle.into();
         }
+        self.call("player_queues/play_media", args).await.map(drop)
+    }
+
+    /// Plays songs like that one, album, artist or playlist, without an end.
+    pub async fn play_similar(&self, queue: &str, uri: &str) -> Result<()> {
+        let args = json!({ "queue_id": queue, "media": [uri], "option": "replace",
+                           "radio_mode": true });
         self.call("player_queues/play_media", args).await.map(drop)
     }
 
@@ -942,6 +982,7 @@ pub(crate) mod tests {
                 json!({ "item_id": "9", "provider": "library", "name": "Evening",
                         "uri": "library://playlist/9", "media_type": "playlist" }),
             ),
+            "metadata/get_track_lyrics" => (200, json!([null, "[00:01.50]A line"])),
             _ => (200, Value::Null),
         })
         .await;
@@ -980,11 +1021,21 @@ pub(crate) mod tests {
             .await
             .unwrap();
         c.remove_from_playlist(&list, 1, &song.uri).await.unwrap();
-        c.search("a song", 20).await.unwrap();
+        c.search("a song", &[Kind::Track, Kind::Radio], 20)
+            .await
+            .unwrap();
         c.queue_items("q", 3, 101).await.unwrap();
         c.play_queue_item("q", "i").await.unwrap();
         c.remove_queue_item("q", "i").await.unwrap();
         c.clear_queue("q").await.unwrap();
+        c.play_similar("q", "library://track/7").await.unwrap();
+        c.add_to_library(&song.uri).await.unwrap();
+        assert!(c.remove_from_library(&song).await.is_err());
+        c.remove_from_library(&c.item("library://track/7").await.unwrap())
+            .await
+            .unwrap();
+        let lines = c.lyrics("library://track/7").await.unwrap();
+        assert_eq!(lines[0].text, "A line");
         let asked = asked.lock().unwrap();
         let got: Vec<(&str, &Value)> = asked.iter().map(|(c, a, _)| (c.as_str(), a)).collect();
         let want = [
@@ -1042,7 +1093,7 @@ pub(crate) mod tests {
             (
                 "music/search",
                 json!({ "search_query": "a song", "limit": 20,
-                        "media_types": ["track", "artist", "album", "playlist"] }),
+                        "media_types": ["track", "radio"] }),
             ),
             (
                 "player_queues/items",
@@ -1057,6 +1108,26 @@ pub(crate) mod tests {
                 json!({ "queue_id": "q", "item_id_or_index": "i" }),
             ),
             ("player_queues/clear", json!({ "queue_id": "q" })),
+            (
+                "player_queues/play_media",
+                json!({ "queue_id": "q", "media": ["library://track/7"], "option": "replace",
+                        "radio_mode": true }),
+            ),
+            (
+                "music/library/add_item",
+                json!({ "item": "files--a://track/A Song.flac" }),
+            ),
+            ("music/item_by_uri", json!({ "uri": "library://track/7" })),
+            (
+                "music/library/remove_item",
+                json!({ "media_type": "track", "library_item_id": "7" }),
+            ),
+            ("music/item_by_uri", json!({ "uri": "library://track/7" })),
+            (
+                "metadata/get_track_lyrics",
+                json!({ "track": { "item_id": "7", "provider": "library", "name": "A Song",
+                                   "uri": "library://track/7", "media_type": "track" } }),
+            ),
         ];
         assert_eq!(got.len(), want.len());
         for (got, want) in got.iter().zip(&want) {

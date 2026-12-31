@@ -3259,6 +3259,24 @@ The dialog offers Home Assistant first, then password and token. A refused passw
 
 **Tested:** the crate against a stand-in server and browser (strangers at the port, an empty code, a sign-in the server doesn't know); the dialog's keys and giving up; pictures of the dialog. The user's server offers it and its login page answers. Not live-tested: a whole login, and the browser coming to the front.
 
+### One Music (2026-12-31, branch `release-0.6.0`)
+
+Tried on the HTPC, the first music area didn't convince: Music Assistant's rows below Jellyfin's on one page, its library behind a sidebar entry of its own, its search behind a tab — three more places for the same thing, and with the Jellyfin library as one of its sources most albums were there twice, each with another page and queue behind it. The entry of its own (below, "The whole Music Assistant library in the sidebar") was meant to avoid the doubles; they were only further apart.
+
+**What Music Assistant has takes Jellyfin's place** when the Jellyfin library is in it (`ma_library::Mode`, `AppState.music-mode`): `One` when `providers` lists an available `jellyfin` source, `Beside` when it doesn't (then it's as before: rows of both, an entry of its own), `Jellyfin` without an account, before its rows came for the first time, and while its server can't be reached. `apply_mode` is the only place that changes it; the rows, the sidebar, the Music grid and Search read it. "Can't be reached" means 20 s without a connection (`Event::Away`): a hiccup must not swap the whole page.
+
+**The library** is the Music grid with five views (`library-views`): artists, albums, songs, playlists, radio. Songs are a list (`SongRow`), because a grid of 1,800 covers says little and costs much: only the rows in view exist, re-used as it scrolls (`mod` of the row number), so 20,000 songs cost as much as 20. All 1,800 songs arrive in 0.4 s. Enter plays that song and the 100 below it. A song has no year of its own there; it takes its album's.
+
+**Search asks the services too.** One's own music is found at once in the lists that are there; `music/search` takes 2.4–4.2 s with Spotify, so what the services have comes in behind it (`ma-library-more`), marked with the service's name. The same request fills Search's rows (`found-rows`) below Jellyfin's films and shows; the tabs are gone. Two things the server does:
+- It takes a service's hit out only when the same thing is among the library's hits *of that search*, and those have a limit. Songs from Jellyfin came back as "not in the library, from Jellyfin". `SearchResults::without_own_files` leaves out what a source of own files found (`is_streaming_provider` false): all of that is in the library.
+- Its Jellyfin source reads the artists of songs, not of albums. Whoever is only named on albums is missing among the artists (9 of 48), though the server knows them and their albums. `grid::with_album_artists` adds them from the albums; having no songs there, their page and Play All take the albums' (`play::with_songs`).
+
+**AI Radio:** a show is a *radio station* in the library (`library://radio/N`), and its host only speaks when that one is played. Fjord didn't know stations at all, so the only thing by that name was the playlist it's made of — which plays its songs and nothing else. Stations are a kind of their own now, with a row, a view and Search's row. Whether the host also talks over the start of a song is a setting of the player in Music Assistant ("Continuous stream").
+
+**What a card says:** where it's from only when it isn't in the library (a small pill, in a song's row in the album's place). `CardItem` got `source`, `album`, `length`.
+
+**Tested:** unit tests (the modes and what each shows, the keys through Search's rows and the list, songs from there on, own files once, the albums' artists); pictures drawn offscreen (Normal; Small with Large text as on the HTPC) with made-up names; read-only requests against the user's server for the counts and times above. Not live-tested.
+
 ### Music: square covers (2026-12-31, branch `release-0.6.0`)
 
 First step of reworking the music area ("i think the implementation is bad, you culd not do a better desingn?"): music was drawn as film posters — a third of every cover cut off, the title on it.
@@ -3281,6 +3299,8 @@ The artist and collection pages used the library's column count although no side
 **Tested:** a unit test over all card sizes and widths (less than a pixel per card left over), pictures drawn offscreen at Small, Normal and Extra large. Not live-tested.
 
 ### The whole Music Assistant library in the sidebar (2026-12-30, branch `release-0.6.0`)
+
+*Replaced a day later by "One Music" (above); the entry of its own is there only while the server hasn't the Jellyfin library.*
 
 Second thing from the first try with a real account: signed in, all rows loaded, and the user still found "no music" and no way to browse or search. The rows are below Jellyfin's on Home → Music and hold 20–30 newest or last played each; Library → Music and its search box, where one looks for a library, only knew Jellyfin.
 

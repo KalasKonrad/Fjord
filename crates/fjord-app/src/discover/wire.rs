@@ -108,9 +108,7 @@ fn wire_nav(
                 // reflect a server-side change (see refresh_seerr_admin_status).
                 refresh_seerr_admin_status(Arc::clone(&state), ww.clone(), rt.clone());
             }
-            if nav == 4 {
-                crate::ma_library::music_page_opened(&state, &ww, &rt);
-            }
+            crate::ma_library::page_opened(&state, &ww, &rt, nav);
             let Some(w) = ww.upgrade() else { return };
             let g = AppState::get(&w);
 

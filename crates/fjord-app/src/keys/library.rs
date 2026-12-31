@@ -4,7 +4,8 @@
 //                      (library-sidebar-focused) Up/Down move the sidebar, Right/Enter go into the
 //                      grid (the search field when it's empty), building a waiting grid first. Back, the Back button and Left at a
 //                      row's start (not held) return to the sidebar; the grid stays shown. Enter on a
-//                      card → open-detail (open_item.rs picks the page)
+//                      card → library-activate (browse.rs). The bar's cursor counts the views
+//                      (AppState.library-views), the five sorts, then the filters
 //   to_sidebar         the keys back to the grid's sidebar entry
 // ─────────────────────────────────────────────────────────────────────────────
 use super::*;
@@ -84,16 +85,15 @@ pub(crate) fn dispatch_library(action: &Action, repeat: bool, g: &crate::AppStat
             }
             Action::Right => {
                 let c = g.get_library_sort_cursor();
-                let nav = g.get_active_nav();
-                // Music: cursor 0-2=view, 3-7=sort, 8=Favorites. Others: 0-4=sort, 5-6=filters or 0-4.
-                let max = if nav == 4 {
-                    8
+                let filters = if g.get_active_nav() == 4 {
+                    1 // Favorites
                 } else if g.get_library_has_filters() {
-                    6
+                    2 // Unwatched, Favorites
                 } else {
-                    4
+                    0
                 };
-                if c < max {
+                let views = g.get_library_views().row_count() as i32;
+                if c < views + 4 + filters {
                     g.set_library_sort_cursor(c + 1);
                 } else if g.get_library_sort() == 0 && g.get_library_query().is_empty() {
                     // Right past last pill when sorted A-Z: enter the alphabet scrubber.
@@ -105,40 +105,23 @@ pub(crate) fn dispatch_library(action: &Action, repeat: bool, g: &crate::AppStat
             }
             Action::Confirm => {
                 let c = g.get_library_sort_cursor();
-                let nav = g.get_active_nav();
                 let sort = g.get_library_sort();
                 let fw = g.get_library_filter_unwatched();
                 let ff = g.get_library_filter_favorites();
-                if nav == 4 {
-                    // Music: 0=Artists, 1=Albums, 2=Playlists, 3-7=sort(c-3), 8=Favorites
-                    match c {
-                        0 => {
-                            g.invoke_library_music_view_changed(0);
-                            g.set_library_sort_focused(false);
-                        }
-                        1 => {
-                            g.invoke_library_music_view_changed(1);
-                            g.set_library_sort_focused(false);
-                        }
-                        2 => {
-                            g.invoke_library_music_view_changed(2);
-                            g.set_library_sort_focused(false);
-                        }
-                        3..=7 => {
-                            g.invoke_library_sort_apply(c - 3, fw, ff);
-                            g.set_library_sort_focused(false);
-                        }
-                        _ => g.invoke_library_sort_apply(sort, fw, !ff), // 8=Favorites, stays open
+                let views = g.get_library_views();
+                if let Some(view) = views.row_data(c as usize) {
+                    g.invoke_library_music_view_changed(view.id);
+                    g.set_library_sort_focused(false);
+                    return true;
+                }
+                match c - views.row_count() as i32 {
+                    s @ 0..=4 => {
+                        g.invoke_library_sort_apply(s, fw, ff);
+                        g.set_library_sort_focused(false);
                     }
-                } else {
-                    match c {
-                        0..=4 => {
-                            g.invoke_library_sort_apply(c, fw, ff);
-                            g.set_library_sort_focused(false);
-                        }
-                        5 => g.invoke_library_sort_apply(sort, !fw, ff),
-                        _ => g.invoke_library_sort_apply(sort, fw, !ff),
-                    }
+                    // The filters stay open for the next one.
+                    5 if g.get_active_nav() != 4 => g.invoke_library_sort_apply(sort, !fw, ff),
+                    _ => g.invoke_library_sort_apply(sort, fw, !ff),
                 }
                 return true;
             }
@@ -180,7 +163,7 @@ pub(crate) fn dispatch_library(action: &Action, repeat: bool, g: &crate::AppStat
             }
             Action::Confirm => {
                 let c = g.get_library_scrubber_cursor();
-                let cols = g.get_library_cols();
+                let cols = g.get_library_columns();
                 let offsets = g.get_library_alpha_offsets();
                 if let Some(flat_idx) = offsets.row_data(c as usize)
                     && flat_idx >= 0
@@ -208,7 +191,7 @@ pub(crate) fn dispatch_library(action: &Action, repeat: bool, g: &crate::AppStat
         }
         Action::Left => {
             let f = g.get_library_focused();
-            let cols = g.get_library_cols();
+            let cols = g.get_library_columns();
             if f % cols > 0 {
                 g.set_library_focused(f - 1); // within row — no scroll
             } else if !repeat {
@@ -220,7 +203,7 @@ pub(crate) fn dispatch_library(action: &Action, repeat: bool, g: &crate::AppStat
         }
         Action::Right => {
             let f = g.get_library_focused();
-            let cols = g.get_library_cols();
+            let cols = g.get_library_columns();
             let count = g.get_library_display().row_count() as i32;
             if f % cols < cols - 1 && f + 1 < count {
                 g.set_library_focused(f + 1); // within row — no scroll
@@ -233,7 +216,7 @@ pub(crate) fn dispatch_library(action: &Action, repeat: bool, g: &crate::AppStat
         }
         Action::Up => {
             let f = g.get_library_focused();
-            let cols = g.get_library_cols();
+            let cols = g.get_library_columns();
             if f >= cols {
                 let nf = f - cols;
                 g.set_library_focused(nf);
@@ -245,7 +228,7 @@ pub(crate) fn dispatch_library(action: &Action, repeat: bool, g: &crate::AppStat
         }
         Action::Down => {
             let f = g.get_library_focused();
-            let cols = g.get_library_cols();
+            let cols = g.get_library_columns();
             if f + cols < g.get_library_display().row_count() as i32 {
                 let nf = f + cols;
                 g.set_library_focused(nf);
@@ -256,12 +239,7 @@ pub(crate) fn dispatch_library(action: &Action, repeat: bool, g: &crate::AppStat
             }
         }
         Action::Confirm => {
-            let f = g.get_library_focused();
-            if f < g.get_library_display().row_count() as i32 {
-                let card = g.get_library_display().row_data(f as usize).unwrap();
-                // The item's page by its type (open_item.rs) — a BoxSet opens the collection.
-                g.invoke_open_detail(card.id, card.item_type);
-            }
+            g.invoke_library_activate(g.get_library_focused());
             true
         }
         Action::OpenContextMenu => {
