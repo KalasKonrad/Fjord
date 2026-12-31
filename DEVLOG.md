@@ -3277,6 +3277,16 @@ Tried on the HTPC, the first music area didn't convince: Music Assistant's rows 
 
 **Tested:** unit tests (the modes and what each shows, the keys through Search's rows and the list, songs from there on, own files once, the albums' artists); pictures drawn offscreen (Normal; Small with Large text as on the HTPC) with made-up names; read-only requests against the user's server for the counts and times above. Not live-tested.
 
+### Similar songs, into and out of the library (2026-12-31, branch `release-0.6.0`)
+
+Two more rows in the options menu of Music Assistant's things (`context_menu.rs`: 10 and 11).
+
+**Play Similar Songs** is `player_queues/play_media` with `radio_mode`: the server keeps adding similar songs to the queue. Its sources have to know similar ones; Jellyfin's does (25 found for a song in 0.3 s), so it works for own files too. A message says that it's looking, because the first song takes some seconds.
+
+**Add to / Remove from Library.** `music/library/remove_item` is no local matter: it takes the thing out at the service too, an album with its songs, an artist with all their albums — and a playlist of one's own would be deleted there. So the row is only there for a song, an album or somebody else's playlist, and only if every service that has it in the library is a streaming one (`can_remove`; `Item.services` from the provider mappings with `in_library`). Whether that's so is asked for when the menu opens, since the cards don't carry it: the row comes a moment later, below the others, so the cursor doesn't move. It's checked again with the server's current answer before anything is removed. Adding needs no question: everything a streaming service has, except stations.
+
+**Tested:** unit tests (the rows, both rules); read-only against the user's server: the rule offers to remove none of the songs and albums from Jellyfin, and none of the playlists that can be edited. Adding, removing and playing weren't tried on that server. Not live-tested.
+
 ### Lyrics for Music Assistant's songs (2026-12-31, branch `release-0.6.0`)
 
 The server has them as `metadata/get_track_lyrics`, which wants the whole song (not its address) and answers `[plain, LRC]`. It asks its sources one after the other: 5 sampled songs took 10 ms, 0.5 s, 0.9 s, 29 s and 30 s; two had timed lines, one plain ones. So Now Playing says "Looking for lyrics…" (`lyrics-loading`) and the answer counts only while that song still plays.

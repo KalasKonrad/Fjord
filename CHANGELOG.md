@@ -50,8 +50,13 @@ are bumped together as one step, not separately.
 - **Lyrics** for songs from Music Assistant too: in Now Playing and behind the
   music bar's ♪, following the song when they have times. The server looks for
   them in several places, which can take half a minute.
-- The options menu plays music next or adds it to the queue, to your favorites
-  or to a playlist.
+- **Play Similar Songs** in the options menu of a song, album, artist or playlist:
+  a mix without an end, from all your services.
+- **Add to Library** puts something a search found at Spotify and the like into
+  your library, there too. **Remove from Library** takes it out again; your own
+  files are never touched.
+- The options menu also plays music next or adds it to the queue, to your
+  favorites or to a playlist.
 - **Put the queue in order.** In the queue panel, Right on a song leads to
   ▲, ▼ and ✕ to move it or take it out; the mouse shows them on the row it's
   over. For Jellyfin's queue and for Music Assistant's.

@@ -6,6 +6,7 @@
 //   library_press    the same in the library's grid; in its list of songs, the ones below it follow
 //   item             a card or a menu row: a song plays now and what was coming stays; an album, playlist,
 //                    artist or station replaces the queue
+//   similar          songs like a song, album, artist or playlist, without an end
 //   list / artist_songs   Play All, or a song in the list: the list from there on
 //   with_songs       an artist without songs of their own there: their albums
 //   player           Fjord's own player on the server (kept until the players change)
@@ -72,6 +73,30 @@ pub(crate) fn item(ctx: &Ctx, address: &str, when: When) {
         When::Last => Enqueue::Add,
     };
     start(ctx, vec![address.into()], how, None);
+}
+
+pub(crate) fn similar(ctx: &Ctx, address: &str) {
+    let ctx2 = ctx.clone();
+    let address = address.to_string();
+    ask(
+        ctx,
+        |account| async move {
+            let queue = player(&ctx2, &account).await?;
+            account.client.play_similar(&queue, &address).await
+        },
+        {
+            let window = ctx.window.clone();
+            // The server asks its services first: some seconds until the first song.
+            show_toast(window.clone(), "Looking for similar songs…".into());
+            move |_, played| {
+                if let Err(e) = played {
+                    warn!("music assistant similar songs: {e:#}");
+                    let text = format!("Couldn't play similar songs — {}", short_error(&e));
+                    show_toast(window, text);
+                }
+            }
+        },
+    );
 }
 
 /// The whole list, from `song` on when that's given.

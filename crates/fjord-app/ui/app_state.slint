@@ -1885,6 +1885,9 @@ export global AppState {
     // playlist track), else -1 (reset by every open): shows row 9 "Remove from Playlist" — the remote's
     // way to do what the mouse's ✕ / the Delete key do.
     in-out property <int> context-menu-playlist-index: -1;
+    // Music Assistant's things (ma_library/edit.rs, by open_context_menu_state): 1 = "Add to Library",
+    // 2 = "Remove from Library" (known a moment after the menu opened), 0 = neither.
+    in-out property <int> context-menu-library: 0;
     // The open menu's rows, top to bottom (context_menu.rs menu_rows; pure, so the menu follows the
     // properties it reads while open) and running one (Enter goes through the same Rust function).
     pure callback context-menu-rows() -> [MenuRow];
@@ -2910,6 +2913,8 @@ export global AppState {
     callback context-mark-played(string, bool);       // id, currently-played → Rust toggles
     callback context-toggle-fav(string, bool);        // id, currently-favorite → Rust toggles
     callback context-play-from-start(string);
+    callback context-play-similar(string);            // songs like that one, without an end
+    callback context-library(string);                 // into the library or out of it (context-menu-library)
     // Discover context menu — takes the whole card (id/item-type/title/availability/request-id/
     // requested-4k are all on CardItem). Right-click/C on any Discover card (search grid,
     // landing rows) comes here instead of open-context-menu.

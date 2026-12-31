@@ -3,10 +3,13 @@
 //   favorite          ♥ on and off (the cards and the open page follow; put back when it fails)
 //   open_picker / add_to / create_with   "Add to Playlist" with their own playlists: the ones songs can be
 //                     added to, or a new one, which takes songs from every service
+//   library_row / library   the options menu's "Add to Library" / "Remove from Library": whether it has
+//                     the row, and what the row does
+//   can_remove        only what's in the library through a streaming service alone, never own files
 //   remove_entry      a song out of the open playlist: off the list at once, back when the server refuses
 // ─────────────────────────────────────────────────────────────────────────────
-use fjord_music_assistant::api::Listing;
-use fjord_music_assistant::items::{Item, Kind};
+use fjord_music_assistant::api::{Listing, split_uri};
+use fjord_music_assistant::items::{Item, Kind, Source};
 use slint::{Global, Model, ModelRc, VecModel};
 use tracing::warn;
 
@@ -56,6 +59,110 @@ fn show_favorite(w: &MainWindow, id: &str, on: bool) {
             songs.set_row_data(i, song);
         }
     }
+}
+
+// ── the library ───────────────────────────────────────────────────────────────
+/// Taking something out of the library takes it out at the services too. That's right for an album
+/// or song saved at a streaming service; a playlist of the person's own would be deleted there, an
+/// artist would take all their albums along, and own files are no business of this menu.
+fn can_remove(item: &Item, sources: &[Source]) -> bool {
+    let streaming = |domain: &String| {
+        let known = sources.iter().find(|s| s.domain == *domain);
+        known.is_some_and(|s| s.streaming)
+    };
+    let kind = match item.kind {
+        Kind::Track | Kind::Album => true,
+        Kind::Playlist => !item.editable,
+        _ => false,
+    };
+    kind && item.in_library() && !item.services.is_empty() && item.services.iter().all(streaming)
+}
+
+/// What a service has can be added; what a source of own files has is in the library anyway, or will
+/// be with the server's next look at it.
+fn can_add(address: &str, sources: &[Source]) -> bool {
+    let Some((provider, kind, _)) = split_uri(address) else {
+        return false;
+    };
+    let domain = provider.split("--").next().unwrap_or(provider);
+    let own_files = sources.iter().any(|s| s.domain == domain && !s.streaming);
+    let kinds = [Kind::Track, Kind::Album, Kind::Artist, Kind::Playlist];
+    provider != "library" && !own_files && kinds.contains(&kind)
+}
+
+/// The options menu opened on that thing: the row comes once it's known whether it's there (UI
+/// thread).
+pub(crate) fn library_row(ctx: &Ctx, g: &AppState, address: &str) {
+    let Some(account) = ctx.account() else {
+        return;
+    };
+    if can_add(address, &account.sources.lock().unwrap()) {
+        g.set_context_menu_library(1);
+        return;
+    }
+    let removable = [Kind::Track, Kind::Album, Kind::Playlist];
+    let kind = match split_uri(address) {
+        Some(("library", kind, _)) if removable.contains(&kind) => kind,
+        _ => return,
+    };
+    let (address, id) = (address.to_string(), item_id(address));
+    ask(
+        ctx,
+        |account| async move {
+            let item = account.client.item(&address).await?;
+            Ok(can_remove(&item, &account.sources.lock().unwrap()))
+        },
+        move |w, can| {
+            let g = AppState::get(w);
+            let open = g.get_show_context_menu() && g.get_context_menu_item_id().as_str() == id;
+            if open && can.unwrap_or(false) {
+                tracing::debug!("music assistant: this {kind:?} can leave the library");
+                g.set_context_menu_library(2);
+            }
+        },
+    );
+}
+
+pub(crate) fn library(ctx: &Ctx, address: &str, add: bool) {
+    let address = address.to_string();
+    let ctx2 = ctx.clone();
+    ask(
+        ctx,
+        move |account| async move {
+            if add {
+                return account.client.add_to_library(&address).await;
+            }
+            // As the server has it now.
+            let item = account.client.item(&address).await?;
+            let can = can_remove(&item, &account.sources.lock().unwrap());
+            anyhow::ensure!(can, "it isn't only from a streaming service");
+            account.client.remove_from_library(&item).await
+        },
+        move |w, done| {
+            let text = match (&done, add) {
+                (Ok(()), true) => "Added to your library".into(),
+                (Ok(()), false) => "Removed from your library".into(),
+                (Err(e), _) => {
+                    warn!("music assistant library: {e:#}");
+                    let what = if add {
+                        "add to your library"
+                    } else {
+                        "remove from your library"
+                    };
+                    format!("Couldn't {what} — {}", short_error(e))
+                }
+            };
+            show_toast(ctx2.window.clone(), text);
+            // The library's lists follow by themselves (Event); what a search found is asked for again.
+            if done.is_ok() {
+                let g = AppState::get(w);
+                super::grid::search(&ctx2);
+                if g.get_show_browse() {
+                    super::search::find(&ctx2, &g.get_browse_query());
+                }
+            }
+        },
+    );
 }
 
 // ── playlists ─────────────────────────────────────────────────────────────────
@@ -213,6 +320,39 @@ fn without(mut rows: Vec<TrackItem>, index: usize) -> Vec<TrackItem> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_streaming_services_things_leave_the_library() {
+        let source = |domain: &str, streaming| Source {
+            domain: domain.into(),
+            available: true,
+            streaming,
+        };
+        let sources = [source("spotify", true), source("jellyfin", false)];
+        let item = |kind, services: &[&str], editable| Item {
+            kind,
+            provider: "library".into(),
+            services: services.iter().map(|s| s.to_string()).collect(),
+            editable,
+            ..Default::default()
+        };
+        let can = |item: &Item| can_remove(item, &sources);
+        assert!(can(&item(Kind::Album, &["spotify"], false)));
+        assert!(can(&item(Kind::Track, &["spotify"], false)));
+        assert!(can(&item(Kind::Playlist, &["spotify"], false)));
+        assert!(!can(&item(Kind::Playlist, &["spotify"], true)), "their own");
+        assert!(!can(&item(Kind::Artist, &["spotify"], false)));
+        assert!(!can(&item(Kind::Album, &["jellyfin"], false)));
+        assert!(!can(&item(Kind::Album, &["spotify", "jellyfin"], false)));
+        assert!(!can(&item(Kind::Album, &["builtin"], false)), "not known");
+        assert!(!can(&item(Kind::Album, &[], false)));
+        assert!(!can_remove(&item(Kind::Album, &["spotify"], false), &[]));
+
+        let add = |address: &str| can_add(address, &sources);
+        assert!(add("spotify--a1://album/x") && add("spotify--a1://artist/x"));
+        assert!(!add("library://album/1") && !add("jellyfin--b2://album/x"));
+        assert!(!add("spotify--a1://radio/x") && !add("nothing"));
+    }
 
     #[test]
     fn songs_after_a_removed_one_move_up() {
