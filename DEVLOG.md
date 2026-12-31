@@ -3259,6 +3259,16 @@ The dialog offers Home Assistant first, then password and token. A refused passw
 
 **Tested:** the crate against a stand-in server and browser (strangers at the port, an empty code, a sign-in the server doesn't know); the dialog's keys and giving up; pictures of the dialog. The user's server offers it and its login page answers. Not live-tested: a whole login, and the browser coming to the front.
 
+### Music: square covers (2026-12-31, branch `release-0.6.0`)
+
+First step of reworking the music area ("i think the implementation is bad, you culd not do a better desingn?"): music was drawn as film posters — a third of every cover cut off, the title on it.
+
+`MediaCard` decides by the item's type (`AppState.is-cover`): a square cover with title (two lines, then "…") and subtitle below it, an artist's round. The card stays one rectangle for the layouts around it; only its inner split differs: `AppState.cover-caption` (54px × text size) is kept free at the bottom, ring, glow and picture use `picture-h`. So a cover is square when the card is `cover-caption` higher than wide: the grids compute `card-h = card-w + cover-caption`, `SectionRow` the other way round (`cell-w = card-h − cover-caption`), which keeps every row of a dashboard at the same height — `CardRows`' positions need no second case. A row counts as music by its first card.
+
+The caption is a `Rectangle` of a fixed height with free-standing texts, not a layout (the recursion panic described in cards.slint). Badges on a round picture move in by (r − badge radius) × (1 − 1/√2).
+
+**Tested:** pictures drawn offscreen (rows and grids; Small with Large text as on the HTPC, Normal, Extra large with the largest text); a unit test that every music type is one. Not live-tested.
+
 ### Library grids: an empty strip on the right, rows over each other (2026-12-31, branch `release-0.6.0`)
 
 Reported from the HTPC: "massive space on the right side" in the library. Two old faults of the card size setting (2026-10-15), both invisible at Normal on a 1920 px window:

@@ -3,11 +3,12 @@
 //                         above/below the cards and behind the last one; the first card zooms from its
 //                         left edge). Title and first card start at AppState.card-edge; the scroll area
 //                         reaches the row's own edges, and `bleed` past them (a page's side padding), so
-//                         no glow ends at a card's edge. item-context-full(CardItem) and
+//                         no glow ends at a card's edge. Music's cards are as wide as their square cover
+//                         (`covers`: by the row's first card). item-context-full(CardItem) and
 //                         card-focused(int) callbacks for Discover-style rows (whole card for the
 //                         Discover menu; clicked index syncs keyboard focus)
 //   LibraryGrid           2-D poster grid for full library browse, as wide as the screen beside the letter
-//                         strip (AppState.grid-cols / grid-card-w) (70px top bar, Back at x/y 16
+//                         strip (AppState.grid-cols / grid-card-w), Music's with square covers (70px top bar, Back at x/y 16
 //                         like every page — it hands the keys back to the sidebar; Back button ring when
 //                         library-back-focused; search caret at library-query-cursor); no card ring while
 //                         the sidebar has the keys (library-sidebar-focused) — every click into the grid
@@ -71,6 +72,10 @@ export component SectionRow inherits Rectangle {
     // (item pages: sp-2xl). The cards then scroll through the page's margin, up to its edge.
     in property <length> bleed: 0px;
 
+    // A row of music has square covers as high as the other rows' cards, title included.
+    property <bool> covers: root.items.length > 0 && AppState.is-cover(root.items[0].item-type);
+    property <length> cell-w: root.covers ? root.card-h - AppState.cover-caption : root.card-w;
+
     // Room for the focused card's zoom/glow (AppState.zoom-pad), above and below the cards.
     property <length> zoom-y: AppState.zoom-pad(root.card-h);
     // The title and the first card start at `side`; `lead` is the same line inside the scroll area,
@@ -78,7 +83,7 @@ export component SectionRow inherits Rectangle {
     // zoom room behind it.
     property <length> side: root.bleed > 0px ? Theme.sp : AppState.card-edge;
     property <length> lead: root.side + root.bleed;
-    property <length> trail: max(root.lead, AppState.zoom-pad(root.card-w) + Theme.sp-sm);
+    property <length> trail: max(root.lead, AppState.zoom-pad(root.cell-w) + Theme.sp-sm);
     height: AppState.row-h(card-h);
 
     VerticalLayout {
@@ -113,7 +118,7 @@ export component SectionRow inherits Rectangle {
         // Reading fl.width from a parent element is safe (no self-reference).
         property <length> kb-x: focused-card <= 0 ? 0px
             : clamp(
-                        fl.width / 2 - root.lead - focused-card * (root.card-w + Theme.sp-md) - root.card-w / 2,
+                        fl.width / 2 - root.lead - focused-card * (root.cell-w + Theme.sp-md) - root.cell-w / 2,
                         min(0px, fl.width - hbox.preferred-width),
                         0px);
         changed kb-x => { fl.content-x = kb-x; }
@@ -141,7 +146,7 @@ export component SectionRow inherits Rectangle {
                     padding-right: root.trail;
 
                     for itm[i] in items: MediaCard {
-                        width: root.card-w;
+                        width: root.cell-w;
                         height: root.card-h;
                         zoom-anchor-x: i == 0 ? 0 : 0.5;
                         item: itm;
@@ -184,7 +189,7 @@ export component LibraryGrid inherits Rectangle {
     in property <string> grid-title;
 
     property <length> card-w: AppState.grid-card-w(root.width - AppState.card-edge - AppState.grid-letters, AppState.library-cols);
-    property <length> card-h: AppState.poster-h(card-w);
+    property <length> card-h: AppState.active-nav == 4 ? card-w + AppState.cover-caption : AppState.poster-h(card-w);
     // Total height of the poster content; kept outside the Flickable to avoid
     // the self-reference binding gotcha (see Slint gotchas in CLAUDE.md).
     property <length> grid-content-height: AppState.grid-h(AppState.library-display.length, AppState.library-cols, card-h);

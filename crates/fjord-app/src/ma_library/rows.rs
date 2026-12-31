@@ -402,6 +402,20 @@ mod tests {
         assert!(g.get_sidebar_kb_active());
     }
 
+    /// app_state.slint lists the types with a square cover itself.
+    #[test]
+    fn all_music_has_covers() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = crate::MainWindow::new().unwrap();
+        let g = AppState::get(&w);
+        for kind in [Kind::Album, Kind::Artist, Kind::Playlist, Kind::Track] {
+            assert!(g.invoke_is_cover(item_type(kind).into()), "{kind:?}");
+        }
+        for other in ["Movie", "Series", "BoxSet", "DiscoverTv", ""] {
+            assert!(!g.invoke_is_cover(other.into()), "{other}");
+        }
+    }
+
     #[test]
     fn a_card_says_what_its_item_is() {
         let artist = |name: &str| Item {

@@ -49,6 +49,9 @@ are bumped together as one step, not separately.
   over. For Jellyfin's queue and for Music Assistant's.
 
 ### Improved
+- **Music looks like music.** Albums, songs and playlists have square covers
+  with the title and artist below, artists have round pictures: on the Music
+  page, in the library, on an artist's page and in Search.
 - The songs in the queue panel are lined up.
 - The search box over the music library's albums also finds them by artist.
 

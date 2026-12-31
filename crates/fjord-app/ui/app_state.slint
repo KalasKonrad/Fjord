@@ -165,6 +165,7 @@
 //                         zoom-grow(size) (photo above its name), card-edge (the sidebar screens' left
 //                         edge, the grids' sides)
 //   Grids and pages       grid-gap, grid-cols(room) / grid-card-w(room, cols) / poster-h(width), grid-letters,
+//                         is-cover(type) + cover-caption (music's square covers, title below),
 //                         grid-h(count, cols, card-h), grid-row-y(row, card-h) for the four card
 //                         grids; scroll-to(view, top, bottom, content): content-y showing a section whole
 //   Dashboard hero        settings-dashboard-hero ("off"/"band"/"background") + hero-background,
@@ -2181,6 +2182,12 @@ export global AppState {
     public pure function poster-h(width: length) -> length {
         round(width * 224 / 145 / 1px) * 1px
     }
+    // Music has square covers with the title below (MediaCard), everything else posters with the
+    // title on them: a cover's card is cover-caption higher than it's wide.
+    public pure function is-cover(item-type: string) -> bool {
+        item-type == "MusicAlbum" || item-type == "MusicArtist" || item-type == "Audio" || item-type == "Playlist"
+    }
+    out property <length> cover-caption: 54px * text-scale;
     public pure function grid-h(count: int, cols: int, card-h: length) -> length {
         floor((count + cols - 1) / cols) * (card-h + grid-gap) - grid-gap + 2 * card-edge
     }

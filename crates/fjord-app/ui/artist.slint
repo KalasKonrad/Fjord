@@ -1,5 +1,5 @@
 // ── fjord-app · artist.slint ──────────────────────────────────────────────────
-//   ArtistScreen  MusicArtist detail: portrait + meta + album grid + Tracks (the folder's loose
+//   ArtistScreen  MusicArtist detail: portrait + meta + album grid (square covers) + Tracks (the folder's loose
 //                 tracks: artist-tracks / -in-tracks / -track-focused, TrackRow); the page scrolls to
 //                 the focused album row or track (kb-y from the laid-out positions)
 //                 artist-focused: int (focused album card flat index)
@@ -33,7 +33,7 @@ export component ArtistScreen inherits StackPage {
     }
 
     property <length> card-w: AppState.grid-card-w(root.width - 2 * AppState.card-edge, AppState.page-cols);
-    property <length> card-h: AppState.poster-h(card-w);
+    property <length> card-h: card-w + AppState.cover-caption;
     property <length> gap:    AppState.card-edge;
     property <length> grid-content-height: AppState.grid-h(AppState.artist-albums.length, AppState.page-cols, card-h);
 
