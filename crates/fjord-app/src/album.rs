@@ -516,8 +516,7 @@ pub(crate) fn handle_key(action: &crate::keys::Action, g: &AppState) -> bool {
         Action::Left | Action::Right => true, // absorb
         Action::Confirm => {
             if f < len {
-                let track = g.get_album_tracks().row_data(f as usize).unwrap();
-                g.invoke_play_album_track(track.id);
+                g.invoke_play_album_track(f);
             }
             true
         }
@@ -553,7 +552,7 @@ pub(crate) fn handle_key(action: &crate::keys::Action, g: &AppState) -> bool {
 
 // ── play_tracks ───────────────────────────────────────────────────────────────
 
-/// Spotify-style: Enter on a track plays the WHOLE list from that track — the visible track list
+/// Spotify-style: Enter on a track plays the WHOLE list from that row (`at`) — the visible track list
 /// becomes the playlist and the rest follows (gapless applies); the queue is kept. Rows with no
 /// artist / album of their own take `fallback_artist` / `fallback_album_id` (the music bar's
 /// artist line and art). The album/playlist page and the artist page's Tracks.
@@ -561,7 +560,7 @@ pub(crate) fn handle_key(action: &crate::keys::Action, g: &AppState) -> bool {
 pub(crate) fn play_tracks(
     g: &AppState,
     tracks: ModelRc<crate::TrackItem>,
-    track_id: &str,
+    at: i32,
     fallback_artist: String,
     fallback_album_id: String,
     state: &Arc<Mutex<FjordState>>,
@@ -569,9 +568,11 @@ pub(crate) fn play_tracks(
     ww: &slint::Weak<MainWindow>,
     rt: &tokio::runtime::Handle,
 ) {
-    if tracks.row_count() == 0 {
+    let songs = queue_items(&tracks, &fallback_artist, &fallback_album_id);
+    let at = usize::try_from(at).unwrap_or(0);
+    let Some(start) = songs.get(at).cloned() else {
         return;
-    }
+    };
     let s = state.lock().unwrap();
     let Some(client) = s.client.as_ref().map(Arc::clone) else {
         return;
@@ -579,20 +580,17 @@ pub(crate) fn play_tracks(
     let mut config = s.player_config();
     drop(s);
     config.start_position_secs = None;
-    let songs = queue_items(&tracks, &fallback_artist, &fallback_album_id);
-    let start_idx = songs.iter().rposition(|s| s.id == track_id).unwrap_or(0);
-    let start = songs[start_idx].clone();
     {
         let mut vs = video.lock().unwrap();
         // Rebuild the playlist but keep vs.queue (Phase 56).
         vs.playlist = songs;
-        vs.playlist_index = start_idx;
+        vs.playlist_index = at;
         crate::playback::rebuild_shuffle_order(&mut vs);
         crate::push_queue_display(&vs, g);
     }
     crate::playback::start_playback(
-        client.direct_play_url(track_id),
-        track_id.to_string(),
+        client.direct_play_url(&start.id),
+        start.id,
         "Audio",
         start.title,
         config,
@@ -654,18 +652,18 @@ pub(crate) fn wire_album(
         let video_pt = Arc::clone(&video);
         let ww = window.as_weak();
         let rt_handle = rt.handle().clone();
-        AppState::get(&window).on_play_album_track(move |track_id| {
+        AppState::get(&window).on_play_album_track(move |at| {
             let Some(w) = ww.upgrade() else { return };
             let g = AppState::get(&w);
             if let Some(list) = ma_library::uri(&g.get_album_id()) {
                 let ctx = ma_library::Ctx::new(&state_pt, &ww, &rt_handle);
-                ma_library::play::list(&ctx, list, ma_library::uri(&track_id), None);
+                ma_library::play::list_from(&ctx, list, &g.get_album_tracks(), at);
                 return;
             }
             play_tracks(
                 &g,
                 g.get_album_tracks(),
-                &track_id,
+                at,
                 g.get_album_artist().to_string(),
                 g.get_album_id().to_string(),
                 &state_pt,
@@ -872,5 +870,52 @@ pub(crate) fn wire_album_play_all(
                 songs, shuffled, config, client, &video_pa, &ww_pa, &rt_pa, &state_pa,
             );
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A playlist with a song twice, with the real keys: it goes on from the row that was pressed.
+    #[test]
+    fn a_song_thats_there_twice_plays_from_its_row() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = MainWindow::new().unwrap();
+        let g = AppState::get(&w);
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let state = Arc::new(Mutex::new(FjordState::new()));
+        let video = Arc::new(Mutex::new(crate::playback::VideoState::default()));
+        {
+            let url = "http://jellyfin.invalid".parse().unwrap();
+            let client = fjord_api::JellyfinClient::new(url, "u".into(), "t".into(), "d".into());
+            let mut s = state.lock().unwrap();
+            s.client = Some(Arc::new(client.unwrap()));
+            s.config.device.audio_device = "null".into();
+        }
+        wire_album(&w, &state, &video, &rt);
+        let rows: Vec<crate::TrackItem> = ["a", "b", "a", "c"]
+            .iter()
+            .map(|id| crate::TrackItem {
+                id: (*id).into(),
+                title: (*id).into(),
+                ..Default::default()
+            })
+            .collect();
+        g.set_album_is_playlist(true);
+        g.set_album_tracks(ModelRc::new(VecModel::from(rows)));
+        for row in [0, 2, 3] {
+            g.set_album_focused_track(row);
+            handle_key(&crate::keys::Action::Confirm, &g);
+            let mut vs = video.lock().unwrap();
+            assert_eq!(vs.playlist.len(), 4);
+            assert_eq!(vs.playlist_index, row as usize);
+            assert_eq!(
+                vs.now_playing.as_ref().map(|q| q.id.as_str()),
+                Some(["a", "b", "a", "c"][row as usize])
+            );
+            crate::playback::tear_down_player(&mut vs);
+        }
+        crate::playback::free_all_retiring(&mut video.lock().unwrap());
     }
 }

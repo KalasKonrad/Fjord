@@ -228,7 +228,7 @@ export component AlbumScreen inherits StackPage {
                             AppState.album-back-focused = false;
                             AppState.album-btn-focused = -1;
                         }
-                        double-clicked => { AppState.play-album-track(trk.id); }
+                        double-clicked => { AppState.play-album-track(i); }
                         remove => { AppState.playlist-remove-entry(i); }
                     }
                 }

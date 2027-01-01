@@ -1533,7 +1533,7 @@ export global AppState {
     callback toggle-artist-fav;
     callback play-artist-all(/* shuffled */ bool);
     // Plays the artist's Tracks from this one on (the rest follow, like an album).
-    callback play-artist-track(/* track-id */ string);
+    callback play-artist-track(/* row */ int);
 
     // ── Discover screen state (Seerr search + results grid, discover.rs) ─────
     // No show-discover flag — this screen is driven by active-nav == 6
@@ -2865,7 +2865,8 @@ export global AppState {
     callback play-detail;
     callback resume-detail;
     callback close-detail;
-    callback play-album-track(/* track-id */ string);
+    // From this row on (a playlist can have a song twice).
+    callback play-album-track(/* row */ int);
     callback close-album;
     callback toggle-album-fav;
     callback toggle-album-played;

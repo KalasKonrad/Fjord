@@ -21,7 +21,7 @@ use super::rows::{Card, Place, card_items};
 use super::{Account, Ctx, ask, covers, item_id, uri};
 use crate::keys::StackScreen;
 use crate::playback::fmt_secs;
-use crate::{AppState, MainWindow, TrackItem, page_open, plural, short_error, show_toast};
+use crate::{AppState, TrackItem, page_open, plural, short_error, show_toast};
 
 /// A list keeps every row it has: one of thousands ("liked songs") would take seconds to build.
 /// Playing it still plays all of it.
@@ -409,15 +409,6 @@ fn show_artist(ctx: &Ctx, account: &Arc<Account>, g: &AppState, artist: Artist) 
         &origins,
     ))));
     g.set_artist_in_tracks(artist.albums.is_empty() && !artist.songs.is_empty());
-}
-
-/// What the open page shows, for `play`: the addresses of the artist page's songs.
-pub(super) fn artist_songs(w: &MainWindow) -> Vec<String> {
-    AppState::get(w)
-        .get_artist_tracks()
-        .iter()
-        .filter_map(|t| uri(&t.id).map(str::to_string))
-        .collect()
 }
 
 #[cfg(test)]

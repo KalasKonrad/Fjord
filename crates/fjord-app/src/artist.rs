@@ -501,9 +501,7 @@ pub(crate) fn handle_key(action: &crate::keys::Action, g: &AppState) -> bool {
             }
             Action::Left | Action::Right => true,
             Action::Confirm => {
-                if let Some(track) = tracks.row_data(t.max(0) as usize) {
-                    g.invoke_play_artist_track(track.id);
-                }
+                g.invoke_play_artist_track(t);
                 true
             }
             Action::OpenContextMenu => {
@@ -633,18 +631,18 @@ pub(crate) fn wire_artist(
         let video_pt = Arc::clone(&video);
         let ww = window.as_weak();
         let rt_handle = rt.handle().clone();
-        AppState::get(&window).on_play_artist_track(move |track_id| {
+        AppState::get(&window).on_play_artist_track(move |at| {
             let Some(w) = ww.upgrade() else { return };
             let g = AppState::get(&w);
-            if let Some(song) = ma_library::uri(&track_id) {
+            if ma_library::uri(&g.get_artist_id()).is_some() {
                 let ctx = ma_library::Ctx::new(&state_pt, &ww, &rt_handle);
-                ma_library::play::artist_songs(&ctx, song);
+                ma_library::play::songs_from(&ctx, &g.get_artist_tracks(), at);
                 return;
             }
             album::play_tracks(
                 &g,
                 g.get_artist_tracks(),
-                &track_id,
+                at,
                 g.get_artist_title().to_string(),
                 String::new(),
                 &state_pt,

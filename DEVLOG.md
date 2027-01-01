@@ -23984,3 +23984,7 @@ screen code), and the logs of both machines. What came out, a commit each:
 - **Color codes in the logs.** Both `tracing_subscriber` layers wrote ANSI colors: 408 to 16,984 escape sequences per log file,
   so a plain `grep "WARN fjord"` found nothing. The file layer has none now; the console layer only when it's a terminal
   and `NO_COLOR` isn't set (started from the desktop, its output goes to the journal).
+- **A song that's in a list twice.** `play-album-track` / `play-artist-track` gave the song's id, and `play_tracks` looked for
+  its row: always the last one with that id. They give the row now. Music Assistant has the opposite: `start_item` is an
+  address, and its server takes the first song with it. So where the same song is further up already, Fjord sends the songs
+  from the pressed row on instead of the list (`ma_library::play::from_row`).

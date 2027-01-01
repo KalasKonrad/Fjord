@@ -7,7 +7,8 @@
 //   item             a card or a menu row: a song plays now and what was coming stays; an album, playlist,
 //                    artist or station replaces the queue
 //   similar          songs like a song, album, artist or playlist, without an end
-//   list / artist_songs   Play All, Shuffle, or a song in the list: the list from there on
+//   list             Play All, Shuffle
+//   list_from / songs_from  a row of the open page: an album or playlist / an artist's songs from there on
 //   with_songs       an artist without songs of their own there: their albums
 //   player           Fjord's own player on the server (kept until the players change)
 //   start            the request: the same one again while it's on its way is one press too many
@@ -21,7 +22,7 @@ use slint::{Global, Model, ModelRc};
 use tracing::warn;
 
 use super::{Account, Ctx, ask, pages, uri};
-use crate::{AppState, CardItem, short_error, show_toast};
+use crate::{AppState, CardItem, TrackItem, short_error, show_toast};
 
 /// Songs of the library's list that come along with the one pressed: hours of music, and the server
 /// looks each of them up.
@@ -117,14 +118,44 @@ pub(crate) fn list(ctx: &Ctx, address: &str, song: Option<&str>, shuffled: Optio
     start(ctx, vec![address.into()], Enqueue::Replace, song, shuffled);
 }
 
-/// The artist page's songs, from `song` on.
-pub(crate) fn artist_songs(ctx: &Ctx, song: &str) {
-    let Some(w) = ctx.window.upgrade() else {
-        return;
-    };
-    let songs = pages::artist_songs(&w);
-    let from = songs.iter().position(|s| s == song).unwrap_or(0);
-    start(ctx, songs[from..].to_vec(), Enqueue::Replace, None, None);
+/// What to ask for so that row `at` of a page's songs starts, and the ones below it follow.
+#[derive(Debug, PartialEq)]
+enum From {
+    /// The whole list, at this song.
+    Song(String),
+    Songs(Vec<String>),
+}
+
+/// The server looks for the song by its address and takes the first: where the song is in the list
+/// again further down, that row's are asked for one by one.
+fn from_row(rows: &ModelRc<TrackItem>, at: i32) -> Option<From> {
+    let songs: Vec<String> = rows
+        .iter()
+        .map(|t| uri(&t.id).unwrap_or_default().to_string())
+        .collect();
+    let at = usize::try_from(at).ok()?;
+    let song = songs.get(at)?;
+    Some(if songs[..at].contains(song) {
+        From::Songs(songs[at..].to_vec())
+    } else {
+        From::Song(song.clone())
+    })
+}
+
+/// The album or playlist whose songs are `rows`, from row `at` on.
+pub(crate) fn list_from(ctx: &Ctx, address: &str, rows: &ModelRc<TrackItem>, at: i32) {
+    match from_row(rows, at) {
+        Some(From::Song(song)) => list(ctx, address, Some(&song), None),
+        Some(From::Songs(songs)) => start(ctx, songs, Enqueue::Replace, None, None),
+        None => {}
+    }
+}
+
+/// An artist's songs (they're no list on the server), from row `at` on.
+pub(crate) fn songs_from(ctx: &Ctx, rows: &ModelRc<TrackItem>, at: i32) {
+    let below = rows.iter().skip(at.max(0) as usize);
+    let songs = below.filter_map(|t| uri(&t.id).map(str::to_string));
+    start(ctx, songs.collect(), Enqueue::Replace, None, None);
 }
 
 pub(super) async fn player(ctx: &Ctx, account: &Account) -> Result<String> {
@@ -255,5 +286,27 @@ mod tests {
         );
         assert_eq!(from_there(&list(500), 7).len(), FOLLOWING);
         assert!(from_there(&list(3), 3).is_empty());
+    }
+
+    /// A playlist with a song twice: the second one brings what's below it, not below the first.
+    #[test]
+    fn a_song_thats_there_twice_starts_where_it_was_pressed() {
+        let rows: Vec<TrackItem> = [1, 2, 1, 3]
+            .iter()
+            .map(|n| TrackItem {
+                id: format!("ma:library://track/{n}").into(),
+                ..Default::default()
+            })
+            .collect();
+        let rows: ModelRc<TrackItem> = rows[..].into();
+        let song = |n: usize| format!("library://track/{n}");
+        assert_eq!(from_row(&rows, 0), Some(From::Song(song(1))));
+        assert_eq!(from_row(&rows, 1), Some(From::Song(song(2))));
+        assert_eq!(
+            from_row(&rows, 2),
+            Some(From::Songs(vec![song(1), song(3)]))
+        );
+        assert_eq!(from_row(&rows, 4), None);
+        assert_eq!(from_row(&rows, -1), None);
     }
 }
