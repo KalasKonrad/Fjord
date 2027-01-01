@@ -45,6 +45,7 @@ Version history: [CHANGELOG.md](CHANGELOG.md) (git tags `v0.1.0`–`v0.5.4`). Im
 - [ ] **Symbols in the round buttons (2026-12-31).** Now Playing, the music bar and the mini player at your own Text size: ⏮ ⏯ ⏭ 🔉 🔊 ⇌ ↺ are in the middle of their circles; the ▶ in ▶ Play All is level with the word.
 - [ ] **Lyrics of Music Assistant's songs (2026-12-31).** Play a well-known song from Spotify and one from Jellyfin, and open Now Playing: "Looking for lyrics…", then the lines, the sung one lit and in time, also after a jump in the song and in the song that follows without a gap. A song without any says so after up to half a minute. ♪ in the music bar opens them too. Jellyfin's own music (no account) shows its lyrics as before.
 - [ ] **Music Assistant's server away (2026-12-31).** Restart the server while Library → Music shows: after about 20 seconds Music shows Jellyfin's, and when the server is back all of it again, without a restart of Fjord. A short hiccup of the network changes nothing.
+- [ ] **No sleep block left behind (2027-01-01).** While a film plays, `systemd-inhibit --list` has a line for Fjord (idle:sleep, Playback), and it's gone after Stop. The same with a song. Play again and end Fjord with `kill -9`: the line is gone at once. HTPC: the screen and the machine stay on through a whole film and an hour of music, as before.
 
 ### 0.5.4
 - [ ] **Trailers and films still open (2026-12-30).** The address reaches mpv another way: a film, an episode, a song and its gapless next one, a trailer from YouTube and one from the server.

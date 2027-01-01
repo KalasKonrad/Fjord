@@ -87,6 +87,8 @@ are bumped together as one step, not separately.
 - The search box over the music library's albums also finds them by artist.
 
 ### Fixed
+- After a crash during playback, Fjord could keep the computer from going to
+  sleep until you logged out. Now the block always ends together with Fjord.
 - Search opened with only the last search's results after it had been left
   with something in the search field.
 - Taking a song out of a shuffled queue shuffled the rest again.

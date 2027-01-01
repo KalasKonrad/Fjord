@@ -3712,6 +3712,31 @@ At the user's request ("do this now"), the two candidates from the screen-stack 
 
 User: a screensaver for music playback with a button in the mini player / Now Playing to disable it; after a configurable time it should go black but not turn the screen off (that breaks HDMI), so power saving stays inhibited. Asked: while music plays (any screen); Off/1/2/5/10/15/30 min, default 5; the button = off for this playback; per profile. Idle source: `ActivityClock` was touched by the idle lock every 15 s while media plays (so the lock doesn't fire mid-film) — useless for "no input during music". It now has two readings: `touch()` (keys, mouse tap: both) and `touch_playback()` (the idle lock: `idle_for` only); `input_idle_for` is real input only (unit test). `screensaver.rs`: a 500 ms Timer — armed = `is-audio-playing` (also paused: a paused song shouldn't keep the TV lit forever; the inhibits hold for the whole session anyway) && !video player && minutes > 0 && !`screensaver-paused`; `step()` (pure, unit-tested) turns it on after the set time without input, ends it on input (< 1 s since the last — how mouse movement wakes it, through the winit tap) or when no longer armed. The ☾ pause resets when the music stops. Keys: `wire_key_dispatch` swallows the waking key (`wake`), so Right doesn't also skip. View: main.slint's last overlay (gate47, `Theme.blackout`, `MouseCursor.none`, a click ends it). Buttons: music-bar slot 12 / Now Playing ctrl 8, ☾ (U+263E, only in the bundled Noto Sans Math — IconCircleButton's font list), lit while armed (`active: !screensaver-paused`), shown only when a time is set; the music bar's right zone grows to 406px (9 × 38 + 8 × 8). Not live-tested. Follow-up (same day): the user asked what ☾ meant → `toggle-screensaver()` (app_state.slint) now also shows a toast, "Screensaver off until the music stops" / "Screensaver on" — set in the Slint function itself, so every path (music bar, Now Playing, the key) gets it.
 
+### Sleep blocks that outlived Fjord (2027-01-01, branch `release-0.6.0`)
+
+Reported from the dev machine: 48 `systemd-inhibit … --who=Fjord … sleep infinity` processes without a Fjord running, so the
+PC couldn't sleep. All were from test runs: two of `cargo test`'s tests play songs through the real `VideoState`, each took
+the real lock, and nothing ended the child when the test did. A crash or SIGKILL of the app during playback had the same
+result; dropping a `std::process::Child` doesn't end it either.
+
+`inhibit.rs` now asks logind itself (`org.freedesktop.login1.Manager.Inhibit`, what systemd-inhibit does): the answer is a
+file descriptor, and the lock is there as long as somebody has it open. The kernel closes it with the process. The other
+two blocks (ScreenSaver, PowerManagement) were tied to Fjord's D-Bus connection already.
+
+- The call runs on a thread of its own, whose `JoinHandle` holds the result: the UI doesn't wait for logind (5 ms on the
+  dev machine), and dropping the handle closes the lock also when it's still on its way.
+- A started program (browser, yt-dlp) must not inherit the descriptor, or the lock would outlive Fjord again. What zbus
+  hands out is a copy with close-on-exec (`try_clone_to_owned`); a test checks the flag. But zbus receives it without
+  (`recvmsg` has no `CMSG_CLOEXEC`) and keeps that one until its reader thread drops the message. A first version of the
+  test, which started a program right after the answer, failed about once in 7 to 60 runs because of it. Left as it is:
+  the gap is some milliseconds at the start of playback, and the only program of Fjord's that runs for long is the
+  browser, which isn't opened then. Closing it would need a socket of Fjord's own for zbus.
+- Under `cfg!(test)` nothing is blocked: neither playback's three nor the game pad's two.
+
+**Tested:** a unit test with a stand-in for logind over a peer-to-peer connection; with the real logind, by a temporary
+build of the tests that takes the real lock: `systemd-inhibit --list` had it while a song played, and not after SIGKILL,
+with a program started meanwhile still running. The app itself wasn't killed on a desktop yet (PLAN).
+
 ### The screen-saver inhibit never worked (2026-10-17, branch `release-0.5.1`)
 
 Found while planning the screensaver (the user: the screen must not turn off — that breaks HDMI — so power saving must stay blocked). Every playback start on both machines logged `ScreenSaver inhibit unavailable` and `KDE PowerManagement inhibit unavailable`; only `systemd-inhibit --what=idle:sleep` held. Cause: `busctl call --session …` — busctl's user-bus option is `--user` ("unrecognized option '--session'"), so both calls had always failed. Even fixed, a busctl call couldn't work: the desktop ties an inhibition to the D-Bus connection that asked (KWin's org.freedesktop.ScreenSaver and PowerDevil release it when that connection closes), and busctl exits at once. And `org.kde.PowerManagement` doesn't exist on Plasma 6 (`busctl --user list`: org.freedesktop.PowerManagement(.Inhibit), org.kde.Solid.PowerManagement, org.freedesktop.ScreenSaver from kwin_wayland). Now `PlaybackCookies` holds a zbus blocking session connection (zbus 5.16 was already built via Slint's ksni; a direct dependency adds only its `blocking-api` feature) and calls `org.freedesktop.ScreenSaver.Inhibit` (screen blanking/DPMS) and `org.freedesktop.PowerManagement.Inhibit` (sleep) on it; `uninhibit_screensaver` calls UnInhibit and drops the connection. Checked on the dev machine with a temporary test: both calls return cookies; PowerDevil's PolicyAgent `ListInhibitions` (reply type `aas`) shows "Fjord — Playback" after its ~5 s activation delay (not at 0.5 s) and drops it on release. Whether KDE honoured logind's idle inhibitor for the screen before isn't known; the HTPC is where it matters. Not live-tested there.

@@ -408,6 +408,9 @@ every commit.
 
 ## Testing
 - Dev machine: AMD, KDE Wayland. HTPC: NVIDIA legacy (Pascal), KDE Wayland — the primary target, tested less often.
+- Unit tests play things and change settings with the real code, so what reaches the computer they run on is a no-op
+  under `cfg!(test)`: `save_config`, the screen and sleep blocks (`inhibit.rs`). What must end with Fjord (such a block)
+  is a connection or descriptor Fjord holds, never a child process to clean up.
 - Logs: `~/.cache/fjord/logs/fjord.log` (rotated `.1`–`.10`). HTPC logs: the `HTPC logs/` symlink in the
   repo root.
 - Each log starts with `fjord version: r<count>.<hash>` — compare with `HEAD` before treating it as a live repro.
