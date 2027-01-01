@@ -98,6 +98,8 @@ are bumped together as one step, not separately.
 - The search box over the music library's albums also finds them by artist.
 
 ### Fixed
+- **The Watchlist rows** showed only 20 titles of a longer watchlist, others at every
+  start. They now have all of them, what you added last first.
 - **Coming Up was nearly empty** until Discover had been opened, and then still
   missed a lot: of a long watchlist only some titles, different ones at every start,
   and not all running shows of a big library. It now has all of them.

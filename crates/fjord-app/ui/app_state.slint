@@ -1608,7 +1608,7 @@ export global AppState {
     in-out property <[CardItem]> discover-coming-up-mixed:  [];
     in-out property <[CardItem]> discover-coming-up-movies: [];
     in-out property <[CardItem]> discover-coming-up-tv:     [];
-    // "Watchlist": every item on the Seerr watchlist, mixed movies+TV, capped at 20
+    // "Watchlist": every item on the Seerr watchlist, mixed movies+TV, the last added first, up to 60
     // (discover.rs::fetch_and_store_watchlist). Not deduped against Coming Up (an item
     // with a known date belongs in both). Also feeds Home's Watchlist row; -movies/-tv
     // are client-side-filtered variants for the Movies/TV dashboards (like Continue

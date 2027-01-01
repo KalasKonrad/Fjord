@@ -4,7 +4,7 @@
 //                              toggle), then the calendar rebuild and the watchlist rows
 //   watchlist_movie_to_meta / watchlist_tv_to_meta  meta for a watchlist item (no request needed;
 //                              availability over both tiers; None for blocklisted items)
-//   WATCHLIST_ROW_CAP          20 detail-fetched items for the rows
+//   newest_first / WATCHLIST_ROW_CAP  the rows' order (what was added last comes first) and length
 //   populate_watchlist_rows / push_watchlist_rows / fetch_watchlist_posters  detail-fetch (bounded),
 //                              split mixed/movies/tv for the Discover row and the Home/Movies/TV rows
 //                              (apply_cards_preserving_identity), posters patched by id + item_type
@@ -126,8 +126,7 @@ async fn fetch_and_store_watchlist(
     state: &Arc<Mutex<FjordState>>,
     ww: &Weak<MainWindow>,
 ) {
-    let mut ids: std::collections::HashSet<(&'static str, String)> =
-        std::collections::HashSet::new();
+    let mut items = Vec::new();
     let mut page = 1;
     loop {
         let resp = match client.get_watchlist(page).await {
@@ -137,26 +136,21 @@ async fn fetch_and_store_watchlist(
                 break;
             }
         };
-        for item in &resp.results {
-            let item_type = if item.media_type == "movie" {
-                "DiscoverMovie"
-            } else {
-                "DiscoverTv"
-            };
-            ids.insert((item_type, item.tmdb_id.to_string()));
-        }
+        items.extend(resp.results);
         if page >= resp.total_pages || page >= 10 {
             break;
         }
         page += 1;
     }
+    let listed = newest_first(items);
+    let ids: std::collections::HashSet<_> = listed.iter().cloned().collect();
     debug!("seerr: watchlist -> {} id(s)", ids.len());
     {
         let mut s = state.lock().unwrap();
         if !crate::seerr_auth::is_connection(&s, client) {
             return; // another profile by now
         }
-        s.discover_watchlist_ids = ids.clone();
+        s.discover_watchlist_ids = ids;
     }
     let state4 = Arc::clone(state);
     on_ui_while_connected(ww, state, client, move |g| mark_grid_cards(&state4, g));
@@ -167,9 +161,8 @@ async fn fetch_and_store_watchlist(
     let client2 = Arc::clone(client);
     let state2 = Arc::clone(state);
     let ww2 = ww.clone();
-    let ids2 = ids.clone();
     tokio::spawn(async move {
-        populate_watchlist_rows(client2, state2, ww2, ids2).await;
+        populate_watchlist_rows(client2, state2, ww2, listed).await;
     });
 
     // In-library watchlist star resync (2026-07-20) — same trigger points
@@ -252,16 +245,30 @@ pub(crate) async fn resync_jellyfin_watchlist_stars(
     });
 }
 
-/// 20, the same cap as `fetch_requested_row` (each item is a request of its own).
-const WATCHLIST_ROW_CAP: usize = 20;
+/// The watchlist as the rows' (item type, tmdb id), what was added last first: Seerr numbers the
+/// entries as they come.
+fn newest_first(mut items: Vec<fjord_seerr::WatchlistItem>) -> Vec<(&'static str, String)> {
+    items.sort_by_key(|i| std::cmp::Reverse(i.id));
+    let item_type = |i: &fjord_seerr::WatchlistItem| match i.media_type.as_str() {
+        "movie" => "DiscoverMovie",
+        _ => "DiscoverTv",
+    };
+    items
+        .iter()
+        .map(|i| (item_type(i), i.tmdb_id.to_string()))
+        .collect()
+}
+
+/// As many as the rows show; each is a request of its own.
+const WATCHLIST_ROW_CAP: usize = 60;
 
 async fn populate_watchlist_rows(
     client: Arc<fjord_seerr::SeerrClient>,
     state: Arc<Mutex<FjordState>>,
     ww: Weak<MainWindow>,
-    ids: std::collections::HashSet<(&'static str, String)>,
+    mut candidates: Vec<(&'static str, String)>,
 ) {
-    let candidates: Vec<(&'static str, String)> = ids.into_iter().take(WATCHLIST_ROW_CAP).collect();
+    candidates.truncate(WATCHLIST_ROW_CAP);
     if candidates.is_empty() {
         push_watchlist_rows(&ww, &state, &client, Vec::new());
         return;
@@ -568,4 +575,33 @@ pub(crate) fn discover_toggle_watchlist(
             Err(e) => handle_seerr_error(&state, &ww, &client, "Couldn't update watchlist", &e),
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_was_added_last_comes_first() {
+        let item = |id, tmdb_id, media_type: &str| fjord_seerr::WatchlistItem {
+            id,
+            tmdb_id,
+            media_type: media_type.into(),
+            title: String::new(),
+        };
+        let listed = newest_first(vec![
+            item(3, 30, "movie"),
+            item(9, 90, "tv"),
+            item(5, 50, "movie"),
+        ]);
+        let ids: Vec<_> = listed.iter().map(|(t, id)| (*t, id.as_str())).collect();
+        assert_eq!(
+            ids,
+            [
+                ("DiscoverTv", "90"),
+                ("DiscoverMovie", "50"),
+                ("DiscoverMovie", "30")
+            ]
+        );
+    }
 }

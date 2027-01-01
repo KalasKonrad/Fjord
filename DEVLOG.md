@@ -24096,3 +24096,9 @@ The data (`discover/coming_up.rs`) and the page (`discover/calendar.rs`) are two
 
 Checked with pictures of the real window (1080p, 720p, huge text, light theme with the glow and a 10 % zoom) and once with a real
 server's data.
+
+### The Watchlist rows showed a random 20 (2027-01-01, branch `release-0.6.0`)
+
+Found while looking at the calendar: the rows' titles were the first 20 of the watchlist's `HashSet`, so with 27 on the list seven
+were missing, other ones at every start and after every change. The rows now go by Seerr's entry number, the highest first (it gives
+them oldest first, page by page), up to 60. Each title is still a request of its own, six at a time: 27 of them took 1.6 s.
