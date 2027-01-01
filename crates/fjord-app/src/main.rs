@@ -114,6 +114,7 @@ pub(crate) use startup::{
 };
 
 use std::collections::HashMap;
+use std::io::IsTerminal;
 use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -906,15 +907,20 @@ fn main() -> Result<()> {
         EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(&directives));
     let file_filter =
         EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(&directives));
+    // Colours only in a terminal: started from the desktop, this output goes to the journal.
+    let coloured = std::io::stdout().is_terminal()
+        && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty());
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::fmt::layer()
                 .with_timer(LocalTimer)
+                .with_ansi(coloured)
                 .with_filter(console_filter),
         )
         .with(
             tracing_subscriber::fmt::layer()
                 .with_timer(LocalTimer)
+                .with_ansi(false)
                 .with_writer(file_writer)
                 .with_filter(file_filter),
         )

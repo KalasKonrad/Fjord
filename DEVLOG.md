@@ -23975,3 +23975,12 @@ Above `in-out property <bool> show-blocklist: false;`:
 // rows (blocklist.rs, GET /blocklist carries no poster path at all)
 // instead of a month grid.
 ```
+
+### A bug check of 0.6.0's new code (2027-01-01, branch `release-0.6.0`)
+
+All of what's new since 0.5.4 read through (the Music Assistant crate, `ma_library/`, `search.rs`, the changed playback, key and
+screen code), and the logs of both machines. What came out, a commit each:
+
+- **Color codes in the logs.** Both `tracing_subscriber` layers wrote ANSI colors: 408 to 16,984 escape sequences per log file,
+  so a plain `grep "WARN fjord"` found nothing. The file layer has none now; the console layer only when it's a terminal
+  and `NO_COLOR` isn't set (started from the desktop, its output goes to the journal).

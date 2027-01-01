@@ -89,6 +89,8 @@ are bumped together as one step, not separately.
 ### Fixed
 - After a crash during playback, Fjord could keep the computer from going to
   sleep until you logged out. Now the block always ends together with Fjord.
+- The log file, and the system journal when Fjord is started from the desktop, were
+  full of terminal color codes.
 - Search opened with only the last search's results after it had been left
   with something in the search field.
 - Taking a song out of a shuffled queue shuffled the rest again.
