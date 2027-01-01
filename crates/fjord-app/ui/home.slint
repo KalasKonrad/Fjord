@@ -953,7 +953,7 @@ export component CardRows inherits Rectangle {
 }
 
 // ── Dashboard (Home, TV Shows, Movies, Collections, Music) ────────────────────
-// One component for all five: title bar, the hero (band or background), and the rows in the
+// One component for all five: title bar, the hero (band, background or both), and the rows in the
 // order chosen in Settings → Interface → Dashboard rows. `rows` is AppState.*-rows (index = row
 // number — its identity for focus, keys and scroll); `row-order` the shown rows in order.
 export component DashboardView inherits Rectangle {
@@ -976,9 +976,15 @@ export component DashboardView inherits Rectangle {
 
     property <string> hero-style: AppState.hero-style(root.nav);
     property <bool> hero: AppState.hero-possible && root.hero-style != "off" && AppState.hero-target().id != "";
+    property <bool> hero-behind: root.hero-style == "background" || root.hero-style == "both";
+    // Band: ~38% of the screen, but always room for one whole row below it. Background: just the text
+    // (title, meta line, 3 lines of story).
+    property <length> hero-h: root.hero-style == "background" ? 88px + 76px * AppState.text-scale
+        : max(120px, min(clamp(root.height * 0.38, 200px, 460px), root.height - 54px - AppState.row-h(AppState.dash-ch) - 2 * Theme.sp-lg));
 
-    // Dashboard hero, Background style (hero.slint): the picture behind everything below the title bar.
-    if root.hero && root.hero-style == "background": HeroBackdrop {
+    // Dashboard hero, behind everything below the title bar (hero.slint).
+    if root.hero && root.hero-behind: HeroBackdrop {
+        band-h: root.hero-style == "both" ? root.hero-h : 0px;
         x: 0;
         y: 54px;
         width: root.width;
@@ -1016,11 +1022,9 @@ export component DashboardView inherits Rectangle {
 
         // Dashboard hero (hero.slint): fixed above the rows, which scroll below it.
         if root.hero: HeroBand {
-            picture: root.hero-style != "background";
-            // Band: ~38% of the screen, but always room for one whole row below it. Background: just
-            // the text (title, meta line, 3 lines of story), the picture is behind everything.
-            height: !self.picture ? 88px + 76px * AppState.text-scale
-                : max(120px, min(clamp(root.height * 0.38, 200px, 460px), root.height - 54px - AppState.row-h(AppState.dash-ch) - 2 * Theme.sp-lg));
+            picture: !root.hero-behind;
+            tall: root.hero-style != "background";
+            height: root.hero-h;
         }
 
         // Not `if`-mounted, so its own height is safe as the visible height (SLINT.md).

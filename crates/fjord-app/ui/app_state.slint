@@ -173,7 +173,7 @@
 //                         is-cover(type) + cover-caption (music's square covers, title below),
 //                         grid-h(count, cols, card-h), grid-row-y(row, card-h) for the four card
 //                         grids; scroll-to(view, top, bottom, content): content-y showing a section whole
-//   Dashboard hero        settings-dashboard-hero ("off"/"band"/"background", or "each": then
+//   Dashboard hero        settings-dashboard-hero ("off"/"band"/"background"/"both", or "each": then
 //                         settings-dashboard-hero-home/-tv/-movies/-collections/-music) → hero-style(nav),
 //                         hero-a/-b + hero-front-a (crossfading layers), hero-possible, hero-active, hero-target(),
 //                         hero-request (hero.rs)
@@ -2706,7 +2706,7 @@ export global AppState {
     // Off while video plays behind the UI (the video is the backdrop then) and on the library grid
     // / Search.
     // "off" | "band" | "background" (the picture behind the whole dashboard, the text above the rows)
-    // | "each": every dashboard has its own of the three.
+    // | "both" (the band, whose picture goes on behind the rows) | "each": every dashboard its own.
     in-out property <string> settings-dashboard-hero: "band";
     in-out property <string> settings-dashboard-hero-home: "band";
     in-out property <string> settings-dashboard-hero-tv: "band";

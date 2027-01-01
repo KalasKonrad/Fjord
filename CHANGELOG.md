@@ -56,8 +56,11 @@ are bumped together as one step, not separately.
   songs say it of each song ("Local · FLAC 16/44.1", "Spotify"), an album's page
   once under its title, and Now Playing of the song that plays.
 - **A highlight per dashboard.** Settings → Interface → "Dashboard highlight" has
-  a fourth choice, "Per dashboard": Home, TV Shows, Movies, Collections and Music
-  then each have their own, a band at the top, the background or none.
+  a new choice, "Per dashboard": Home, TV Shows, Movies, Collections and Music
+  then each have their own.
+- **Band and background together.** Another new choice for the dashboard highlight:
+  the picture is as clear at the top as the band, and goes on, darkened, behind the
+  rows.
 - **A new calendar**, with its own place in the sidebar below Discover (the card
   "Full Calendar" in Discover's Coming Up opens it too). Each day shows its release's picture with the title and what it is: in
   theaters, streaming, on disc, or the episode. On the right is what comes out on

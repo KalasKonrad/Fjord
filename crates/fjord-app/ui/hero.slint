@@ -3,13 +3,15 @@
 //               dashboard's title bar and its rows with the focused card's backdrop, title, meta
 //               line (MetaLine) and up to 3 lines of overview. Two HeroLayers (AppState.hero-a /
 //               -b) crossfade on hero-front-a; hero.rs fills the hidden one. Not focusable — it
-//               follows the row focus. `picture: false` = the Background style's text alone.
+//               follows the row focus. `picture: false`: HeroBackdrop has the picture; `tall: false`
+//               = the Background style's text alone.
 //   HeroLayer   one layer: text from AppState.card-edge (the rows' left edge) over the backdrop (cover-fit, top-aligned) under a left and a bottom fade to the
 //               page background (only with `picture`, i.e. the band style); Music adds the sharp
 //               album cover on the right
 //   HeroBackdrop  Background style: the two layers' pictures behind the whole dashboard below its
 //               title bar, crossfading, dimmed like the detail pages (hero-fade-top → -bottom);
-//               HeroBand then shows only the text (top-aligned) and the rows scroll over the picture
+//               HeroBand then shows only the text (top-aligned) and the rows scroll over the picture.
+//               With `band-h` ("both"): the top is as clear as the band's picture, the rest dimmed
 //               Light theme: dark text, and the Background style's picture is veiled with the page
 //               background instead of darkened
 // ─────────────────────────────────────────────────────────────────────────────
@@ -19,8 +21,10 @@ import { MetaLine } from "widgets.slint";
 
 component HeroLayer inherits Rectangle {
     in property <HeroInfo> info;
-    // false in the Background style: HeroBackdrop draws the picture behind the whole dashboard.
+    // false when HeroBackdrop draws the picture behind the whole dashboard.
     in property <bool> picture: true;
+    // Room for the picture above the text (a band), or the text alone.
+    in property <bool> tall: true;
     // Text starts where the dashboard title and the row titles below do.
     property <length> text-x: AppState.card-edge;
 
@@ -65,9 +69,9 @@ component HeroLayer inherits Rectangle {
         y: 0;
         width: min(root.width * 0.55, root.width - root.text-x - Theme.sp-xl);
         height: root.height;
-        // Band: the text sits low, on the picture's fade; Background: at the top, so it doesn't
+        // Band: the text sits low, on the picture's fade; without one it's at the top, so it doesn't
         // move with the length of the story.
-        alignment: root.picture ? LayoutAlignment.end : LayoutAlignment.start;
+        alignment: root.tall ? LayoutAlignment.end : LayoutAlignment.start;
         padding-top: Theme.sp-lg;
         padding-bottom: Theme.sp;
         spacing: Theme.sp-sm;
@@ -99,8 +103,10 @@ component HeroLayer inherits Rectangle {
 }
 
 export component HeroBand inherits Rectangle {
-    // false = the Background style.
+    // Its own picture ("band"), or HeroBackdrop's behind it.
     in property <bool> picture: true;
+    // false = the text alone ("background").
+    in property <bool> tall: true;
 
     clip: true;
 
@@ -109,6 +115,7 @@ export component HeroBand inherits Rectangle {
         height: parent.height;
         info: AppState.hero-a;
         picture: root.picture;
+        tall: root.tall;
         opacity: AppState.hero-front-a ? 1 : 0;
         animate opacity {
             duration: 300ms * AppState.settings-animation-speed;
@@ -121,6 +128,7 @@ export component HeroBand inherits Rectangle {
         height: parent.height;
         info: AppState.hero-b;
         picture: root.picture;
+        tall: root.tall;
         opacity: AppState.hero-front-a ? 0 : 1;
         animate opacity {
             duration: 300ms * AppState.settings-animation-speed;
@@ -130,6 +138,11 @@ export component HeroBand inherits Rectangle {
 }
 
 export component HeroBackdrop inherits Rectangle {
+    // "both": this much at the top shows the picture as the band does; 0 = veiled all over.
+    in property <length> band-h: 0px;
+    property <ImageVerticalAlignment> at: root.band-h > 0px ? ImageVerticalAlignment.top : ImageVerticalAlignment.center;
+    property <color> clear: Theme.light ? Theme.bg.transparentize(1) : Theme.hero-fade-bottom.transparentize(1);
+    property <color> veil: Theme.light ? Theme.bg.transparentize(0.1) : Theme.hero-fade-bottom;
     clip: true;
 
     Image {
@@ -137,6 +150,7 @@ export component HeroBackdrop inherits Rectangle {
         height: parent.height;
         source: AppState.hero-a.backdrop;
         image-fit: cover;
+        vertical-alignment: root.at;
         opacity: AppState.hero-front-a ? 1 : 0;
         animate opacity {
             duration: 300ms * AppState.settings-animation-speed;
@@ -149,6 +163,7 @@ export component HeroBackdrop inherits Rectangle {
         height: parent.height;
         source: AppState.hero-b.backdrop;
         image-fit: cover;
+        vertical-alignment: root.at;
         opacity: AppState.hero-front-a ? 0 : 1;
         animate opacity {
             duration: 300ms * AppState.settings-animation-speed;
@@ -158,9 +173,29 @@ export component HeroBackdrop inherits Rectangle {
 
     // Darkens the picture so the rows and the text over it stay readable (as on the detail pages);
     // the light theme veils it with the page background instead, so dark text stays readable.
-    Rectangle {
+    if root.band-h == 0px: Rectangle {
         background: Theme.light
-            ? @linear-gradient(180deg, Theme.bg.transparentize(0.35) 0%, Theme.bg.transparentize(0.1) 100%)
-            : @linear-gradient(180deg, Theme.hero-fade-top 0%, Theme.hero-fade-bottom 100%);
+            ? @linear-gradient(180deg, Theme.bg.transparentize(0.35) 0%, root.veil 100%)
+            : @linear-gradient(180deg, Theme.hero-fade-top 0%, root.veil 100%);
+    }
+
+    // "both": clear on the right of the band, as dark behind the rows as in the Background style, no
+    // edge between them; the text's side is dark all the way down.
+    if root.band-h > 0px: Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: root.band-h;
+        background: @linear-gradient(180deg, root.clear 0%, root.clear 35%, root.veil 100%);
+    }
+    if root.band-h > 0px: Rectangle {
+        x: 0;
+        y: root.band-h;
+        width: parent.width;
+        height: parent.height - self.y;
+        background: root.veil;
+    }
+    if root.band-h > 0px: Rectangle {
+        background: @linear-gradient(90deg, root.veil 0%, root.veil 18%, root.clear 65%);
     }
 }

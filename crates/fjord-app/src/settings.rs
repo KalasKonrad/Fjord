@@ -968,11 +968,13 @@ const HERO_STYLE_OPTIONS: &[(&str, &str)] = &[
     ("off", "Off"),
     ("band", "Band at the top"),
     ("background", "Background"),
+    ("both", "Band and background"),
 ];
 const DASHBOARD_HERO_OPTIONS: &[(&str, &str)] = &[
     ("off", "Off"),
     ("band", "Band at the top"),
     ("background", "Background"),
+    ("both", "Band and background"),
     ("each", "Per dashboard"),
 ];
 
@@ -4339,7 +4341,8 @@ mod tests {
         assert_eq!(styles(), ["background"; 5]);
         pick(UI_DASHBOARD_HERO_MOVIES, "off");
         pick(UI_DASHBOARD_HERO_MUSIC, "band");
-        let own = ["background", "background", "off", "background", "band"];
+        pick(UI_DASHBOARD_HERO_TV, "both");
+        let own = ["background", "both", "off", "background", "band"];
         assert_eq!(styles(), own);
         for (nav, style) in own.iter().enumerate() {
             g.set_active_nav(nav as i32);

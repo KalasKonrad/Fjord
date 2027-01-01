@@ -24123,3 +24123,17 @@ Asked for: an entry of its own. `active-nav` 8 (`discover::CALENDAR_NAV`), below
   every page its cursor passes.
 - The sidebar at 1280x720 scrolls one row more; at 1080p everything fits at every text size.
 - On the way: OK on Discover in the sidebar did nothing, although the key hint said "Open". It goes in now, like Right.
+
+### Band and background together (2027-01-01, branch `release-0.6.0`)
+
+Asked for: the highlight as a band at the top and as the background at once. Stored as `both`, for all dashboards or for one.
+
+- One picture, not two. A band's picture over the background's would show the same thing twice, with an edge where the band ends.
+  `HeroBackdrop` draws the picture over the whole dashboard, top-aligned like the band's, and `band-h` says how much of its top stays
+  clear: a veil from nothing (down to 35% of the band) to `hero-fade-bottom` at the band's end, and that same veil behind the rows.
+- The text's side has a veil of its own from the left (18% solid, gone at 65%), all the way down. Ending it with the band would
+  put a step in the picture there, and the row titles stand on the same side.
+- `HeroBand` draws the text only. Where the text sits used to follow from `picture`; now `tall` says it (low in a band, at the top when
+  the text is alone), as `both` has a band's height and no picture of its own.
+- The light theme uses the page background as the veil, as the Background style does.
+- Looked at in rendered pictures: night blue, gray and light, 1080p and 1280x720 with huge text, with a music cover. Not live-tested.

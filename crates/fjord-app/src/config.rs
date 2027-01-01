@@ -25,7 +25,7 @@
 //                   Settings rows tagged "Profile" = settings::PROFILE_BINDS + dashboard_rows): auth (server_url/user_id/
 //                   token), subtitle/audio language, library sort, skip_*_mode/_secs, trailer
 //                   quality, dashboard_rows (per dashboard: row ids in order + shown; DashboardRow),
-//                   dashboard_hero ("off" | "band" (default) | "background" | "each" = dashboard_hero_home/_tv/
+//                   dashboard_hero ("off" | "band" (default) | "background" | "both" | "each" = dashboard_hero_home/_tv/
 //                   _movies/_collections/_music; reads the old bool),
 //                   theme (Theme.theme-key), accent_color (Theme.accent-key), focus_color/_width/_style/_glow/_glow_on/
 //                   _opacity/_zoom (focus ring, glow
@@ -899,13 +899,14 @@ pub(crate) struct ProfileSettings {
     pub dashboard_rows: std::collections::BTreeMap<String, Vec<DashboardRow>>,
     // ── Dashboard hero (Settings → Interface → Dashboard highlight): "off" | "band" (the focused
     // card's backdrop, title, details and overview in a band above the rows) | "background" (its
-    // backdrop behind the whole dashboard, the text above the rows) | "each" — hero.rs. Default "band".
+    // backdrop behind the whole dashboard, the text above the rows) | "both" (the band, its picture
+    // going on behind the rows) | "each" — hero.rs. Default "band".
     #[serde(
         default = "default_dashboard_hero",
         deserialize_with = "de_dashboard_hero"
     )]
     pub dashboard_hero: String,
-    // "each" above: every dashboard's own, one of the other three.
+    // "each" above: every dashboard's own, one of the others.
     #[serde(default = "default_dashboard_hero")]
     pub dashboard_hero_home: String,
     #[serde(default = "default_dashboard_hero")]
