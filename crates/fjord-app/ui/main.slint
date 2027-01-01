@@ -374,6 +374,7 @@ export component MainWindow inherits Window {
         if !AppState.show-browse && shown-nav == 0: DashboardView {
             horizontal-stretch: 1;
             screen-title: "Home";
+            nav: 0;
             rows: AppState.home-rows;
             row-order: AppState.home-row-order;
             opacity: nav-fade;
@@ -385,6 +386,7 @@ export component MainWindow inherits Window {
         if !AppState.show-browse && shown-nav == 1 && !AppState.show-library: DashboardView {
             horizontal-stretch: 1;
             screen-title: "TV Shows";
+            nav: 1;
             rows: AppState.tv-rows;
             row-order: AppState.tv-row-order;
             opacity: nav-fade;
@@ -396,6 +398,7 @@ export component MainWindow inherits Window {
         if !AppState.show-browse && shown-nav == 2 && !AppState.show-library: DashboardView {
             horizontal-stretch: 1;
             screen-title: "Movies";
+            nav: 2;
             rows: AppState.movies-rows;
             row-order: AppState.movies-row-order;
             opacity: nav-fade;
@@ -407,6 +410,7 @@ export component MainWindow inherits Window {
         if !AppState.show-browse && shown-nav == 3 && !AppState.show-library: DashboardView {
             horizontal-stretch: 1;
             screen-title: "Collections";
+            nav: 3;
             rows: AppState.collections-rows;
             row-order: AppState.collections-row-order;
             opacity: nav-fade;
@@ -418,6 +422,7 @@ export component MainWindow inherits Window {
         if !AppState.show-browse && shown-nav == 4 && !AppState.show-library: DashboardView {
             horizontal-stretch: 1;
             screen-title: "Music";
+            nav: 4;
             rows: AppState.music-rows;
             row-order: AppState.music-row-order;
             stagger: AppState.music-mode != 0;

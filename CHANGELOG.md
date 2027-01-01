@@ -55,6 +55,9 @@ are bumped together as one step, not separately.
   your own files' have no label. The list of songs, playlists and an artist's
   songs say it of each song ("Local · FLAC 16/44.1", "Spotify"), an album's page
   once under its title, and Now Playing of the song that plays.
+- **A highlight per dashboard.** Settings → Interface → "Dashboard highlight" has
+  a fourth choice, "Per dashboard": Home, TV Shows, Movies, Collections and Music
+  then each have their own, a band at the top, the background or none.
 - **Shuffle** beside Play All on an album's, playlist's and artist's page, and in
   their options menu: starts with any of the songs, not always the first. Play
   All now always plays in order, from the first.

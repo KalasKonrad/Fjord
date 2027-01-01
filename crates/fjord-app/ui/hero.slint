@@ -3,7 +3,7 @@
 //               dashboard's title bar and its rows with the focused card's backdrop, title, meta
 //               line (MetaLine) and up to 3 lines of overview. Two HeroLayers (AppState.hero-a /
 //               -b) crossfade on hero-front-a; hero.rs fills the hidden one. Not focusable — it
-//               follows the row focus.
+//               follows the row focus. `picture: false` = the Background style's text alone.
 //   HeroLayer   one layer: text from AppState.card-edge (the rows' left edge) over the backdrop (cover-fit, top-aligned) under a left and a bottom fade to the
 //               page background (only with `picture`, i.e. the band style); Music adds the sharp
 //               album cover on the right
@@ -99,13 +99,16 @@ component HeroLayer inherits Rectangle {
 }
 
 export component HeroBand inherits Rectangle {
+    // false = the Background style.
+    in property <bool> picture: true;
+
     clip: true;
 
     HeroLayer {
         width: parent.width;
         height: parent.height;
         info: AppState.hero-a;
-        picture: !AppState.hero-background;
+        picture: root.picture;
         opacity: AppState.hero-front-a ? 1 : 0;
         animate opacity {
             duration: 300ms * AppState.settings-animation-speed;
@@ -117,7 +120,7 @@ export component HeroBand inherits Rectangle {
         width: parent.width;
         height: parent.height;
         info: AppState.hero-b;
-        picture: !AppState.hero-background;
+        picture: root.picture;
         opacity: AppState.hero-front-a ? 0 : 1;
         animate opacity {
             duration: 300ms * AppState.settings-animation-speed;

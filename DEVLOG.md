@@ -24044,3 +24044,19 @@ screen code), and the logs of both machines. What came out, a commit each:
 Looked at and left: a 404 for a song right after a jump, once on each machine (the server names an address it has just taken
 back, then the right one within a second); "Music Assistant" shortened in the sidebar at the two biggest text sizes, where
 it's an entry of its own.
+
+### A highlight per dashboard (2027-01-01, branch `release-0.6.0`)
+
+Asked for: the highlight's style (band, background, off) for each dashboard instead of one for all five.
+
+- `dashboard_hero` keeps its three values and gets a fourth, `each`; the five `dashboard_hero_<dashboard>` fields count only
+  then. An older config therefore means what it meant, and so does a newer one in an older Fjord except for `each` itself
+  (an unknown value: drawn as a band).
+- `AppState.hero-style(nav)` is the one answer to "what does this dashboard show". `DashboardView` got its `nav` and asks for
+  its own number, not for `active-nav`: two dashboards are on the screen for the length of the fade, and the one that leaves
+  must keep its look.
+- `hero-active` (hero.rs asks for the picture only while it's true) is `hero-possible` and the active dashboard's own style, so a
+  dashboard without a highlight asks the server for nothing.
+- Choosing "Per dashboard" begins with what all five had. Once they've been told apart, going to one for all and back keeps the
+  five choices.
+- The rows are ordinary indented `SettingsRow`s below the main one, shown by `settings-row-shown` while it says "Per dashboard".

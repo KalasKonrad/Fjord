@@ -173,8 +173,9 @@
 //                         is-cover(type) + cover-caption (music's square covers, title below),
 //                         grid-h(count, cols, card-h), grid-row-y(row, card-h) for the four card
 //                         grids; scroll-to(view, top, bottom, content): content-y showing a section whole
-//   Dashboard hero        settings-dashboard-hero ("off"/"band"/"background") + hero-background,
-//                         hero-a/-b + hero-front-a (crossfading layers), hero-active, hero-target(),
+//   Dashboard hero        settings-dashboard-hero ("off"/"band"/"background", or "each": then
+//                         settings-dashboard-hero-home/-tv/-movies/-collections/-music) → hero-style(nav),
+//                         hero-a/-b + hero-front-a (crossfading layers), hero-possible, hero-active, hero-target(),
 //                         hero-request (hero.rs)
 //   Dashboard row lists   home-/tv-/movies-/collections-/music-rows, discover-rows ([DashRow]: title,
 //                         cards, discover; index = row number) — drawn by CardRows, read by nav-rows()
@@ -868,6 +869,10 @@ export global AppState {
         // HDR Stage 5: only on Wayland, where it does anything.
         if key == "video.separate_video_surface" {
             return is-wayland;
+        }
+        if key == "ui.dashboard_hero_home" || key == "ui.dashboard_hero_tv"
+            || key == "ui.dashboard_hero_movies" || key == "ui.dashboard_hero_collections" || key == "ui.dashboard_hero_music" {
+            return settings-dashboard-hero == "each";
         }
         if key == "ui.focus_glow" || key == "ui.focus_glow_on" {
             return settings-focus-style != "line";
@@ -2699,16 +2704,30 @@ export global AppState {
     // the sidebar has focus; main.slint calls hero-request when it changes (hero.rs debounces).
     // Off while video plays behind the UI (the video is the backdrop then) and on the library grid
     // / Search.
-    // "off" | "band" | "background" (the picture behind the whole dashboard, the text above the rows).
+    // "off" | "band" | "background" (the picture behind the whole dashboard, the text above the rows)
+    // | "each": every dashboard has its own of the three.
     in-out property <string> settings-dashboard-hero: "band";
+    in-out property <string> settings-dashboard-hero-home: "band";
+    in-out property <string> settings-dashboard-hero-tv: "band";
+    in-out property <string> settings-dashboard-hero-movies: "band";
+    in-out property <string> settings-dashboard-hero-collections: "band";
+    in-out property <string> settings-dashboard-hero-music: "band";
+    // A dashboard's own; the page that fades out keeps its look.
+    public pure function hero-style(nav: int) -> string {
+        settings-dashboard-hero != "each" ? settings-dashboard-hero
+            : nav == 0 ? settings-dashboard-hero-home : nav == 1 ? settings-dashboard-hero-tv
+            : nav == 2 ? settings-dashboard-hero-movies : nav == 3 ? settings-dashboard-hero-collections
+            : settings-dashboard-hero-music
+    }
     // Settings → Interface → Library shows (per profile): "types" or "server" (libraries.rs).
     in-out property <string> settings-library-source: "types";
-    out property <bool> hero-background: settings-dashboard-hero == "background";
     in-out property <HeroInfo> hero-a;
     in-out property <HeroInfo> hero-b;
     in-out property <bool> hero-front-a: true;
-    out property <bool> hero-active: settings-dashboard-hero != "off" && active-nav >= 0 && active-nav <= 4
+    // A dashboard shows, and nothing is in the way of its highlight.
+    out property <bool> hero-possible: active-nav >= 0 && active-nav <= 4
         && !show-library && !show-browse && !(video-behind-ui && has-background-player);
+    out property <bool> hero-active: hero-possible && hero-style(active-nav) != "off";
     callback hero-request(string, string, string); // id ("" = nothing), item-type, series-id
     public pure function nav-row-order() -> [int] {
         active-nav == 0 ? home-row-order : active-nav == 1 ? tv-row-order : active-nav == 2 ? movies-row-order

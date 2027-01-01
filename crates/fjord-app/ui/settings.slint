@@ -29,7 +29,7 @@
 //       Music        gapless; Now Playing auto-open (off / 15 s … 5 min), Now Playing background
 //                    (plain / soft / strong), screensaver while music plays
 //       Interface    ("ui") APPEARANCE theme, accent, text size, text font, card size; DASHBOARDS
-//                    highlight, rows, Library shows (types / the server's libraries); FOCUS ring
+//                    highlight (+ one row per dashboard), rows, Library shows (types / the server's libraries); FOCUS ring
 //                    color/thickness/style, glow strength + Glow on (only when the style isn't
 //                    Line), transparency, zoom; BEHAVIOR video behind UI, on-screen keyboard, key
 //                    hints, message duration, scroll and animation speed
@@ -1231,7 +1231,57 @@ export component SettingsScreen inherits Rectangle {
                             value: AppState.settings-dashboard-hero;
                             per-profile: true;
                             title: "Dashboard highlight";
-                            subtitle: "The selected item's picture, title, details and story on the dashboards: in a band above the rows, or as the background behind them — saved for this profile";
+                            subtitle: "The selected item's picture and story, above the rows or behind them; each dashboard can have its own — saved for this profile";
+                        }
+
+                        if AppState.settings-row-shown("ui.dashboard_hero_home"): SettingsRow {
+                            key: "ui.dashboard_hero_home";
+                            choice: true;
+                            value: AppState.settings-dashboard-hero-home;
+                            indent: true;
+                            per-profile: true;
+                            title: "Highlight on Home";
+                            subtitle: "The dashboard Fjord starts with";
+                        }
+
+                        if AppState.settings-row-shown("ui.dashboard_hero_tv"): SettingsRow {
+                            key: "ui.dashboard_hero_tv";
+                            choice: true;
+                            value: AppState.settings-dashboard-hero-tv;
+                            indent: true;
+                            per-profile: true;
+                            title: "Highlight on TV Shows";
+                            subtitle: "Episodes and shows";
+                        }
+
+                        if AppState.settings-row-shown("ui.dashboard_hero_movies"): SettingsRow {
+                            key: "ui.dashboard_hero_movies";
+                            choice: true;
+                            value: AppState.settings-dashboard-hero-movies;
+                            indent: true;
+                            per-profile: true;
+                            title: "Highlight on Movies";
+                            subtitle: "Films";
+                        }
+
+                        if AppState.settings-row-shown("ui.dashboard_hero_collections"): SettingsRow {
+                            key: "ui.dashboard_hero_collections";
+                            choice: true;
+                            value: AppState.settings-dashboard-hero-collections;
+                            indent: true;
+                            per-profile: true;
+                            title: "Highlight on Collections";
+                            subtitle: "Collections of films and shows";
+                        }
+
+                        if AppState.settings-row-shown("ui.dashboard_hero_music"): SettingsRow {
+                            key: "ui.dashboard_hero_music";
+                            choice: true;
+                            value: AppState.settings-dashboard-hero-music;
+                            indent: true;
+                            per-profile: true;
+                            title: "Highlight on Music";
+                            subtitle: "Albums show their cover beside the text";
                         }
 
                         SettingsRow {

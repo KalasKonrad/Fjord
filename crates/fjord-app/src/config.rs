@@ -25,7 +25,8 @@
 //                   Settings rows tagged "Profile" = settings::PROFILE_BINDS + dashboard_rows): auth (server_url/user_id/
 //                   token), subtitle/audio language, library sort, skip_*_mode/_secs, trailer
 //                   quality, dashboard_rows (per dashboard: row ids in order + shown; DashboardRow),
-//                   dashboard_hero ("off" | "band" (default) | "background"; reads the old bool),
+//                   dashboard_hero ("off" | "band" (default) | "background" | "each" = dashboard_hero_home/_tv/
+//                   _movies/_collections/_music; reads the old bool),
 //                   theme (Theme.theme-key), accent_color (Theme.accent-key), focus_color/_width/_style/_glow/_glow_on/
 //                   _opacity/_zoom (focus ring, glow
 //                   strength and scope, picture zoom), screensaver_mins (0 = off),
@@ -898,12 +899,23 @@ pub(crate) struct ProfileSettings {
     pub dashboard_rows: std::collections::BTreeMap<String, Vec<DashboardRow>>,
     // ── Dashboard hero (Settings → Interface → Dashboard highlight): "off" | "band" (the focused
     // card's backdrop, title, details and overview in a band above the rows) | "background" (its
-    // backdrop behind the whole dashboard, the text above the rows) — hero.rs. Default "band".
+    // backdrop behind the whole dashboard, the text above the rows) | "each" — hero.rs. Default "band".
     #[serde(
         default = "default_dashboard_hero",
         deserialize_with = "de_dashboard_hero"
     )]
     pub dashboard_hero: String,
+    // "each" above: every dashboard's own, one of the other three.
+    #[serde(default = "default_dashboard_hero")]
+    pub dashboard_hero_home: String,
+    #[serde(default = "default_dashboard_hero")]
+    pub dashboard_hero_tv: String,
+    #[serde(default = "default_dashboard_hero")]
+    pub dashboard_hero_movies: String,
+    #[serde(default = "default_dashboard_hero")]
+    pub dashboard_hero_collections: String,
+    #[serde(default = "default_dashboard_hero")]
+    pub dashboard_hero_music: String,
     // ── Focus highlight (Settings → Interface): the ring around whatever has keyboard focus and
     // the zoom of a focused picture. color "white" | "blue" | "gold" | "green" | "red"; width
     // "2" | "3" | "4" | "6" (px); style "line" | "glow" | "both"; glow "faint" | "very-soft" |
@@ -1110,6 +1122,11 @@ impl Default for ProfileSettings {
             text_size: default_card_size(),
             dashboard_rows: Default::default(),
             dashboard_hero: default_dashboard_hero(),
+            dashboard_hero_home: default_dashboard_hero(),
+            dashboard_hero_tv: default_dashboard_hero(),
+            dashboard_hero_movies: default_dashboard_hero(),
+            dashboard_hero_collections: default_dashboard_hero(),
+            dashboard_hero_music: default_dashboard_hero(),
             theme: default_theme(),
             accent_color: default_accent_color(),
             focus_color: default_focus_color(),
@@ -1534,6 +1551,11 @@ fn migrate_legacy_config(l: LegacyConfig) -> Config {
         text_size: default_card_size(),
         dashboard_rows: Default::default(),
         dashboard_hero: default_dashboard_hero(),
+        dashboard_hero_home: default_dashboard_hero(),
+        dashboard_hero_tv: default_dashboard_hero(),
+        dashboard_hero_movies: default_dashboard_hero(),
+        dashboard_hero_collections: default_dashboard_hero(),
+        dashboard_hero_music: default_dashboard_hero(),
         theme: default_theme(),
         accent_color: default_accent_color(),
         focus_color: default_focus_color(),

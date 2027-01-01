@@ -216,6 +216,12 @@ const UI_CARD_SIZE: &str = "ui.card_size"; // per profile, unlike the other UI r
 const UI_TEXT_SIZE: &str = "ui.text_size"; // per profile, like card size
 const UI_DASHBOARD_ROWS: &str = "ui.dashboard_rows"; // per profile; opens dashboard_rows.rs's editor
 const UI_DASHBOARD_HERO: &str = "ui.dashboard_hero"; // per profile, a dropdown; hero.rs
+// Only with "Per dashboard" in the one above.
+const UI_DASHBOARD_HERO_HOME: &str = "ui.dashboard_hero_home";
+const UI_DASHBOARD_HERO_TV: &str = "ui.dashboard_hero_tv";
+const UI_DASHBOARD_HERO_MOVIES: &str = "ui.dashboard_hero_movies";
+const UI_DASHBOARD_HERO_COLLECTIONS: &str = "ui.dashboard_hero_collections";
+const UI_DASHBOARD_HERO_MUSIC: &str = "ui.dashboard_hero_music";
 const UI_LIBRARY_SOURCE: &str = "ui.library_source"; // per profile, a dropdown; libraries.rs
 // Focus highlight, per profile (AppState.focus-*).
 const UI_THEME: &str = "ui.theme";
@@ -353,6 +359,11 @@ const SECTION_ROWS: &[(&str, &[&str])] = &[
             UI_FONT_FAMILY,
             UI_CARD_SIZE,
             UI_DASHBOARD_HERO,
+            UI_DASHBOARD_HERO_HOME,
+            UI_DASHBOARD_HERO_TV,
+            UI_DASHBOARD_HERO_MOVIES,
+            UI_DASHBOARD_HERO_COLLECTIONS,
+            UI_DASHBOARD_HERO_MUSIC,
             UI_DASHBOARD_ROWS,
             UI_LIBRARY_SOURCE,
             UI_FOCUS_COLOR,
@@ -958,6 +969,33 @@ const HERO_STYLE_OPTIONS: &[(&str, &str)] = &[
     ("band", "Band at the top"),
     ("background", "Background"),
 ];
+const DASHBOARD_HERO_OPTIONS: &[(&str, &str)] = &[
+    ("off", "Off"),
+    ("band", "Band at the top"),
+    ("background", "Background"),
+    ("each", "Per dashboard"),
+];
+
+/// "Per dashboard" begins with what all of them have now, unless they were told apart before.
+fn set_dashboard_hero(g: &crate::AppState<'_>, style: SharedString) {
+    let all = g.get_settings_dashboard_hero();
+    let own = [
+        g.get_settings_dashboard_hero_home(),
+        g.get_settings_dashboard_hero_tv(),
+        g.get_settings_dashboard_hero_movies(),
+        g.get_settings_dashboard_hero_collections(),
+        g.get_settings_dashboard_hero_music(),
+    ];
+    if style == "each" && all != "each" && own.iter().all(|s| *s == own[0]) {
+        g.set_settings_dashboard_hero_home(all.clone());
+        g.set_settings_dashboard_hero_tv(all.clone());
+        g.set_settings_dashboard_hero_movies(all.clone());
+        g.set_settings_dashboard_hero_collections(all.clone());
+        g.set_settings_dashboard_hero_music(all.clone());
+    }
+    g.set_settings_dashboard_hero(style);
+}
+
 // Stored keys = Theme.theme-key's values ("system" follows the desktop — appearance.rs). "dark" is
 // whatever the default dark look is (night blue since 0.5.3), so nobody's saved setting changed.
 const THEME_OPTIONS: &[(&str, &str)] = &[
@@ -1411,10 +1449,47 @@ static CHOICES: &[Choice] = &[
     },
     Choice {
         key: UI_DASHBOARD_HERO,
+        options: DASHBOARD_HERO_OPTIONS,
+        field: Field::Str(|g| g.get_settings_dashboard_hero(), set_dashboard_hero),
+    },
+    Choice {
+        key: UI_DASHBOARD_HERO_HOME,
         options: HERO_STYLE_OPTIONS,
         field: Field::Str(
-            |g| g.get_settings_dashboard_hero(),
-            |g, v| g.set_settings_dashboard_hero(v),
+            |g| g.get_settings_dashboard_hero_home(),
+            |g, v| g.set_settings_dashboard_hero_home(v),
+        ),
+    },
+    Choice {
+        key: UI_DASHBOARD_HERO_TV,
+        options: HERO_STYLE_OPTIONS,
+        field: Field::Str(
+            |g| g.get_settings_dashboard_hero_tv(),
+            |g, v| g.set_settings_dashboard_hero_tv(v),
+        ),
+    },
+    Choice {
+        key: UI_DASHBOARD_HERO_MOVIES,
+        options: HERO_STYLE_OPTIONS,
+        field: Field::Str(
+            |g| g.get_settings_dashboard_hero_movies(),
+            |g, v| g.set_settings_dashboard_hero_movies(v),
+        ),
+    },
+    Choice {
+        key: UI_DASHBOARD_HERO_COLLECTIONS,
+        options: HERO_STYLE_OPTIONS,
+        field: Field::Str(
+            |g| g.get_settings_dashboard_hero_collections(),
+            |g, v| g.set_settings_dashboard_hero_collections(v),
+        ),
+    },
+    Choice {
+        key: UI_DASHBOARD_HERO_MUSIC,
+        options: HERO_STYLE_OPTIONS,
+        field: Field::Str(
+            |g| g.get_settings_dashboard_hero_music(),
+            |g, v| g.set_settings_dashboard_hero_music(v),
         ),
     },
     Choice {
@@ -2378,6 +2453,41 @@ pub(crate) static PROFILE_BINDS: &[ProfileBind] = &[
         dashboard_hero,
         get_settings_dashboard_hero,
         set_settings_dashboard_hero,
+        str
+    ),
+    bind!(
+        Profile,
+        dashboard_hero_home,
+        get_settings_dashboard_hero_home,
+        set_settings_dashboard_hero_home,
+        str
+    ),
+    bind!(
+        Profile,
+        dashboard_hero_tv,
+        get_settings_dashboard_hero_tv,
+        set_settings_dashboard_hero_tv,
+        str
+    ),
+    bind!(
+        Profile,
+        dashboard_hero_movies,
+        get_settings_dashboard_hero_movies,
+        set_settings_dashboard_hero_movies,
+        str
+    ),
+    bind!(
+        Profile,
+        dashboard_hero_collections,
+        get_settings_dashboard_hero_collections,
+        set_settings_dashboard_hero_collections,
+        str
+    ),
+    bind!(
+        Profile,
+        dashboard_hero_music,
+        get_settings_dashboard_hero_music,
+        set_settings_dashboard_hero_music,
         str
     ),
     bind!(
@@ -4205,6 +4315,41 @@ mod tests {
         g.set_settings_device_is_pipewire(true);
         assert!(row_shown(AUD_ALSA_IRQ, &g));
         assert!(row_shown(VID_HWDEC, &g));
+    }
+
+    #[test]
+    fn every_dashboard_can_have_its_own_highlight() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = crate::MainWindow::new().unwrap();
+        let g = crate::AppState::get(&w);
+        let pick = |key: &str, value: &str| {
+            let c = choice(key).unwrap();
+            c.set(&g, c.index_of(value).unwrap());
+        };
+        let styles = || {
+            (0..5)
+                .map(|nav| g.invoke_hero_style(nav))
+                .collect::<Vec<_>>()
+        };
+        pick(UI_DASHBOARD_HERO, "background");
+        assert!(!row_shown(UI_DASHBOARD_HERO_MOVIES, &g));
+        // It starts as it was.
+        pick(UI_DASHBOARD_HERO, "each");
+        assert!(row_shown(UI_DASHBOARD_HERO_MOVIES, &g));
+        assert_eq!(styles(), ["background"; 5]);
+        pick(UI_DASHBOARD_HERO_MOVIES, "off");
+        pick(UI_DASHBOARD_HERO_MUSIC, "band");
+        let own = ["background", "background", "off", "background", "band"];
+        assert_eq!(styles(), own);
+        for (nav, style) in own.iter().enumerate() {
+            g.set_active_nav(nav as i32);
+            assert_eq!(g.get_hero_active(), *style != "off", "dashboard {nav}");
+        }
+        // One for all, and back: each has its own again.
+        pick(UI_DASHBOARD_HERO, "band");
+        assert_eq!(styles(), ["band"; 5]);
+        pick(UI_DASHBOARD_HERO, "each");
+        assert_eq!(styles(), own);
     }
 
     #[test]
