@@ -89,6 +89,7 @@ are bumped together as one step, not separately.
 ### Fixed
 - After a crash during playback, Fjord could keep the computer from going to
   sleep until you logged out. Now the block always ends together with Fjord.
+- At the bigger text sizes the on-screen keyboard cut off "Space" and "Done".
 - In a playlist with the same song twice, playing from the first one started at the
   last one, and everything between them was skipped.
 - The log file, and the system journal when Fjord is started from the desktop, were

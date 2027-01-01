@@ -21,6 +21,8 @@ component VirtualKeyboardKey inherits FocusGlow {
     // Optional persistent "toggled on" state (filled accent), separate from kb-focused
     // (the cursor). Default false — the PIN keys have none; QwertyKeyboard's Shift uses it.
     in property <bool> active: false;
+    // A word ("Space"): it stays in the key at every text size.
+    in property <bool> word: false;
     callback activated();
 
     width: 68px;
@@ -42,7 +44,7 @@ component VirtualKeyboardKey inherits FocusGlow {
     Text {
         text: root.label;
         color: root.active ? Theme.text-bright : (root.kb-focused ? Theme.accent : Theme.text);
-        font-size: Theme.fs-2xl * AppState.text-scale;
+        font-size: root.word ? min(Theme.fs-xl * AppState.text-scale, Theme.fs-2xl) : Theme.fs-2xl * AppState.text-scale;
         font-weight: 600;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -186,6 +188,7 @@ export component QwertyKeyboard inherits Rectangle {
             for col in AppState.onscreen-keyboard-row-lens[row]: VirtualKeyboardKey {
                 property <int> flat-idx: (row == 0 ? 0 : row == 1 ? row1-start : row == 2 ? row2-start : row3-start) + col;
                 label: root.display-label(row, col);
+                word: { let v = root.vals[row][col]; v == " " || v == "done" || v == "page-toggle" };
                 kb-focused: root.cursor == self.flat-idx;
                 // Shift shows its sticky state (checked against the RAW grid value, like handle-raw).
                 active: root.vals[row][col] == "shift" && root.shift-active;

@@ -23994,3 +23994,9 @@ screen code), and the logs of both machines. What came out, a commit each:
   only without that, or before the stop, is a song too late (`too_late`).
 - **A new HTTP client for every cover.** `fetch_cover` built one each time: it reads the system's certificates, and never uses a
   connection twice. One for all of them now (up to six covers are fetched at once, hundreds for a library's first grid).
+- **"Space" and "Done" cut off** on the on-screen keyboard at the Text sizes Extra large and Huge: the keys are 68px wide at every
+  size. Their words (and 123 / ABC) grow to 20px only; letters and symbols as before.
+
+Looked at and left: a 404 for a song right after a jump, once on each machine (the server names an address it has just taken
+back, then the right one within a second); "Music Assistant" shortened in the sidebar at the two biggest text sizes, where
+it's an entry of its own.
