@@ -6,7 +6,8 @@
 //   allowed        who may connect: the set server, else only addresses of a home network
 //   Player         the state behind status / currentsong, shared by the connections; execute = one command
 //   Changes        a counter per part (player, mixer, playlist): "idle" waits for one to move on
-//   serve / Lines  one connection: greeting, command lists, idle / noidle
+//   serve / Lines  one connection: greeting, command lists, idle / noidle; ends at a line that can't be
+//                  a command (a web page that sends a browser here)
 //   words          a command line's words, with MPD's quoting
 // ─────────────────────────────────────────────────────────────────────────────
 use std::net::{IpAddr, SocketAddr};
@@ -640,6 +641,12 @@ impl Lines {
         loop {
             if let Some(end) = self.buf.iter().position(|b| *b == b'\n') {
                 let line: Vec<u8> = self.buf.drain(..=end).collect();
+                // Every command begins like this, and no web request does: a page open in somebody's
+                // browser at home can send one here, with commands in the lines that follow.
+                ensure!(
+                    line[0].is_ascii_lowercase(),
+                    "that isn't an MPD client speaking"
+                );
                 return Ok(String::from_utf8_lossy(&line).trim().to_string());
             }
             ensure!(self.buf.len() <= LINE_MAX, "a line without an end");
@@ -858,6 +865,16 @@ mod tests {
         assert!(c.ask("status").await.contains(&"state: play".to_string()));
         assert_eq!(c.ask("stop").await, ["OK"]);
         assert_eq!(next().await, Command::Stop);
+
+        // A web page's request ends there, whatever comes after its first line.
+        let mut page = Client::connect(port).await;
+        page.send("POST / HTTP/1.1\r\nHost: x\r\n\r\nclear\nsetvol 99")
+            .await;
+        let mut answer = String::new();
+        let closed = page.0.read_to_string(&mut answer);
+        let closed = tokio::time::timeout(Duration::from_secs(5), closed).await;
+        assert!(closed.is_ok() && answer.is_empty(), "{answer}");
+        assert!(c.ask("status").await.contains(&"volume: 31".to_string()));
 
         // Lists, unknown commands, an idle given up.
         assert_eq!(

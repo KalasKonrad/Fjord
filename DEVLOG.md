@@ -4448,6 +4448,11 @@ server that answers 404, 500 or something that isn't a film: called each time wi
 so far, only where yt-dlp is installed. `PlayerConfig.ytdl` is off now, and `playback::start_trailer` turns it on for a YouTube link
 alone. Test: `only_a_trailer_goes_through_yt_dlp`.
 
+**A web page could speak to the MPD port.** The MPD link (new in 0.6.0, off by default) takes lines from the home network, or from the
+set server and this computer. It answered a line it didn't know with an error and read on, so a page open in any browser at home could
+send a `POST` to the port with `add http://…` and `play` in its body: Fjord would play that and change the volume. MPD itself hangs
+up at a line that doesn't begin with a small letter, for this reason; `mpd::Lines` does the same now (tested).
+
 Looked at and fine: the sign-in through Home Assistant (waits on 127.0.0.1 at an address only the server and the browser know),
 Music Assistant's token (encrypted in the config, sent to its own server only, no redirects followed), cover ids as file names, the
 mDNS reader, stream addresses (http(s) only), the web browser's address (http(s) only), 22 log files (no token in them), the
