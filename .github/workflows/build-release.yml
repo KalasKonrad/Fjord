@@ -65,7 +65,8 @@ jobs:
           cp LICENSE dist/fjord-bin/LICENSE
           cp -r assets dist/fjord-bin/assets
           echo "${{ steps.ver.outputs.version }}" > dist/fjord-bin/VERSION
-          tar -C dist -czf fjord-x86_64.tar.gz fjord-bin
+          # An archive names its files' owner: root, not the runner's user.
+          tar -C dist --owner=root:0 --group=root:0 -czf fjord-x86_64.tar.gz fjord-bin
 
       - name: Publish "nightly" release (moving tag, overwritten every push)
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
