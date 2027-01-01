@@ -91,6 +91,8 @@ are bumped together as one step, not separately.
   `yt-dlp` was installed, the player passed it the address, with your sign-in
   token in it. Other users of the same computer could have read it for that
   moment. `yt-dlp` is now only used for YouTube trailers.
+- The libraries Fjord is built with are updated where they had known security
+  holes.
 - After a crash during playback, Fjord could keep the computer from going to
   sleep until you logged out. Now the block always ends together with Fjord.
 - At the bigger text sizes the on-screen keyboard cut off "Space" and "Done".

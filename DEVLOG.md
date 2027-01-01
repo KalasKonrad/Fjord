@@ -4453,6 +4453,13 @@ set server and this computer. It answered a line it didn't know with an error an
 send a `POST` to the port with `add http://…` and `play` in its body: Fjord would play that and change the volume. MPD itself hangs
 up at a line that doesn't begin with a small letter, for this reason; `mpd::Lines` does the same now (tested).
 
+**Libraries.** `cargo audit`: 13 holes, 11 of them new since 0.5.0. Updated, only what was named and what it needs: serde_json 1.0.158, url 2.5.9, zbus 5.19.3
+(zvariant 5.15.3), rustls-webpki 0.103.17, pulldown-cmark 0.13.6, tokio 1.55.1, rustix 1.1.7, and five that were withdrawn.
+What could reach Fjord: another program of the same user could cut its D-Bus connection or use up its memory (zbus: media keys, the
+sleep block). Not reachable: serde_json's (needs a feature that's off), url's (`origin()` isn't called), pulldown-cmark's (an
+option that's off); rustls isn't in the Linux build. Left: quick-xml 0.39.4, as before (Slint's accessibility part, reads only files that
+come with it). zbus renamed `Builder::unix_stream`, which the tests use.
+
 Looked at and fine: the sign-in through Home Assistant (waits on 127.0.0.1 at an address only the server and the browser know),
 Music Assistant's token (encrypted in the config, sent to its own server only, no redirects followed), cover ids as file names, the
 mDNS reader, stream addresses (http(s) only), the web browser's address (http(s) only), 22 log files (no token in them), the

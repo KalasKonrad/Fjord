@@ -48,6 +48,7 @@ Version history: [CHANGELOG.md](CHANGELOG.md) (git tags `v0.1.0`–`v0.5.4`). Im
 - [ ] **No sleep block left behind (2027-01-01).** While a film plays, `systemd-inhibit --list` has a line for Fjord (idle:sleep, Playback), and it's gone after Stop. The same with a song. Play again and end Fjord with `kill -9`: the line is gone at once. HTPC: the screen and the machine stay on through a whole film and an hour of music, as before.
 - [ ] **A playlist with a song twice (2027-01-01).** One from Jellyfin and one from Spotify or Music Assistant: Enter on the first of the two plays on with the song below it, Enter on the second with the one below that.
 - [ ] **Trailers still play (2027-01-01).** A film's Watch Trailer, on its page in the library and in Discover: the YouTube trailer plays as before.
+- [ ] **Media keys and sleep after the library update (2027-01-01).** HTPC: the desktop's media widget or a media key pauses and goes on; the screen stays on during a film and during music.
 - [ ] **Another song right after Stop (2027-01-01).** While Music Assistant's music plays: Stop, and at once Enter on another song: it plays.
 
 ### 0.5.4

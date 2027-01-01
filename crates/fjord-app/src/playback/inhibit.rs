@@ -227,14 +227,14 @@ mod tests {
         let (a, b) = UnixStream::pair().unwrap();
         let (locks, asked) = std::sync::mpsc::channel();
         let server = std::thread::spawn(move || -> zbus::Result<Connection> {
-            let server = Builder::unix_stream(a)
+            let server = Builder::async_io_unix_stream(a)
                 .server(zbus::Guid::generate())?
                 .p2p();
             server
                 .serve_at("/org/freedesktop/login1", Logind(locks))?
                 .build()
         });
-        let bus = Builder::unix_stream(b).p2p().build().unwrap();
+        let bus = Builder::async_io_unix_stream(b).p2p().build().unwrap();
         let _server = server.join().unwrap().unwrap();
 
         let lock = take_sleep_lock(&bus).unwrap();

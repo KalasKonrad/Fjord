@@ -546,7 +546,7 @@ mod tests {
         let server = std::thread::spawn({
             let state = Arc::clone(&state);
             move || {
-                zbus::blocking::connection::Builder::unix_stream(a)
+                zbus::blocking::connection::Builder::async_io_unix_stream(a)
                     .server(guid)
                     .unwrap()
                     .p2p()
@@ -558,7 +558,7 @@ mod tests {
                     .unwrap()
             }
         });
-        let client = zbus::blocking::connection::Builder::unix_stream(b)
+        let client = zbus::blocking::connection::Builder::async_io_unix_stream(b)
             .p2p()
             .build()
             .unwrap();

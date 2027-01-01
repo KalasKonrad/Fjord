@@ -398,7 +398,7 @@ every commit.
 
 ## Releasing
 `main` only receives releases; work happens on `release-X.Y.Z` (the next version), branched from `main`.
-1. On the branch: `workspace.package.version` X.Y.Z-nightly → X.Y.Z (+ Cargo.lock); CHANGELOG `[Unreleased]` → a short
+1. `cargo audit` first: update what has a fix, note in DEVLOG.md what stays and why. On the branch: `workspace.package.version` X.Y.Z-nightly → X.Y.Z (+ Cargo.lock); CHANGELOG `[Unreleased]` → a short
    `[X.Y.Z] — <date>` section (New / Improved / Fixed) + a fresh empty `[Unreleased]`.
 2. Merge into `main`, tag `vX.Y.Z` (annotated) on main, push both (ask first). CI publishes the release
    "Fjord vX.Y.Z" with the tarball and that CHANGELOG section (the run fails without it).
