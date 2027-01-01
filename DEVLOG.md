@@ -24168,6 +24168,14 @@ ended under the header.
   have the page's margins.
 - Looked at in rendered pictures: every page, night blue and light, 1080p and 1280x720 with huge text. Not live-tested.
 
+### Settings: "Profile" said once (2027-01-01, branch `release-0.6.0`)
+
+15 rows said it twice, as the tag after the title and as "— saved for this profile" in the description, and in three sections every row had
+the tag. Now the endings are gone, and a section whose every row is per profile says so in its first line (`SectionIntro`) instead of by
+tags: `AppState.settings-section-per-profile` names them (Playback, Subtitles & language, Interface). The rows keep `per-profile: true`; a
+test compares the two, so a device-wide row added to one of them fails it. Music is mixed and keeps its tags. The texts of "Copy settings
+from…" name the sections now; they listed a few settings from when there were only those. Looked at in rendered pictures, not live-tested.
+
 ### The player's controls (2027-01-01, branch `release-0.6.0`)
 
 Before: eleven accent-filled buttons in a row, Stop in red, and the title at 13 px above them.

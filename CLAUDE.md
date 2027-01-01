@@ -198,7 +198,7 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
   fonts, regions…) stay `is_dynamic_dropdown`.
 - A setting mirrored between config and a `settings-*` window property is one `bind!` line: `settings::DEVICE_BINDS`
   (DeviceConfig) or `settings::PROFILE_BINDS` (ProfileSettings — exactly the rows tagged `per-profile: true`, the "Profile"
-  tag, which "Copy settings from…" copies; not the account rows in Profiles or Integrations' Seerr connection). Load,
+  tag — or, where a whole section is, its `settings-section-per-profile` line —, which "Copy settings from…" copies; not the account rows in Profiles or Integrations' Seerr connection). Load,
   store and copy come from it (a round-trip test through a real window checks them); an on/off row is a `TOGGLES` entry.
 
 ### UI models

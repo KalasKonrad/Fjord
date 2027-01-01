@@ -45,6 +45,7 @@
 //                         float-card-active / bar-focus + bar-focused(n) / float-focused(n) (a bottom bar has
 //                         the keys — keys/global.rs; everything else's focus is hidden meanwhile)
 //                         settings-focused (string key, "" = left pane), settings-section ("" = sidebar),
+//                         settings-section-per-profile(section) (every row in it is the profile's own),
 //                         settings-focused-visual-index (scroll-to-view only)
 //   Server info           server-url (+ server-unencrypted), server-name, server-version, client-version
 //   Library grid          library-cols (page-cols: the item pages')/-query/-header-focused/-sort (0-4)/-filter-unwatched/-filter-favorites/
@@ -843,6 +844,11 @@ export global AppState {
     // doc. "" = nothing focused.
     in-out property <string> settings-focused: "";   // "" = left pane focus, else the focused row's stable key
     in-out property <string> settings-section: "";   // "" = sidebar, else the selected section's stable key
+    // The sections where every row is saved per profile: said once at the top (SectionIntro) instead
+    // of a "Profile" tag on each row. A test checks them against the rows.
+    public pure function settings-section-per-profile(section: string) -> bool {
+        return section == "playback" || section == "language" || section == "ui";
+    }
     // Whether a Settings row is shown — every row condition, once: settings.slint mounts each
     // conditional row (and the S/PDIF group, by its first row) with this, settings.rs's keyboard
     // list asks it too (row_shown). A key not named here is always shown. A test checks that the

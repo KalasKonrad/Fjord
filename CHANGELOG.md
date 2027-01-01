@@ -106,6 +106,8 @@ are bumped together as one step, not separately.
   Stop isn't red any more. The same in "Up Next", "Skip" and Sync.
 - The mini player and the desktop's media controls name the show too when an
   episode was started from its own page.
+- **Settings are calmer to read.** Playback, Subtitles & language and Interface say
+  once, at the top, that each profile has its own, instead of on every row.
 - **Searching your libraries is more forgiving.** The words can be in any order and
   come from the title, the artist and the album together ("song artist"),
   accents, signs and small slips don't matter ("dejavu", "acdc", a letter wrong

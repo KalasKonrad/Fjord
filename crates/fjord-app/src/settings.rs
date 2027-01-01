@@ -4237,6 +4237,30 @@ mod tests {
     }
 
     #[test]
+    fn a_section_says_it_is_per_profile_only_when_every_row_is() {
+        // AppState.settings-section-per-profile hides the rows' "Profile" tag and says it once for
+        // the section, so it may name only sections whose every row is `per-profile: true` — and all
+        // of those.
+        i_slint_backend_testing::init_no_event_loop();
+        let window = crate::MainWindow::new().unwrap();
+        let g = crate::AppState::get(&window);
+        let slint = include_str!("../ui/settings.slint");
+        let marker = "AppState.settings-section == \"";
+        for (section, _) in SECTION_ROWS {
+            let start = slint.find(&format!("{marker}{section}\"")).unwrap();
+            let rest = &slint[start + marker.len()..];
+            let block = &rest[..rest.find(marker).unwrap_or(rest.len())];
+            let rows = block.matches("SettingsRow {").count();
+            let tagged = block.matches("per-profile: true;").count();
+            assert_eq!(
+                g.invoke_settings_section_per_profile((*section).into()),
+                rows > 0 && rows == tagged,
+                "section {section}: {tagged} of {rows} rows are per profile"
+            );
+        }
+    }
+
+    #[test]
     fn settings_rows_are_gated_only_by_settings_row_shown() {
         // Every conditional row (or row group) in settings.slint is mounted by
         // `AppState.settings-row-shown("<its first row>")` — no condition of its own — and the

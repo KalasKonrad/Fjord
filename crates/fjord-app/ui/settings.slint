@@ -10,7 +10,8 @@
 //                    by task (0.5.1, again 0.5.2: a row that only applies under another setting sits
 //                    right below it; row keys keep their old prefixes); each section opens with a
 //                    SectionIntro line and splits into SectionHeader groups; rows saved per profile
-//                    carry `per-profile: true` (the "Profile" tag); fixed-choice dropdowns are
+//                    carry `per-profile: true` (the "Profile" tag — in a section where every row
+//                    does, its SectionIntro says it once instead); fixed-choice dropdowns are
 //                    `choice: true; value: AppState.settings-…;` (options/labels: settings.rs CHOICES):
 //       Playback     SKIPPING intro/recap/preview/commercial modes (+ secs for ask-timed), credits
 //                    mode (+ secs), skip-fade ms; CONTROLS seek steps, hide controls after;
@@ -1153,7 +1154,7 @@ export component SettingsScreen inherits Rectangle {
                             value: AppState.settings-screensaver-mins;
                             per-profile: true;
                             title: "Screensaver while music plays";
-                            subtitle: "Turn the picture black after this long without a key press or mouse movement; the TV stays on — saved for this profile";
+                            subtitle: "Turn the picture black after this long without a key press or mouse movement; the TV stays on";
                         }
                     }
 
@@ -1175,7 +1176,7 @@ export component SettingsScreen inherits Rectangle {
                             value: AppState.settings-theme;
                             per-profile: true;
                             title: "Theme";
-                            subtitle: "Dark gray is Fjord's look before 0.5.3. The player and Now Playing stay dark in the light theme — saved for this profile";
+                            subtitle: "Dark gray is Fjord's look before 0.5.3. The player and Now Playing stay dark in the light theme";
                         }
 
                         SettingsRow {
@@ -1184,7 +1185,7 @@ export component SettingsScreen inherits Rectangle {
                             value: AppState.settings-accent-color;
                             per-profile: true;
                             title: "Accent color";
-                            subtitle: "Color of buttons, progress bars and the selected tab. From the theme: turquoise, or blue with Dark gray — saved for this profile";
+                            subtitle: "Color of buttons, progress bars and the selected tab. From the theme: turquoise, or blue with Dark gray";
                         }
 
                         SettingsRow {
@@ -1193,7 +1194,7 @@ export component SettingsScreen inherits Rectangle {
                             value: AppState.settings-text-size;
                             per-profile: true;
                             title: "Text size";
-                            subtitle: "Size of the text everywhere — menus, cards, settings, the player — saved for this profile";
+                            subtitle: "Size of the text everywhere — menus, cards, settings, the player";
                         }
 
                         // Text font (dynamic dropdown, same shape as Audio output
@@ -1211,14 +1212,13 @@ export component SettingsScreen inherits Rectangle {
                             }
                         }
 
-                        // Poster card size — per profile, unlike the rows below.
-                    SettingsRow {
+                        SettingsRow {
                             key: "ui.card_size";
                             choice: true;
                             value: AppState.settings-card-size;
                             per-profile: true;
                             title: "Card size";
-                            subtitle: "Size of the poster cards on every screen (dashboards, libraries, Discover) — saved for this profile";
+                            subtitle: "Size of the poster cards on every screen (dashboards, libraries, Discover)";
                         }
 
                         SectionHeader {
@@ -1231,7 +1231,7 @@ export component SettingsScreen inherits Rectangle {
                             value: AppState.settings-dashboard-hero;
                             per-profile: true;
                             title: "Dashboard highlight";
-                            subtitle: "The selected item's picture and story, above the rows or behind them; each dashboard can have its own — saved for this profile";
+                            subtitle: "The selected item's picture and story, above the rows or behind them; each dashboard can have its own";
                         }
 
                         if AppState.settings-row-shown("ui.dashboard_hero_home"): SettingsRow {
@@ -1288,7 +1288,7 @@ export component SettingsScreen inherits Rectangle {
                             key: "ui.dashboard_rows";
                             per-profile: true;
                             title: "Dashboard rows";
-                            subtitle: "Choose which rows each dashboard shows, and in what order — saved for this profile";
+                            subtitle: "Choose which rows each dashboard shows, and in what order";
                             FjordButton {
                                 width: 100px * AppState.text-scale;
                                 text: "Edit…";
@@ -1302,7 +1302,7 @@ export component SettingsScreen inherits Rectangle {
                             value: AppState.settings-library-source;
                             per-profile: true;
                             title: "Library shows";
-                            subtitle: "What's under Library in the sidebar: Fjord's four grids of everything of a kind, or the server's own libraries in its order — saved for this profile";
+                            subtitle: "What's under Library in the sidebar: Fjord's four grids of everything of a kind, or the server's own libraries in its order";
                         }
 
                         SectionHeader {
@@ -1315,7 +1315,7 @@ export component SettingsScreen inherits Rectangle {
                             value: AppState.settings-focus-color;
                             per-profile: true;
                             title: "Focus ring color";
-                            subtitle: "Color of the ring around whatever is selected — saved for this profile";
+                            subtitle: "Color of the ring around whatever is selected";
                         }
 
                         SettingsRow {
@@ -1324,7 +1324,7 @@ export component SettingsScreen inherits Rectangle {
                             value: AppState.settings-focus-width;
                             per-profile: true;
                             title: "Focus ring thickness";
-                            subtitle: "How thick the ring around the selected item is — saved for this profile";
+                            subtitle: "How thick the ring around the selected item is";
                         }
 
                         SettingsRow {
@@ -1333,7 +1333,7 @@ export component SettingsScreen inherits Rectangle {
                             value: AppState.settings-focus-style;
                             per-profile: true;
                             title: "Focus ring style";
-                            subtitle: "A line around the selected item, a soft glow, or both — saved for this profile";
+                            subtitle: "A line around the selected item, a soft glow, or both";
                         }
 
                         if AppState.settings-row-shown("ui.focus_glow"): SettingsRow {
@@ -1342,7 +1342,7 @@ export component SettingsScreen inherits Rectangle {
                             value: AppState.settings-focus-glow;
                             per-profile: true;
                             title: "Focus glow strength";
-                            subtitle: "How far the glow reaches around the selected item — saved for this profile";
+                            subtitle: "How far the glow reaches around the selected item";
                         }
 
                         if AppState.settings-row-shown("ui.focus_glow_on"): SettingsRow {
@@ -1351,7 +1351,7 @@ export component SettingsScreen inherits Rectangle {
                             value: AppState.settings-focus-glow-on;
                             per-profile: true;
                             title: "Glow on";
-                            subtitle: "Pictures and buttons only, also the sidebar, or every row, field and menu too — saved for this profile";
+                            subtitle: "Pictures and buttons only, also the sidebar, or every row, field and menu too";
                         }
 
                         SettingsRow {
@@ -1360,7 +1360,7 @@ export component SettingsScreen inherits Rectangle {
                             value: AppState.settings-focus-opacity;
                             per-profile: true;
                             title: "Focus ring transparency";
-                            subtitle: "Solid, or see-through so the ring is softer — saved for this profile";
+                            subtitle: "Solid, or see-through so the ring is softer";
                         }
 
                         SettingsRow {
@@ -1369,7 +1369,7 @@ export component SettingsScreen inherits Rectangle {
                             value: AppState.settings-focus-zoom;
                             per-profile: true;
                             title: "Zoom on the selected picture";
-                            subtitle: "How much a selected poster, cover, photo or profile tile grows — saved for this profile";
+                            subtitle: "How much a selected poster, cover, photo or profile tile grows";
                         }
 
                         SectionHeader {
@@ -1526,13 +1526,13 @@ export component SettingsScreen inherits Rectangle {
                             }
                         }
 
-                        // Copy settings from another profile on this device: only the rows tagged "Profile"
+                        // Copy settings from another profile on this device: only the `per-profile: true` rows
                         // (ProfileSettings::copy_settings_from); no PIN — these are local preferences. Picking a
                         // profile opens the confirm dialog at the bottom of this file.
                     if AppState.settings-row-shown("profiles.copy_settings"): SettingsRow {
                             key: "profiles.copy_settings";
                             title: "Copy settings from…";
-                            subtitle: "Replace this profile's settings tagged Profile with another profile's — sign-in and Seerr stay";
+                            subtitle: "Replace this profile's own settings with another profile's — sign-in and Seerr stay";
                             SettingsDropdown {
                                 opened => { AppState.settings-row-focused("profiles.copy_settings"); }
                                 model <=> AppState.settings-copy-sources-display;
@@ -2517,7 +2517,7 @@ export component SettingsScreen inherits Rectangle {
     // settings.rs's dispatch_settings, like Disconnect Seerr below.
     if AppState.show-copy-settings-confirm: ConfirmDialog {
         title: "Copy Settings from " + AppState.copy-settings-source-label + "?";
-        message: "Replaces this profile's subtitle, audio language, skip, trailer, Now Playing and card size settings (the ones tagged Profile). Sign-in, Seerr and this device's settings stay as they are.";
+        message: "Replaces this profile's own settings: Playback, Subtitles & language, Interface, and the ones tagged Profile under Music. Sign-in, Seerr and this device's settings stay as they are.";
         confirm-label: "Copy";
         focused: AppState.copy-settings-confirm-focused;
         confirmed => {

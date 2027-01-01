@@ -1,5 +1,6 @@
 // ── fjord-app · settings_widgets.slint ───────────────────────────────────────
-//   ToggleSwitch / SectionHeader / SectionIntro (a section's one-line description) /
+//   ToggleSwitch / SectionHeader / SectionIntro (a section's one-line description, and that each
+//                      profile has its own when the whole section is) /
 //   SettingsDropdown / SettingsRow (key = settings.rs row key;
 //                      `choice: true` + `value` = a fixed-choice row: its dropdown comes from
 //                      settings.rs CHOICES via AppState.setting-options/-label/-choose; grayed —
@@ -195,7 +196,9 @@ export component SectionIntro inherits VerticalLayout {
     in property <string> text;
     padding-bottom: Theme.sp-xs;
     Text {
-        text: root.text;
+        text: AppState.settings-section-per-profile(AppState.settings-section)
+            ? root.text + " Each profile has its own."
+            : root.text;
         color: Theme.text-muted;
         font-size: Theme.fs-md * AppState.text-scale;
         wrap: word-wrap;
@@ -214,8 +217,9 @@ export component SettingsRow inherits Rectangle {
     in property <string> title;
     in property <string> subtitle;
     in property <bool> indent:   false;
-    // Saved per profile (not for the whole device): shows a small "Profile" tag after the title.
-    // These are exactly the settings "Copy settings from…" copies.
+    // Saved per profile (not for the whole device): shows a small "Profile" tag after the title,
+    // unless the whole section is (then its SectionIntro says it). These are exactly the settings
+    // "Copy settings from…" copies.
     in property <bool> per-profile: false;
     // A fixed-choice setting (settings.rs CHOICES): the row draws its own dropdown from that table —
     // `value` is the stored value (an AppState.settings-… property); a pick saves through Rust.
@@ -276,7 +280,7 @@ export component SettingsRow inherits Rectangle {
                     font-size: Theme.fs-base * AppState.text-scale;
                 }
 
-                if root.per-profile: VerticalLayout {
+                if root.per-profile && !AppState.settings-section-per-profile(AppState.settings-section): VerticalLayout {
                     alignment: center;
                     Rectangle {
                         width: profile-tag.preferred-width + 12px;
