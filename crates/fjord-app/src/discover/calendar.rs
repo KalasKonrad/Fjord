@@ -1,627 +1,722 @@
 // ── fjord-app · discover/calendar.rs ─────────────────────────────────────────
-//   release_dates_for_region / calendar_kind_for_release_type  MovieDetails releases → deduped
-//                              (type, date) pairs for types 3/4/5 (Seerr's own frontend filter)
-//                              → CalendarEntryKind (Theatrical/Digital/Physical)
-//   build_calendar_entries     Coming Up data: watchlist ∪ known requests (take 20) + ongoing local
-//                              series (own cap), detail-fetched (bounded), future dates only, sorted
-//                              soonest-first; rerun after every watchlist/request change and right
-//                              after ensure_discover_landing fills discover_known_requests
-//   push_coming_up_row         → discover-coming-up (preview cap + a "Full Calendar" sentinel card) and
-//                              the sentinel-free -mixed/-movies/-tv dashboard models, via
-//                              apply_cards_preserving_identity; CardItems built only inside
-//                              invoke_from_event_loop (it's called from a Tokio task)
-//   calendar_entry_to_card     CalendarEntry → CardItem, shared by those 4 models
-//   fetch_coming_up_posters    patches posters into the committed row (by index, same cap/order) and
-//                              the dashboard models (by id + item_type)
-//   calendar_grid_dims / push_calendar_view / calendar_day_entries  month grid (Sunday-first):
-//                              blanks + day count; one CardItem per day (title = day, count, first
-//                              entry's title); a day's entries for the popup
-//   handle_key_calendar / open_calendar_day_popup / handle_key_calendar_day_popup  CalendarScreen keys:
-//                              header row (Back/Prev/Next, Left/Right move, Confirm activates) or the
-//                              day grid (Left/Right past Sunday/Saturday change month; Confirm →
-//                              calendar-day-selected, the same callback as the mouse); popup: Up/Down,
-//                              Confirm opens the entry, Back closes the popup
+//   The calendar page (calendar.slint): a month of days with pictures, and beside it what comes out
+//   on the selected day and after it. Its releases are FjordState.discover_calendar_entries
+//   (coming_up.rs).
+//   week_start / week_start_of   the week's first day, from the system's locale (LC_ALL, LC_TIME, LANG)
+//   month_days                   the days a month's page shows: whole weeks, the neighbours' days too
+//   agenda                       the releases beside the month: the day's, then the following ones
+//                                with a heading per day
+//   day_note                     "Tomorrow · 2 releases"
+//   push_calendar_view           the page for the selected day (calendar-year/-month/-day): title,
+//                                day names, calendar-cells, calendar-rows. Changes only what differs
+//                                (sync_model), so a picture that arrives doesn't rebuild the month
+//   select_day / move_days       another day, also in another month
+//   open_calendar                from Coming Up's last card: today, then a fresh build
+//   load_calendar_pictures       a wide picture (days) and a poster (list) per title, nearest first;
+//                                kept in PICTURES (UI thread) until forget_calendar_pictures
+//   handle_key_calendar          keys: 0 the buttons, 1 the days (Left/Right a day, Up/Down a week,
+//                                through the months), 2 the list. OK on a day with one release opens
+//                                it, else goes to the list; Back: list → days → closed
 // ─────────────────────────────────────────────────────────────────────────────
 use super::*;
+use crate::{CalendarCell, CalendarRow};
+use chrono::{Datelike, Days, NaiveDate, Weekday};
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 
-/// `MovieDetails.releases` -> deduped-by-type `(type, date)` pairs for
-/// `type` in {3=Theatrical, 4=Digital, 5=Physical} — mirrors Seerr's own
-/// frontend filter exactly (`src/components/MovieDetails/index.tsx`:
-/// `releases?.filter((r) => r.type > 2 && r.type < 6)`, `uniqBy(..., 'type')`).
-/// TV has no equivalent (Watchlist + Release Calendar, 2026-07-18).
-fn release_dates_for_region(
-    releases: &fjord_seerr::ReleaseDatesResult,
-    region: &str,
-) -> Vec<(i32, String)> {
-    let Some(entries) = releases
-        .results
+const ZONE_BUTTONS: i32 = 0;
+const ZONE_DAYS: i32 = 1;
+const ZONE_LIST: i32 = 2;
+const BUTTON_BACK: i32 = 0;
+const BUTTON_PREV: i32 = 1;
+const BUTTON_NEXT: i32 = 2;
+const BUTTON_TODAY: i32 = 3;
+
+/// The list shows all of the selected day's releases, then the following up to this many.
+const LIST_LEN: usize = 14;
+
+/// Width of a TMDB picture that fills a day.
+const TMDB_WIDE_BASE: &str = "https://image.tmdb.org/t/p/w780";
+
+fn today() -> NaiveDate {
+    chrono::Local::now().date_naive()
+}
+
+fn week_start() -> Weekday {
+    let locale = ["LC_ALL", "LC_TIME", "LANG"]
         .iter()
-        .find(|r| r.iso_3166_1 == region)
-        .map(|r| &r.release_dates)
-    else {
+        .filter_map(|name| std::env::var(name).ok())
+        .find(|value| !value.is_empty());
+    week_start_of(&locale.unwrap_or_default())
+}
+
+/// CLDR's first day of the week for the locale's country ("sv_SE.UTF-8"): Monday in most of the
+/// world, also without a country.
+fn week_start_of(locale: &str) -> Weekday {
+    const SUNDAY: &str = "AG AS BD BR BS BT BW BZ CA CO DM DO ET GT GU HK HN ID IL IN JM JP KE KH KR \
+                          LA MH MM MO MT MX MZ NI NP PA PE PH PK PR PT PY SA SG SV TH TT TW UM US VE \
+                          VI WS YE ZA ZW";
+    const SATURDAY: &str = "AE AF BH DJ DZ EG IQ IR JO KW LY OM QA SD SY";
+    let name = locale.split(['.', '@']).next().unwrap_or_default();
+    let country = name.split('_').nth(1).unwrap_or_default();
+    if country.is_empty() {
+        Weekday::Mon
+    } else if SUNDAY.split_whitespace().any(|c| c == country) {
+        Weekday::Sun
+    } else if SATURDAY.split_whitespace().any(|c| c == country) {
+        Weekday::Sat
+    } else {
+        Weekday::Mon
+    }
+}
+
+/// The days shown for a month: from the `start` on or before the 1st, whole weeks.
+fn month_days(year: i32, month: u32, start: Weekday) -> Vec<NaiveDate> {
+    let Some(first) = NaiveDate::from_ymd_opt(year, month, 1) else {
         return Vec::new();
     };
-    let mut seen = std::collections::HashSet::new();
-    entries
-        .iter()
-        .filter(|e| (3..6).contains(&e.release_type))
-        .filter(|e| seen.insert(e.release_type))
-        .map(|e| (e.release_type, e.release_date.clone()))
+    let lead = (7 + first.weekday().num_days_from_monday() - start.num_days_from_monday()) % 7;
+    let Some(from) = first.checked_sub_days(Days::new(lead.into())) else {
+        return Vec::new();
+    };
+    from.iter_weeks()
+        .take_while(|week| *week <= first || (week.year(), week.month()) == (year, month))
+        .flat_map(|week| week.iter_days().take(7))
         .collect()
 }
 
-fn calendar_kind_for_release_type(t: i32) -> CalendarEntryKind {
-    match t {
-        3 => CalendarEntryKind::Theatrical,
-        4 => CalendarEntryKind::Digital,
-        _ => CalendarEntryKind::Physical,
-    }
+/// The list beside the month: a row is a release, or the heading of a later day.
+#[derive(Debug, PartialEq)]
+enum Line<'a> {
+    Day(NaiveDate),
+    Release(&'a CalendarEntry),
 }
 
-/// The "Coming Up" row's data: every id in `discover_watchlist_ids` ∪
-/// `discover_known_requests` (already the requested-not-available set — no second
-/// `GET /request`), capped at 20 CANDIDATES (dates are only known after the detail
-/// fetch, so the cap bounds fetches; the final list is sorted by date). Bounded
-/// concurrency like `fetch_requested_row`. A movie contributes up to 3 entries
-/// (Theatrical/Digital/Physical with a future date), a series at most 1
-/// (`next_episode_to_air`). Past dates are left out.
-pub(crate) async fn build_calendar_entries(state: Arc<Mutex<FjordState>>, ww: Weak<MainWindow>) {
-    let Some(client) = state.lock().unwrap().seerr_client.clone() else {
-        return;
-    };
-    // `on_watchlist` per candidate: `push_coming_up_row` builds its cards with defaults,
-    // and every rebuild replaces the model — without this, an item that just got
-    // watchlisted (and appears here because of its upcoming date) would show as not on
-    // the watchlist.
-    let candidates: Vec<(&'static str, String, bool)> = {
-        let s = state.lock().unwrap();
-        let watchlist_ids = &s.discover_watchlist_ids;
-        let mut ids: std::collections::HashSet<(&'static str, String)> = watchlist_ids.clone();
-        ids.extend(s.discover_known_requests.keys().cloned());
-        let mut candidates: Vec<(&'static str, String, bool)> = ids
-            .into_iter()
-            .take(20)
-            .map(|k| {
-                let on_watchlist = watchlist_ids.contains(&k);
-                (k.0, k.1, on_watchlist)
-            })
-            .collect();
-
-        // Third candidate source: ongoing series in the local library, even without a Seerr
-        // watchlist/request. Added AFTER the watchlist ∪ requests take(20) (not folded into
-        // that set), so hash-set order can't push watchlist/request candidates out. Its cap is
-        // a safety valve; the real cost is bounded by the Semaphore(6) below.
-        const ONGOING_CAP: usize = 50;
-        let mut seen: std::collections::HashSet<(&'static str, String)> = candidates
-            .iter()
-            .map(|(t, id, _)| (*t, id.clone()))
-            .collect();
-        let mut ongoing_added = 0usize;
-        for item in &s.all_series {
-            if ongoing_added >= ONGOING_CAP {
+fn agenda(entries: &[CalendarEntry], day: NaiveDate) -> Vec<Line<'_>> {
+    let mut lines = Vec::new();
+    let mut shown = day;
+    for (i, e) in entries.iter().filter(|e| e.date >= day).enumerate() {
+        if e.date != shown {
+            if i >= LIST_LEN {
                 break;
             }
-            if item.status.as_deref() != Some("Continuing") {
-                continue;
-            }
-            let Some(tmdb_id) = item.provider_ids.get("Tmdb") else {
-                continue;
-            };
-            let key = ("DiscoverTv", tmdb_id.clone());
-            if !seen.insert(key.clone()) {
-                continue;
-            }
-            candidates.push(("DiscoverTv", tmdb_id.clone(), watchlist_ids.contains(&key)));
-            ongoing_added += 1;
+            shown = e.date;
+            lines.push(Line::Day(e.date));
         }
-        debug!(
-            "build_calendar_entries: {ongoing_added} ongoing series added ({} candidate(s) total)",
-            candidates.len()
-        );
-        candidates
+        lines.push(Line::Release(e));
+    }
+    lines
+}
+
+fn day_name(day: NaiveDate, today: NaiveDate) -> String {
+    let format = if day.year() == today.year() {
+        "%A, %B %-d"
+    } else {
+        "%A, %B %-d, %Y"
     };
-    if candidates.is_empty() {
-        state.lock().unwrap().discover_calendar_entries.clear();
-        push_coming_up_row(&ww, &state, &client, &[]);
+    day.format(format).to_string()
+}
+
+fn day_note(day: NaiveDate, today: NaiveDate, releases: usize) -> String {
+    let when = match (day - today).num_days() {
+        0 => "Today".to_string(),
+        1 => "Tomorrow".to_string(),
+        -1 => "Yesterday".to_string(),
+        n if n > 0 => format!("In {n} days"),
+        n => format!("{} days ago", -n),
+    };
+    match releases {
+        0 => format!("{when} · No releases"),
+        n => format!(
+            "{when} · {}",
+            crate::plural(n as u64, "release", "releases")
+        ),
+    }
+}
+
+// ── Pictures ─────────────────────────────────────────────────────────────────
+
+/// A title's two pictures, by their cache names: "movie-1-wide" for a day, "movie-1" (the one the
+/// Coming Up cards use) for the list.
+fn picture_names(e: &CalendarEntry) -> [String; 2] {
+    let kind = if e.item_type == "DiscoverMovie" {
+        "movie"
+    } else {
+        "tv"
+    };
+    [
+        format!("{kind}-{}-wide", e.tmdb_id),
+        format!("{kind}-{}", e.tmdb_id),
+    ]
+}
+
+thread_local! {
+    /// The UI thread's pictures: None while it's on its way. (slint::Image can't leave that thread,
+    /// and one handle per picture keeps its texture.)
+    static PICTURES: RefCell<HashMap<String, Option<slint::Image>>> = RefCell::default();
+}
+
+fn picture(name: &str) -> Option<slint::Image> {
+    PICTURES.with_borrow(|p| p.get(name).cloned().flatten())
+}
+
+/// For the next session (session.rs).
+pub(crate) fn forget_calendar_pictures() {
+    PICTURES.with_borrow_mut(HashMap::clear);
+}
+
+/// Fetches the pictures the calendar's titles lack, the nearest to today first. UI thread.
+pub(crate) fn load_calendar_pictures(
+    state: &Arc<Mutex<FjordState>>,
+    ww: &Weak<MainWindow>,
+    rt: &tokio::runtime::Handle,
+) {
+    let today = today();
+    let (client, mut entries) = {
+        let s = state.lock().unwrap();
+        let Some(client) = s.seerr_client.clone() else {
+            return;
+        };
+        (client, s.discover_calendar_entries.clone())
+    };
+    entries.sort_by_key(|e| (e.date - today).num_days().abs());
+    let mut jobs: Vec<(String, &'static str, String, u32)> = Vec::new();
+    PICTURES.with_borrow_mut(|pictures| {
+        let names: HashSet<String> = entries.iter().flat_map(picture_names).collect();
+        pictures.retain(|name, _| names.contains(name));
+        for e in entries {
+            let [wide, poster] = picture_names(&e);
+            for (name, base, path, size) in [
+                (wide, TMDB_WIDE_BASE, e.backdrop_path, 512),
+                (poster, TMDB_POSTER_BASE, e.poster_path, 300),
+            ] {
+                if let Some(path) = path
+                    && !pictures.contains_key(&name)
+                {
+                    pictures.insert(name.clone(), None);
+                    jobs.push((name, base, path, size));
+                }
+            }
+        }
+    });
+    if jobs.is_empty() {
         return;
     }
-    let today = chrono::Local::now().date_naive();
-    let region = resolve_discover_region(&client, &state).await;
-
-    let sem = Arc::new(tokio::sync::Semaphore::new(6));
-    let mut set: tokio::task::JoinSet<Vec<CalendarEntry>> = tokio::task::JoinSet::new();
-    for (item_type, tmdb_id_str, on_watchlist) in candidates {
-        let Ok(tmdb_id) = tmdb_id_str.parse::<i64>() else {
-            continue;
-        };
-        let client = client.clone();
-        let sem = Arc::clone(&sem);
-        let region = region.clone();
-        set.spawn(async move {
-            let _permit = sem.acquire_owned().await.ok();
-            let mut entries = Vec::new();
-            if item_type == "DiscoverMovie" {
-                let d = match client.get_movie(tmdb_id).await {
-                    Ok(d) => d,
-                    Err(e) => {
-                        warn!("build_calendar_entries get_movie({tmdb_id}): {e:#}");
-                        return entries;
+    debug!("calendar: {} picture(s) to load", jobs.len());
+    let (state, ww) = (Arc::clone(state), ww.clone());
+    rt.spawn(async move {
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(30))
+            .build()
+            .unwrap_or_default();
+        let sem = Arc::new(tokio::sync::Semaphore::new(6));
+        let mut set = tokio::task::JoinSet::new();
+        for (name, base, path, size) in jobs {
+            let (http, sem) = (http.clone(), Arc::clone(&sem));
+            set.spawn(async move {
+                let _permit = sem.acquire_owned().await.ok();
+                let bytes = fetch_tmdb_image(&http, base, &path, &name).await;
+                let decode =
+                    move || bytes.and_then(|bytes| crate::poster::decode_scaled(&bytes, size));
+                let buffer = tokio::task::spawn_blocking(decode).await.ok().flatten();
+                (name, buffer)
+            });
+        }
+        while let Some(res) = set.join_next().await {
+            let Ok((name, buffer)) = res else { continue };
+            let state2 = Arc::clone(&state);
+            on_ui_while_connected(&ww, &state, &client, move |g| {
+                PICTURES.with_borrow_mut(|pictures| match buffer {
+                    // Forgotten since (another profile, or no longer a title of the calendar's).
+                    _ if !pictures.contains_key(&name) => {}
+                    Some(b) => {
+                        pictures.insert(name, Some(slint::Image::from_rgba8(b)));
                     }
-                };
-                // Blocklisted items stay hidden here too (like search_result_to_meta /
-                // watchlist_*_to_meta) — blocklisting doesn't remove a title from the watchlist or the
-                // ongoing-series scan.
-                if availability_tag(d.media_info.as_ref().and_then(|mi| mi.status()))
-                    == "blocklisted"
-                {
-                    return entries;
-                }
-                let Some(releases) = &d.releases else {
-                    return entries;
-                };
-                for (release_type, date_str) in release_dates_for_region(releases, &region) {
-                    let Ok(date) = chrono::NaiveDate::parse_from_str(
-                        &date_str[..date_str.len().min(10)],
-                        "%Y-%m-%d",
-                    ) else {
-                        continue;
-                    };
-                    entries.push(CalendarEntry {
-                        date,
-                        tmdb_id: tmdb_id.to_string(),
-                        item_type: "DiscoverMovie",
-                        title: d.title.clone(),
-                        poster_path: d.poster_path.clone(),
-                        on_watchlist,
-                        kind: calendar_kind_for_release_type(release_type),
-                        episode_label: None,
-                    });
-                }
-            } else {
-                let d = match client.get_tv(tmdb_id).await {
-                    Ok(d) => d,
-                    Err(e) => {
-                        warn!("build_calendar_entries get_tv({tmdb_id}): {e:#}");
-                        return entries;
+                    // Tried again when the calendar opens the next time.
+                    None => {
+                        pictures.remove(&name);
                     }
-                };
-                if availability_tag(d.media_info.as_ref().and_then(|mi| mi.status()))
-                    == "blocklisted"
-                {
-                    return entries;
-                }
-                let Some(next) = &d.next_episode_to_air else {
-                    return entries;
-                };
-                let Some(date_str) = &next.air_date else {
-                    return entries;
-                };
-                let Ok(date) = chrono::NaiveDate::parse_from_str(date_str, "%Y-%m-%d") else {
-                    return entries;
-                };
-                let episode_label = match (next.season_number, next.episode_number, &next.name) {
-                    (Some(s), Some(e), Some(name)) => Some(format!("S{s}E{e} — {name}")),
-                    (Some(s), Some(e), None) => Some(format!("S{s}E{e}")),
-                    _ => None,
-                };
-                entries.push(CalendarEntry {
-                    date,
-                    tmdb_id: tmdb_id.to_string(),
-                    item_type: "DiscoverTv",
-                    title: d.name.clone(),
-                    poster_path: d.poster_path.clone(),
-                    on_watchlist,
-                    kind: CalendarEntryKind::Episode,
-                    episode_label,
                 });
-            }
-            entries
-        });
-    }
-    let mut all: Vec<CalendarEntry> = Vec::new();
-    while let Some(res) = set.join_next().await {
-        if let Ok(entries) = res {
-            all.extend(entries.into_iter().filter(|e| e.date >= today));
+                if g.get_show_calendar() {
+                    push_calendar_view(g, &state2.lock().unwrap());
+                }
+            });
         }
-    }
-    all.sort_by_key(|e| e.date);
-    debug!(
-        "seerr: calendar -> {} entr{}",
-        all.len(),
-        if all.len() == 1 { "y" } else { "ies" }
-    );
-
-    {
-        let mut s = state.lock().unwrap();
-        if !crate::seerr_auth::is_connection(&s, &client) {
-            return; // another profile by now
-        }
-        s.discover_calendar_entries = all.clone();
-    }
-    push_coming_up_row(&ww, &state, &client, &all);
-    fetch_coming_up_posters(ww, &all).await;
-}
-
-/// Pushes the "Coming Up" landing row from `entries` (soonest first, sorted by
-/// `build_calendar_entries`), capped to a preview count, plus the trailing sentinel
-/// card `handle_key_landing` special-cases. Text first; `fetch_coming_up_posters`
-/// patches posters in afterward (this row is rebuilt on its own schedule, outside the
-/// landing-row join). Called from an async task on a Tokio worker: `entries` is
-/// cloned into `invoke_from_event_loop` and the `CardItem`s are built inside it —
-/// `Weak::upgrade()` returns None off the UI thread, so the row would never be set.
-fn calendar_entry_to_card(e: &CalendarEntry) -> CardItem {
-    let kind_label = match e.kind {
-        CalendarEntryKind::Theatrical => "In Theaters",
-        CalendarEntryKind::Digital => "Streaming",
-        CalendarEntryKind::Physical => "Physical Release",
-        CalendarEntryKind::Episode => "New Episode",
-    };
-    let subtitle = e
-        .episode_label
-        .clone()
-        .unwrap_or_else(|| kind_label.to_string());
-    CardItem {
-        id: e.tmdb_id.as_str().into(),
-        item_type: e.item_type.into(),
-        title: e.title.as_str().into(),
-        subtitle: format!("{} · {}", e.date.format("%b %-d"), subtitle).into(),
-        on_watchlist: e.on_watchlist,
-        ..Default::default()
-    }
-}
-
-fn push_coming_up_row(
-    ww: &Weak<MainWindow>,
-    state: &Arc<Mutex<FjordState>>,
-    client: &Arc<fjord_seerr::SeerrClient>,
-    entries: &[CalendarEntry],
-) {
-    let entries: Vec<CalendarEntry> = entries
-        .iter()
-        .take(COMING_UP_PREVIEW_CAP)
-        .cloned()
-        .collect();
-    on_ui_while_connected(ww, state, client, move |g| {
-        // Home/TV/Movies dashboard rows: the same mixed/movies/tv split as the Watchlist
-        // rows, without the sentinel ("Full Calendar" only makes sense on Discover).
-        let mixed: Vec<CardItem> = entries.iter().map(calendar_entry_to_card).collect();
-        let movies: Vec<CardItem> = mixed
-            .iter()
-            .filter(|c| c.item_type.as_str() == "DiscoverMovie")
-            .cloned()
-            .collect();
-        let tv: Vec<CardItem> = mixed
-            .iter()
-            .filter(|c| c.item_type.as_str() == "DiscoverTv")
-            .cloned()
-            .collect();
-        let mut cards = mixed.clone();
-        cards.push(CardItem {
-            id: "".into(),
-            item_type: "".into(),
-            // U+1F5D3 (🗓) is in Noto Sans Symbols 2 (U+1F4C5 📅 is in no bundled font); MediaCard
-            // pins this card's title (id "") to it — a glyph the text font lacks otherwise costs a
-            // system font search inside the frame that first draws it.
-            title: "🗓".into(),
-            subtitle: "Full Calendar".into(),
-            ..Default::default()
-        });
-        debug!(
-            "seerr: push_coming_up_row -> {} card(s) (mixed={} movies={} tv={})",
-            cards.len(),
-            mixed.len(),
-            movies.len(),
-            tv.len()
-        );
-        g.set_discover_coming_up(crate::apply_cards_preserving_identity(
-            &g.get_discover_coming_up(),
-            cards,
-        ));
-        g.set_discover_coming_up_mixed(crate::apply_cards_preserving_identity(
-            &g.get_discover_coming_up_mixed(),
-            mixed,
-        ));
-        g.set_discover_coming_up_movies(crate::apply_cards_preserving_identity(
-            &g.get_discover_coming_up_movies(),
-            movies,
-        ));
-        g.set_discover_coming_up_tv(crate::apply_cards_preserving_identity(
-            &g.get_discover_coming_up_tv(),
-            tv,
-        ));
     });
 }
 
-/// Patches posters onto the committed Coming Up row (bounded concurrency, like
-/// `refresh_requested_row`'s poster pass). Truncates `entries` with the SAME
-/// `COMING_UP_PREVIEW_CAP` and order as `push_coming_up_row`, since patching is by row
-/// index; the id/type check on each patch guards against the two drifting apart.
-async fn fetch_coming_up_posters(ww: Weak<MainWindow>, entries: &[CalendarEntry]) {
-    let poster_jobs: Vec<(usize, String, String, String)> = entries
+// ── The page ─────────────────────────────────────────────────────────────────
+
+fn selected_day(g: &AppState) -> NaiveDate {
+    NaiveDate::from_ymd_opt(
+        g.get_calendar_year(),
+        g.get_calendar_month() as u32,
+        g.get_calendar_day() as u32,
+    )
+    .unwrap_or_else(today)
+}
+
+/// `rows` in the model that's shown, changing only the rows that differ; a new model when there are
+/// more or fewer.
+fn sync_model<T: Clone + PartialEq + 'static>(shown: ModelRc<T>, rows: Vec<T>) -> ModelRc<T> {
+    if shown.row_count() != rows.len() || shown.as_any().downcast_ref::<VecModel<T>>().is_none() {
+        return ModelRc::new(VecModel::from(rows));
+    }
+    for (i, row) in rows.into_iter().enumerate() {
+        if shown.row_data(i).as_ref() != Some(&row) {
+            shown.set_row_data(i, row);
+        }
+    }
+    shown
+}
+
+pub(crate) fn push_calendar_view(g: &AppState, s: &FjordState) {
+    show_calendar(g, &s.discover_calendar_entries, today(), week_start());
+}
+
+fn show_calendar(g: &AppState, entries: &[CalendarEntry], today: NaiveDate, start: Weekday) {
+    let day = selected_day(g);
+    let days = month_days(day.year(), day.month(), start);
+    g.set_calendar_title(day.format("%B %Y").to_string().into());
+    let names: Vec<slint::SharedString> = days
         .iter()
-        .take(COMING_UP_PREVIEW_CAP)
-        .enumerate()
-        .filter_map(|(idx, e)| {
-            e.poster_path
-                .clone()
-                .map(|p| (idx, e.item_type.to_string(), e.tmdb_id.clone(), p))
+        .take(7)
+        .map(|d| d.format("%a").to_string().into())
+        .collect();
+    g.set_calendar_week_days(sync_model(g.get_calendar_week_days(), names));
+
+    let mut by_day: HashMap<NaiveDate, Vec<&CalendarEntry>> = HashMap::new();
+    for e in entries {
+        by_day.entry(e.date).or_default().push(e);
+    }
+    let cells: Vec<CalendarCell> = days
+        .iter()
+        .map(|d| {
+            let releases = by_day.get(d).map(Vec::as_slice).unwrap_or_default();
+            let first = releases.first();
+            let wide = first.and_then(|e| picture(&picture_names(e)[0]));
+            CalendarCell {
+                day: d.day() as i32,
+                today: *d == today,
+                past: *d < today,
+                other_month: d.month() != day.month(),
+                count: releases.len() as i32,
+                title: first.map(|e| e.title.as_str()).unwrap_or_default().into(),
+                // Only its number ("S2E4"): a day has no room for the name.
+                what: first
+                    .map(|e| e.what().split(" — ").next().unwrap_or_default())
+                    .unwrap_or_default()
+                    .into(),
+                has_picture: wide.is_some(),
+                picture: wide.unwrap_or_default(),
+            }
         })
         .collect();
-    if poster_jobs.is_empty() {
-        return;
-    }
-    let Ok(http) = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .build()
-    else {
-        return;
-    };
-    let sem = Arc::new(tokio::sync::Semaphore::new(8));
-    let mut set = tokio::task::JoinSet::new();
-    for (idx, item_type, tmdb_id, poster_path) in poster_jobs {
-        let http = http.clone();
-        let sem = Arc::clone(&sem);
-        set.spawn(async move {
-            let _permit = sem.acquire_owned().await.ok();
-            let cache_key = format!(
-                "{}-{}",
-                if item_type == "DiscoverMovie" {
-                    "movie"
-                } else {
-                    "tv"
-                },
-                tmdb_id
-            );
-            let bytes = fetch_tmdb_image(&http, TMDB_POSTER_BASE, &poster_path, &cache_key).await?;
-            let buf = decode_poster_buffer(&bytes)?;
-            Some((idx, item_type, tmdb_id, buf))
-        });
-    }
-    while let Some(res) = set.join_next().await {
-        let Ok(Some((idx, item_type, tmdb_id, buf))) = res else {
-            continue;
-        };
-        let ww2 = ww.clone();
-        let _ = slint::invoke_from_event_loop(move || {
-            let Some(w) = ww2.upgrade() else { return };
-            let g = AppState::get(&w);
-            // Discover screen's own landing row: index-based patch (the
-            // sentinel card sits past every real entry's index, so this
-            // never touches it).
-            let model = g.get_discover_coming_up();
-            if let Some(mut card) = model.row_data(idx)
-                && card.id.as_str() == tmdb_id
-                && card.item_type.as_str() == item_type
-            {
-                card.poster = slint::Image::from_rgba8(buf.clone());
-                card.has_poster = true;
-                model.set_row_data(idx, card);
+    g.set_calendar_cells(sync_model(g.get_calendar_cells(), cells));
+    let cell_of = |d: NaiveDate| days.iter().position(|x| *x == d).map_or(-1, |i| i as i32);
+    g.set_calendar_cursor(cell_of(day));
+
+    g.set_calendar_day_title(day_name(day, today).into());
+    let count = by_day.get(&day).map_or(0, Vec::len);
+    g.set_calendar_day_note(day_note(day, today, count).into());
+    // The list keeps its place on the same release while the data changes around it.
+    let before = g
+        .get_calendar_rows()
+        .row_data(g.get_calendar_row() as usize)
+        .map(|r| (r.id, r.item_type, r.cell));
+    let mut headings = 0;
+    let rows: Vec<CalendarRow> = agenda(entries, day)
+        .into_iter()
+        .map(|line| match line {
+            Line::Day(d) => {
+                headings += 1;
+                CalendarRow {
+                    heading: day_name(d, today).into(),
+                    headings: headings - 1,
+                    cell: cell_of(d),
+                    ..Default::default()
+                }
             }
-            // Dashboard rows: look up by id + item_type, not index — the same tmdb id can sit at
-            // a different index in -mixed vs. the type-specific list (like fetch_watchlist_posters).
-            for model in [
-                g.get_discover_coming_up_mixed(),
-                g.get_discover_coming_up_movies(),
-                g.get_discover_coming_up_tv(),
-            ] {
-                for i in 0..model.row_count() {
-                    if let Some(mut card) = model.row_data(i)
-                        && card.id.as_str() == tmdb_id
-                        && card.item_type.as_str() == item_type
-                    {
-                        card.poster = slint::Image::from_rgba8(buf.clone());
-                        card.has_poster = true;
-                        model.set_row_data(i, card);
+            Line::Release(e) => {
+                let poster = picture(&picture_names(e)[1]);
+                CalendarRow {
+                    id: e.tmdb_id.as_str().into(),
+                    item_type: e.item_type.into(),
+                    title: e.title.as_str().into(),
+                    what: e.what().into(),
+                    why: e.why.into(),
+                    season_start: e.season_start,
+                    has_poster: poster.is_some(),
+                    poster: poster.unwrap_or_default(),
+                    headings,
+                    cell: cell_of(e.date),
+                    ..Default::default()
+                }
+            }
+        })
+        .collect();
+    let release = |r: &CalendarRow| r.heading.is_empty();
+    let row = rows
+        .iter()
+        .position(|r| {
+            release(r)
+                && Some((&r.id, &r.item_type, &r.cell))
+                    == before.as_ref().map(|b| (&b.0, &b.1, &b.2))
+        })
+        .or_else(|| rows.iter().position(release));
+    g.set_calendar_row(row.map_or(0, |r| r as i32));
+    if row.is_none() && g.get_calendar_zone() == ZONE_LIST {
+        g.set_calendar_zone(ZONE_DAYS);
+    }
+    g.set_calendar_rows(sync_model(g.get_calendar_rows(), rows));
+}
+
+fn select_day(g: &AppState, state: &Arc<Mutex<FjordState>>, day: NaiveDate) {
+    g.set_calendar_year(day.year());
+    g.set_calendar_month(day.month() as i32);
+    g.set_calendar_day(day.day() as i32);
+    g.set_calendar_row(-1); // the day's first release
+    push_calendar_view(g, &state.lock().unwrap());
+}
+
+pub(crate) fn move_days(g: &AppState, state: &Arc<Mutex<FjordState>>, days: i32) {
+    let day = selected_day(g);
+    if let Some(day) = day.checked_add_signed(chrono::Duration::days(days.into())) {
+        select_day(g, state, day);
+    }
+}
+
+pub(crate) fn open_calendar(
+    g: &AppState,
+    state: &Arc<Mutex<FjordState>>,
+    ww: &Weak<MainWindow>,
+    rt: &tokio::runtime::Handle,
+) {
+    g.set_calendar_zone(ZONE_DAYS);
+    g.set_calendar_loading(true); // until the build below is through
+    select_day(g, state, today());
+    crate::keys::open_screen(g, crate::keys::StackScreen::Calendar);
+    load_calendar_pictures(state, ww, rt);
+    rt.spawn(build_calendar_entries(Arc::clone(state), ww.clone()));
+}
+
+/// One of the buttons at the top, by mouse or key.
+pub(crate) fn press_calendar_button(g: &AppState, state: &Arc<Mutex<FjordState>>, button: i32) {
+    g.set_calendar_zone(ZONE_BUTTONS);
+    g.set_calendar_button(button);
+    let day = selected_day(g);
+    let month = chrono::Months::new(1);
+    let day = match button {
+        BUTTON_BACK => {
+            g.set_show_calendar(false);
+            return;
+        }
+        BUTTON_PREV => day.checked_sub_months(month),
+        BUTTON_NEXT => day.checked_add_months(month),
+        _ => {
+            g.set_calendar_zone(ZONE_DAYS);
+            Some(today())
+        }
+    };
+    if let Some(day) = day {
+        select_day(g, state, day);
+    }
+}
+
+/// A click on a day selects it, one on the selected day is its OK.
+pub(crate) fn pick_calendar_cell(g: &AppState, state: &Arc<Mutex<FjordState>>, cell: i32) {
+    let before = g.get_calendar_cursor();
+    if cell == before && g.get_calendar_zone() == ZONE_DAYS {
+        confirm_day(g);
+        return;
+    }
+    g.set_calendar_zone(ZONE_DAYS);
+    move_days(g, state, cell - before);
+}
+
+/// OK on the selected day: its one release opens, several are in the list; so is what comes after a
+/// day without any.
+fn confirm_day(g: &AppState) {
+    let cell = g
+        .get_calendar_cells()
+        .row_data(g.get_calendar_cursor() as usize);
+    if g.get_calendar_rows().row_count() == 0 {
+        return;
+    }
+    if cell.is_some_and(|c| c.count == 1) {
+        g.invoke_calendar_open_row(g.get_calendar_row());
+    } else {
+        g.set_calendar_zone(ZONE_LIST);
+    }
+}
+
+pub(crate) fn handle_key_calendar(action: &Action, g: &AppState) -> bool {
+    if *action == Action::Back && g.get_calendar_zone() != ZONE_LIST {
+        g.set_show_calendar(false);
+        return true;
+    }
+    match g.get_calendar_zone() {
+        ZONE_BUTTONS => {
+            let button = g.get_calendar_button();
+            match action {
+                Action::Left => g.set_calendar_button((button - 1).max(BUTTON_BACK)),
+                Action::Right => g.set_calendar_button((button + 1).min(BUTTON_TODAY)),
+                Action::Down => g.set_calendar_zone(ZONE_DAYS),
+                Action::Confirm => g.invoke_calendar_press(button),
+                _ => return false,
+            }
+        }
+        ZONE_LIST => {
+            let rows = g.get_calendar_rows();
+            let row = g.get_calendar_row();
+            let release = |r: &i32| {
+                let row = rows.row_data(*r as usize);
+                row.is_some_and(|r| r.heading.is_empty())
+            };
+            match action {
+                Action::Up => {
+                    if let Some(r) = (0..row).rev().find(release) {
+                        g.set_calendar_row(r);
                     }
                 }
+                Action::Down => match (row + 1..rows.row_count() as i32).find(release) {
+                    Some(r) => g.set_calendar_row(r),
+                    None => return false,
+                },
+                Action::Left | Action::Back => g.set_calendar_zone(ZONE_DAYS),
+                Action::Right => {}
+                Action::Confirm => g.invoke_calendar_open_row(row),
+                _ => return false,
             }
-        });
+        }
+        _ => match action {
+            Action::Left => g.invoke_calendar_move(-1),
+            Action::Right => g.invoke_calendar_move(1),
+            Action::Up if g.get_calendar_cursor() < 7 => {
+                g.set_calendar_zone(ZONE_BUTTONS);
+                g.set_calendar_button(BUTTON_NEXT);
+            }
+            Action::Up => g.invoke_calendar_move(-7),
+            Action::Down => g.invoke_calendar_move(7),
+            Action::Confirm => confirm_day(g),
+            _ => return false,
+        },
     }
+    true
 }
 
-// ── Calendar screen (Watchlist + Release Calendar, 2026-07-18) ─────────────
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-/// (leading blank cells before day 1, Sunday-first; total real days in the
-/// month) — pure chrono math, computed here rather than replicated in
-/// Slint. Sunday-first is an arbitrary but consistent choice (this app has
-/// no established locale precedent to follow either way).
-fn calendar_grid_dims(year: i32, month: u32) -> (i32, i32) {
-    use chrono::Datelike;
-    let Some(first) = chrono::NaiveDate::from_ymd_opt(year, month, 1) else {
-        return (0, 30);
-    };
-    let leading = first.weekday().num_days_from_sunday() as i32;
-    let (next_year, next_month) = if month == 12 {
-        (year + 1, 1)
-    } else {
-        (year, month + 1)
-    };
-    let total = chrono::NaiveDate::from_ymd_opt(next_year, next_month, 1)
-        .map(|next| (next - first).num_days() as i32)
-        .unwrap_or(30);
-    (leading, total)
-}
-
-/// Rebuilds `calendar-days`/`-leading-blanks`/`-total-days` for the current
-/// `calendar-year`/`-month` (on open and every month change). One `CardItem` per REAL
-/// day: `title` = day number, `unplayed-count` = the day's entry count, `subtitle` = the
-/// first entry's title (shown in the cell; 2+ entries also show the count pill — the
-/// day popup lists them all), `id` unused.
-pub(crate) fn push_calendar_view(g: &AppState, s: &FjordState) {
-    use chrono::Datelike;
-    let year = g.get_calendar_year();
-    let month = g.get_calendar_month().clamp(1, 12) as u32;
-    let (leading, total) = calendar_grid_dims(year, month);
-    let days: Vec<CardItem> = (1..=total)
-        .map(|day| {
-            let day_entries: Vec<&CalendarEntry> = s
-                .discover_calendar_entries
-                .iter()
-                .filter(|e| {
-                    e.date.year() == year && e.date.month() == month && e.date.day() as i32 == day
-                })
-                .collect();
-            let subtitle = day_entries
-                .first()
-                .map(|e| e.title.clone())
-                .unwrap_or_default();
-            CardItem {
-                title: day.to_string().into(),
-                subtitle: subtitle.into(),
-                unplayed_count: day_entries.len() as i32,
-                ..Default::default()
-            }
-        })
-        .collect();
-    g.set_calendar_days(ModelRc::new(VecModel::from(days)));
-    g.set_calendar_leading_blanks(leading);
-    g.set_calendar_total_days(total);
-}
-
-/// Entries for a specific day, in `calendar-day-popup-entries`' own CardItem
-/// shape (id/item-type = real tmdb id/type, so a popup selection can open
-/// the item directly; subtitle = date-independent label, the day itself is
-/// already implied by which cell was opened).
-fn calendar_day_entries(s: &FjordState, year: i32, month: u32, day: i32) -> Vec<CardItem> {
-    use chrono::Datelike;
-    s.discover_calendar_entries
-        .iter()
-        .filter(|e| e.date.year() == year && e.date.month() == month && e.date.day() as i32 == day)
-        .map(|e| {
-            let kind_label = match e.kind {
-                CalendarEntryKind::Theatrical => "In Theaters",
-                CalendarEntryKind::Digital => "Streaming",
-                CalendarEntryKind::Physical => "Physical Release",
-                CalendarEntryKind::Episode => "New Episode",
-            };
-            let subtitle = e
-                .episode_label
-                .clone()
-                .unwrap_or_else(|| kind_label.to_string());
-            CardItem {
-                id: e.tmdb_id.as_str().into(),
-                item_type: e.item_type.into(),
-                title: e.title.as_str().into(),
-                subtitle: subtitle.into(),
-                ..Default::default()
-            }
-        })
-        .collect()
-}
-
-/// Zone -1 = header row (Back / Prev month / Next month: Left/Right move between them,
-/// Confirm activates); zone >= 0 = the day grid (7 columns; `calendar-cursor-row`/
-/// `-col` are raw grid coordinates incl. blank cells — Enter on a blank is inert).
-/// Confirm on a day goes through the same `calendar-day-selected` callback as the
-/// mouse (`on_calendar_day_selected` in wire_discover), so both paths match. In the
-/// grid, Left on Sunday / Right on Saturday continues into the previous/next month
-/// (`invoke_calendar_prev_month`/`_next_month` reset the cursor themselves).
-pub(crate) fn handle_key_calendar(action: &Action, g: &AppState) -> bool {
-    let row = g.get_calendar_cursor_row();
-    let col = g.get_calendar_cursor_col();
-    let total_days = g.get_calendar_total_days();
-    let leading = g.get_calendar_leading_blanks();
-    let total_rows = ((leading + total_days) as f32 / 7.0).ceil() as i32;
-    match action {
-        Action::Left => {
-            if row < 0 {
-                g.set_calendar_cursor_col((col - 1).max(0));
-            } else if col > 0 {
-                g.set_calendar_cursor_col(col - 1);
-            } else {
-                g.invoke_calendar_prev_month();
-            }
-            true
-        }
-        Action::Right => {
-            if row < 0 {
-                g.set_calendar_cursor_col((col + 1).min(2));
-            } else if col < 6 {
-                g.set_calendar_cursor_col(col + 1);
-            } else {
-                g.invoke_calendar_next_month();
-            }
-            true
-        }
-        Action::Up => {
-            if row < 0 {
-                // already at the header — nothing above it
-            } else if row == 0 {
-                g.set_calendar_cursor_row(-1);
-                g.set_calendar_cursor_col(0);
-            } else {
-                g.set_calendar_cursor_row(row - 1);
-            }
-            true
-        }
-        Action::Down => {
-            if row < 0 {
-                g.set_calendar_cursor_row(0);
-                g.set_calendar_cursor_col(0);
-            } else if row + 1 < total_rows {
-                g.set_calendar_cursor_row(row + 1);
-            }
-            true
-        }
-        Action::Confirm => {
-            if row < 0 {
-                match col {
-                    0 => g.set_show_calendar(false),
-                    1 => g.invoke_calendar_prev_month(),
-                    _ => g.invoke_calendar_next_month(),
-                }
-            } else {
-                let day = row * 7 + col - leading + 1;
-                if day >= 1 && day <= total_days {
-                    g.invoke_calendar_day_selected(day);
-                }
-            }
-            true
-        }
-        Action::Back => {
-            g.set_show_calendar(false);
-            true
-        }
-        _ => false,
+    fn date(y: i32, m: u32, d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, d).unwrap()
     }
-}
 
-pub(crate) fn open_calendar_day_popup(g: &AppState, state: &Arc<Mutex<FjordState>>, day: i32) {
-    let year = g.get_calendar_year();
-    let month = g.get_calendar_month().clamp(1, 12) as u32;
-    let entries = calendar_day_entries(&state.lock().unwrap(), year, month, day);
-    if entries.is_empty() {
-        return;
+    fn release(day: NaiveDate, title: &str) -> CalendarEntry {
+        CalendarEntry {
+            date: day,
+            tmdb_id: title.len().to_string(),
+            item_type: "DiscoverTv",
+            title: title.into(),
+            poster_path: None,
+            backdrop_path: None,
+            on_watchlist: false,
+            kind: CalendarEntryKind::Episode,
+            episode_label: Some("S2E4 — The Name".into()),
+            season_start: false,
+            why: "In your library",
+        }
     }
-    g.set_calendar_day_popup_entries(ModelRc::new(VecModel::from(entries)));
-    g.set_calendar_day_popup_cursor(0);
-    g.set_show_calendar_day_popup(true);
-}
 
-pub(crate) fn handle_key_calendar_day_popup(action: &Action, g: &AppState) -> bool {
-    let n = g.get_calendar_day_popup_entries().row_count() as i32;
-    let cursor = g.get_calendar_day_popup_cursor();
-    match action {
-        Action::Up => {
-            if cursor > 0 {
-                g.set_calendar_day_popup_cursor(cursor - 1);
+    #[test]
+    fn the_week_starts_as_the_country_says() {
+        for (locale, start) in [
+            ("sv_SE.UTF-8", Weekday::Mon),
+            ("en_US.UTF-8", Weekday::Sun),
+            ("en_GB", Weekday::Mon),
+            ("pt_BR.utf8@x", Weekday::Sun),
+            ("ar_EG.UTF-8", Weekday::Sat),
+            ("C.UTF-8", Weekday::Mon),
+            ("", Weekday::Mon),
+        ] {
+            assert_eq!(week_start_of(locale), start, "{locale:?}");
+        }
+    }
+
+    #[test]
+    fn a_month_is_whole_weeks() {
+        // January 2027 starts on a Friday.
+        let days = month_days(2027, 1, Weekday::Mon);
+        assert_eq!(days.len(), 35);
+        assert_eq!(days[0], date(2026, 12, 28));
+        assert_eq!(days[34], date(2027, 1, 31));
+        let days = month_days(2027, 1, Weekday::Sun);
+        assert_eq!((days.len(), days[0]), (42, date(2026, 12, 27)));
+        // February 2027 begins on a Monday and has 28 days.
+        assert_eq!(month_days(2027, 2, Weekday::Mon).len(), 28);
+        for month in 1..=12 {
+            for start in [Weekday::Mon, Weekday::Sun, Weekday::Sat] {
+                let days = month_days(2028, month, start);
+                assert_eq!((days.len() % 7, days[0].weekday()), (0, start));
+                assert!(days.contains(&date(2028, month, 1)));
+                let last = date(2028, month, 1) + chrono::Months::new(1) - Days::new(1);
+                assert!(days.contains(&last) && days.len() <= 42);
             }
-            true
         }
-        Action::Down => {
-            if cursor + 1 < n {
-                g.set_calendar_day_popup_cursor(cursor + 1);
-            }
-            true
+    }
+
+    #[test]
+    fn the_list_has_the_day_and_what_follows() {
+        let d = |n| date(2027, 1, n);
+        let entries = [
+            release(d(3), "a"),
+            release(d(5), "bb"),
+            release(d(5), "ccc"),
+            release(d(9), "dddd"),
+        ];
+        let [_, b, c, e] = &entries;
+        use Line::{Day, Release};
+        assert_eq!(
+            agenda(&entries, d(5)),
+            [Release(b), Release(c), Day(d(9)), Release(e)]
+        );
+        // An empty day: what comes after it, with its day.
+        assert_eq!(agenda(&entries, d(6)), [Day(d(9)), Release(e)]);
+        assert!(agenda(&entries, d(10)).is_empty());
+        // The selected day in full, the rest only up to the list's length — never half a day.
+        let many: Vec<_> = (0..40)
+            .map(|i| release(d(if i < 20 { 1 } else { 2 }), "x"))
+            .collect();
+        assert_eq!(agenda(&many, d(1)).len(), 20);
+        let spread: Vec<_> = (0..40).map(|i| release(d(1 + i / 4), "x")).collect();
+        assert_eq!(agenda(&spread, d(1)).len(), 16 + 3);
+    }
+
+    #[test]
+    fn a_day_says_how_far_it_is() {
+        let today = date(2027, 1, 1);
+        assert_eq!(day_note(today, today, 0), "Today · No releases");
+        assert_eq!(day_note(date(2027, 1, 2), today, 1), "Tomorrow · 1 release");
+        assert_eq!(
+            day_note(date(2027, 1, 14), today, 4),
+            "In 13 days · 4 releases"
+        );
+        assert_eq!(
+            day_note(date(2026, 12, 30), today, 1),
+            "2 days ago · 1 release"
+        );
+        assert_eq!(day_name(date(2027, 1, 14), today), "Thursday, January 14");
+        assert_eq!(
+            day_name(date(2026, 12, 30), today),
+            "Wednesday, December 30, 2026"
+        );
+    }
+
+    /// The keys through a real window, with the callbacks as they're wired.
+    #[test]
+    fn the_keys_go_through_days_list_and_buttons() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = MainWindow::new().unwrap();
+        let g = AppState::get(&w);
+        let state = Arc::new(Mutex::new(FjordState::new()));
+        let day = today();
+        let after = |n: u64| day + Days::new(n);
+        state.lock().unwrap().discover_calendar_entries = vec![
+            release(after(1), "a"),
+            release(after(2), "bb"),
+            release(after(2), "ccc"),
+            release(after(40), "dddd"),
+        ];
+        let (st, ww) = (Arc::clone(&state), w.as_weak());
+        g.on_calendar_move(move |n| move_days(&AppState::get(&ww.unwrap()), &st, n));
+        let (st, ww) = (Arc::clone(&state), w.as_weak());
+        g.on_calendar_press(move |b| press_calendar_button(&AppState::get(&ww.unwrap()), &st, b));
+        let opened = std::rc::Rc::new(std::cell::Cell::new(-1));
+        let o = opened.clone();
+        g.on_calendar_open_row(move |row| o.set(row));
+        g.set_show_calendar(true);
+        g.set_calendar_zone(ZONE_DAYS);
+        select_day(&g, &state, day);
+        let press = |a: Action| assert!(handle_key_calendar(&a, &g), "{a:?}");
+        let title = |row: i32| {
+            let r = g.get_calendar_rows().row_data(row as usize).unwrap();
+            r.title.to_string()
+        };
+
+        // Nothing today: OK goes to what comes next, past its day's heading.
+        press(Action::Confirm);
+        assert_eq!(
+            (g.get_calendar_zone(), title(g.get_calendar_row()).as_str()),
+            (2, "a")
+        );
+        press(Action::Back);
+        assert_eq!(g.get_calendar_zone(), 1);
+        // One release: its page.
+        press(Action::Right);
+        press(Action::Confirm);
+        assert_eq!((opened.get(), g.get_calendar_zone()), (0, 1));
+        // Two: the list, whose Down passes the next day's heading and ends at the last one.
+        press(Action::Right);
+        press(Action::Confirm);
+        press(Action::Down);
+        press(Action::Down);
+        assert_eq!(title(g.get_calendar_row()), "dddd");
+        assert!(!handle_key_calendar(&Action::Down, &g));
+        press(Action::Left);
+        // By weeks into other months and back; each time the cell under the cursor is that day.
+        for _ in 0..9 {
+            press(Action::Down);
+            let shown = selected_day(&g);
+            let cell = g
+                .get_calendar_cells()
+                .row_data(g.get_calendar_cursor() as usize);
+            assert_eq!(cell.unwrap().day, shown.day() as i32);
         }
-        Action::Confirm => {
-            g.invoke_calendar_day_popup_entry_selected(cursor);
-            true
+        assert_eq!(selected_day(&g), after(2 + 63));
+        // The top row: two months back, then today.
+        while g.get_calendar_zone() == ZONE_DAYS {
+            press(Action::Up);
         }
-        Action::Back => {
-            g.set_show_calendar_day_popup(false);
-            true
-        }
-        _ => false,
+        press(Action::Left);
+        press(Action::Confirm);
+        assert_eq!(
+            (g.get_calendar_zone(), g.get_calendar_button()),
+            (0, BUTTON_PREV)
+        );
+        press(Action::Right);
+        press(Action::Right);
+        press(Action::Right);
+        press(Action::Confirm);
+        assert_eq!((selected_day(&g), g.get_calendar_zone()), (day, ZONE_DAYS));
+        press(Action::Back);
+        assert!(!g.get_show_calendar());
+    }
+
+    /// What's shown stays when nothing changed: a picture that arrives redraws its day, not the month.
+    #[test]
+    fn a_refresh_keeps_the_models() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = MainWindow::new().unwrap();
+        let g = AppState::get(&w);
+        let day = date(2027, 1, 14);
+        g.set_calendar_year(2027);
+        g.set_calendar_month(1);
+        g.set_calendar_day(14);
+        let entries = [release(day, "a"), release(date(2027, 1, 20), "bb")];
+        show_calendar(&g, &entries, date(2027, 1, 1), Weekday::Mon);
+        let (cells, rows) = (g.get_calendar_cells(), g.get_calendar_rows());
+        assert_eq!(
+            (g.get_calendar_cursor(), g.get_calendar_title().as_str()),
+            (17, "January 2027")
+        );
+        let first = slint::Image::from_rgba8(slint::SharedPixelBuffer::new(2, 2));
+        PICTURES.with_borrow_mut(|p| p.insert("tv-1-wide".into(), Some(first)));
+        show_calendar(&g, &entries, date(2027, 1, 1), Weekday::Mon);
+        assert!(cells == g.get_calendar_cells() && rows == g.get_calendar_rows());
+        assert!(
+            cells.row_data(17).unwrap().has_picture && !cells.row_data(23).unwrap().has_picture
+        );
+        forget_calendar_pictures();
     }
 }

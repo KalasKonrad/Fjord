@@ -944,107 +944,59 @@ fn wire_discover_menu(
     });
 }
 
-/// The release calendar: open, month paging, a day’s popup and its entries.
+/// The calendar page (calendar.rs).
 fn wire_calendar(window: &MainWindow, state: &Arc<Mutex<FjordState>>, rt: &tokio::runtime::Handle) {
     let g = AppState::get(window);
-    // ── Calendar screen (2026-07-18, Watchlist + Release Calendar) ──────────
+
     g.on_open_calendar({
-        let state = Arc::clone(state);
-        let ww = window.as_weak();
+        let (state, ww, rt) = (Arc::clone(state), window.as_weak(), rt.clone());
         move || {
             let Some(w) = ww.upgrade() else { return };
-            let g = AppState::get(&w);
-            let today = chrono::Local::now().date_naive();
-            g.set_calendar_year(chrono::Datelike::year(&today));
-            g.set_calendar_month(chrono::Datelike::month(&today) as i32);
-            g.set_calendar_cursor_row(-1);
-            g.set_calendar_cursor_col(0);
-            g.set_show_calendar_day_popup(false);
-            {
-                let s = state.lock().unwrap();
-                push_calendar_view(&g, &s);
-            }
-            crate::keys::open_screen(&g, crate::keys::StackScreen::Calendar);
+            open_calendar(&AppState::get(&w), &state, &ww, &rt);
         }
     });
 
-    g.on_calendar_prev_month({
-        let state = Arc::clone(state);
-        let ww = window.as_weak();
-        move || {
+    g.on_calendar_press({
+        let (state, ww) = (Arc::clone(state), window.as_weak());
+        move |button| {
             let Some(w) = ww.upgrade() else { return };
-            let g = AppState::get(&w);
-            let (mut y, mut m) = (g.get_calendar_year(), g.get_calendar_month());
-            m -= 1;
-            if m < 1 {
-                m = 12;
-                y -= 1;
-            }
-            g.set_calendar_year(y);
-            g.set_calendar_month(m);
-            g.set_calendar_cursor_row(0);
-            g.set_calendar_cursor_col(0);
-            push_calendar_view(&g, &state.lock().unwrap());
+            press_calendar_button(&AppState::get(&w), &state, button);
         }
     });
 
-    g.on_calendar_next_month({
-        let state = Arc::clone(state);
-        let ww = window.as_weak();
-        move || {
+    g.on_calendar_move({
+        let (state, ww) = (Arc::clone(state), window.as_weak());
+        move |days| {
             let Some(w) = ww.upgrade() else { return };
-            let g = AppState::get(&w);
-            let (mut y, mut m) = (g.get_calendar_year(), g.get_calendar_month());
-            m += 1;
-            if m > 12 {
-                m = 1;
-                y += 1;
-            }
-            g.set_calendar_year(y);
-            g.set_calendar_month(m);
-            g.set_calendar_cursor_row(0);
-            g.set_calendar_cursor_col(0);
-            push_calendar_view(&g, &state.lock().unwrap());
+            move_days(&AppState::get(&w), &state, days);
         }
     });
 
-    // Mouse click on a day cell — mirrors handle_key_calendar's Confirm arm
-    // for the day-grid case, so mouse and keyboard can't diverge.
-    g.on_calendar_day_selected({
-        let state = Arc::clone(state);
-        let ww = window.as_weak();
-        move |day| {
+    g.on_calendar_pick({
+        let (state, ww) = (Arc::clone(state), window.as_weak());
+        move |cell| {
             let Some(w) = ww.upgrade() else { return };
-            let g = AppState::get(&w);
-            g.set_calendar_cursor_row((day - 1 + g.get_calendar_leading_blanks()) / 7);
-            g.set_calendar_cursor_col((day - 1 + g.get_calendar_leading_blanks()) % 7);
-            open_calendar_day_popup(&g, &state, day);
+            pick_calendar_cell(&AppState::get(&w), &state, cell);
         }
     });
 
-    // Mouse click on a day-popup entry — mirrors
-    // handle_key_calendar_day_popup's Confirm arm.
-    g.on_calendar_day_popup_entry_selected({
-        let state = Arc::clone(state);
-        let ww = window.as_weak();
-        let rt = rt.clone();
-        move |idx| {
+    // A release's page opens over the calendar: Back from it comes back to the same place.
+    g.on_calendar_open_row({
+        let (state, ww, rt) = (Arc::clone(state), window.as_weak(), rt.clone());
+        move |row| {
             let Some(w) = ww.upgrade() else { return };
             let g = AppState::get(&w);
-            let Some(entry) = g.get_calendar_day_popup_entries().row_data(idx as usize) else {
+            let Some(release) = g.get_calendar_rows().row_data(row as usize) else {
                 return;
             };
-            g.set_calendar_day_popup_cursor(idx);
-            let media_type = if entry.item_type.as_str() == "DiscoverMovie" {
+            let media_type = if release.item_type == "DiscoverMovie" {
                 "movie"
             } else {
                 "tv"
             };
-            g.set_show_calendar_day_popup(false);
-            g.set_show_calendar(false);
             open_discover_item(
                 media_type.into(),
-                entry.id.to_string(),
+                release.id.to_string(),
                 Arc::clone(&state),
                 ww.clone(),
                 rt.clone(),

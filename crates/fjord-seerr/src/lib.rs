@@ -10,7 +10,8 @@ pub use models::{
     DiscoverFilters, Genre, MediaInfo, MediaRequest, MediaStatus, MovieCollectionRef, MovieDetails,
     Network, NextEpisode, PageInfo, PersonCreditCast, PersonCreditCrew, PersonDetails,
     ProductionCountry, Profile, QuickConnect, QuickConnectStatus, Region, RegionReleases,
-    ReleaseDateEntry, ReleaseDatesResult, SearchResponse, SearchResult, Season, SeasonsSelector,
-    ServiceServer, ServiceServerDetails, StatusInfo, Tag, TvDetails, User, UserGeneralSettings,
-    Video, WatchProviderDetail, WatchProviderEntry, WatchlistItem, WatchlistResponse,
+    ReleaseDateEntry, ReleaseDatesResult, SearchResponse, SearchResult, Season, SeasonEpisodes,
+    SeasonsSelector, ServiceServer, ServiceServerDetails, StatusInfo, Tag, TvDetails, User,
+    UserGeneralSettings, Video, WatchProviderDetail, WatchProviderEntry, WatchlistItem,
+    WatchlistResponse,
 };

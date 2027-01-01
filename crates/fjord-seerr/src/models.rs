@@ -9,7 +9,8 @@
 //   BlocklistResponse/BlocklistItem/PageInfo  GET /blocklist (own {pageInfo} envelope; global per server)
 //   MovieDetails/TvDetails  GET /movie|tv/{id}: credits, voteAverage, onUserWatchlist, releases + collection
 //                     (movies), status/originalLanguage/productionCountries/networks/nextEpisodeToAir/
-//                     watchProviders, relatedVideos
+//                     lastEpisodeToAir/watchProviders, relatedVideos
+//   SeasonEpisodes    GET /tv/{id}/season/{n}: a season's episodes with their air dates
 //   MovieCollectionRef / Collection  belongs_to_collection; GET /collection/{id} (parts = SearchResult)
 //   PersonDetails / PersonCreditCast / PersonCreditCrew / CombinedCredits  GET /person/{id}[/combined_credits]
 //   ReleaseDatesResult/RegionReleases/ReleaseDateEntry  per-region theatrical(3)/digital(4)/physical(5) dates
@@ -341,6 +342,14 @@ pub struct NextEpisode {
     pub season_number: Option<i64>,
 }
 
+/// `GET /tv/{id}/season/{n}` (models/Tv.ts mapSeasonWithEpisodes): only its episodes, each with its
+/// air date — null while it isn't known.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SeasonEpisodes {
+    #[serde(default)]
+    pub episodes: Vec<NextEpisode>,
+}
+
 /// `MovieDetails.releases` — TMDB's raw release_dates, forwarded by Seerr's
 /// mapMovieDetails (models/Movie.ts). TV has no equivalent (only nextEpisodeToAir).
 #[derive(Debug, Clone, Deserialize)]
@@ -553,6 +562,9 @@ pub struct TvDetails {
     pub production_countries: Vec<ProductionCountry>,
     #[serde(default)]
     pub next_episode_to_air: Option<NextEpisode>,
+    /// The newest one that has aired (the same shape).
+    #[serde(default)]
+    pub last_episode_to_air: Option<NextEpisode>,
     #[serde(default)]
     pub networks: Vec<Network>,
     #[serde(default)]
@@ -862,6 +874,24 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_seasons_episodes() {
+        let s: SeasonEpisodes = serde_json::from_value(json!({
+            "id": 5, "name": "Season 2", "seasonNumber": 2, "airDate": "2027-01-03",
+            "episodes": [
+                { "id": 1, "airDate": "2027-01-03", "episodeNumber": 1, "name": "First",
+                  "overview": "", "productionCode": "", "seasonNumber": 2, "showId": 9,
+                  "voteAverage": 0, "stillPath": null },
+                { "id": 2, "airDate": null, "episodeNumber": 2, "name": "Second",
+                  "overview": "", "seasonNumber": 2, "showId": 9 },
+            ],
+        }))
+        .unwrap();
+        let dates: Vec<_> = s.episodes.iter().map(|e| e.air_date.as_deref()).collect();
+        assert_eq!(dates, [Some("2027-01-03"), None]);
+        assert_eq!(s.episodes[1].episode_number, Some(2));
+    }
 
     #[test]
     fn a_movies_details() {

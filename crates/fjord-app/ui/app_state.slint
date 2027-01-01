@@ -142,7 +142,7 @@
 //                         context-menu-request-id/-availability/-request-pending/-request-mine +
 //                         open-context-menu-discover(CardItem); Jellyfin Watchlist row:
 //                         context-menu-jf-tmdb-id/-jf-media-type + context-jf-toggle-watchlist
-//   Calendar / blocklist  show-calendar + calendar-days/-leading-blanks/-total-days/…; show-blocklist + rows
+//   Calendar / blocklist  show-calendar + calendar-zone/-cells/-rows/…; show-blocklist + rows
 //   Settings state        hwdec, interpolation, audio-spdif, sub-lang, skip-*-mode/secs, display-sync-*, …;
 //                         settings-row-shown(key) — every row condition once (settings.slint + row_shown);
 //                         settings-row-blocked(key) — why a shown row is grayed ("" = usable; SettingsRow,
@@ -227,6 +227,8 @@ import {
     KeyHint,
     LibraryEntry,
     LibraryView,
+    CalendarCell,
+    CalendarRow,
 } from "theme.slint";
 import { StandardListView } from "std-widgets.slint";
 
@@ -815,7 +817,7 @@ export global AppState {
     // the card or row you came from doesn't look selected; Up returns to it.
     property <bool> bar-overlay: is-playing || show-context-menu || show-queue-panel
         || (show-now-playing && is-audio-playing) || show-request-detail || show-request-options
-        || show-calendar || show-calendar-day-popup || show-blocklist || show-bonfire-admin;
+        || show-calendar || show-blocklist || show-bonfire-admin;
     out property <bool> music-bar-active: music-bar-focused >= 0 && is-audio-playing && !bar-overlay;
     out property <bool> float-card-active: float-card-focused >= 0 && has-background-player && !bar-overlay;
     out property <bool> bar-focus: music-bar-active || float-card-active;
@@ -1597,11 +1599,10 @@ export global AppState {
     // why Seerr's /discover/movies can't filter by release type.
     in-out property <[CardItem]> discover-new-in-theaters:  [];
     // "Coming Up" — watchlisted and requested-but-unavailable items with a known future
-    // release/air date, soonest first, capped (build_calendar_entries). The LAST card is a
-    // poster-less sentinel ("Full Calendar") that opens CalendarScreen — handle_key_landing
-    // special-cases it.
+    // release/air date, soonest first, capped (build_calendar_entries). The first card (id "", no
+    // poster: "Full Calendar") opens CalendarScreen.
     in-out property <[CardItem]> discover-coming-up:        [];
-    // Coming Up without the sentinel, split mixed/movies/tv for the Home/TV/Movies
+    // Coming Up without the calendar card, split mixed/movies/tv for the Home/TV/Movies
     // dashboard rows (home.slint) — the same 3-way split as discover-watchlist-*;
     // discover.rs::push_coming_up_row builds all 4 models together.
     in-out property <[CardItem]> discover-coming-up-mixed:  [];
@@ -2203,7 +2204,7 @@ export global AppState {
     }
     // How far above its line's middle the font draws it, as a part of the font size.
     public pure function icon-lift(icon: string) -> float {
-        return icon == "▶" || icon == "▶▶" || icon == "◀◀" || icon == "▼" || icon == "▲" || icon == "■" || icon == "⛔" ? 0.13
+        return icon == "▶" || icon == "▶▶" || icon == "◀" || icon == "◀◀" || icon == "▼" || icon == "▲" || icon == "■" || icon == "⛔" ? 0.13
             : icon == "🔉" || icon == "🔊" ? 0.152
             : icon == "★" || icon == "☆" ? 0.18
             : icon == "✕" ? 0.088
@@ -2642,7 +2643,7 @@ export global AppState {
         { title: "Upcoming TV Shows", items: discover-upcoming-tv, discover: true },
         { title: "Requested", items: discover-requested, discover: true },
         { title: "New in Theaters", items: discover-new-in-theaters, discover: true },
-        // The last card is a poster-less sentinel (id "") that opens the calendar (CardRows).
+        // The first card (id "", no poster) opens the calendar (CardRows).
         { title: "Coming Up", items: discover-coming-up, discover: true },
         // Every Seerr watchlist item, not deduped against Coming Up or the other rows.
         { title: "Watchlist", items: discover-watchlist-mixed, discover: true },
@@ -3008,55 +3009,35 @@ export global AppState {
     // the ContextMenu overlay.
     callback open-discover-menu-from-detail();
 
-    // ── Calendar screen state ─────────────────────────────────────────────────────
-    // Opened from the Discover "Coming Up" row's trailing sentinel card (handle_key_landing) —
-    // a full-page overlay FadeGate'd in main.slint, with the floating "← Back".
+    // ── Calendar page (calendar.slint, discover/calendar.rs) ─────────────────────────
+    // Opened from the last card of Discover's Coming Up row.
     in-out property <bool> show-calendar: false;
-    // Fired by both the "Coming Up" row's sentinel card (mouse, discover.slint)
-    // and its keyboard equivalent (handle_key_landing, discover.rs) — Rust
-    // resets to the current month and rebuilds calendar-days before showing,
-    // rather than either call site setting show-calendar directly and
-    // leaving stale data from a previous open on screen momentarily.
     callback open-calendar();
-    // Currently viewed month — 1-indexed month, matching chrono's own
-    // convention (no month-zero confusion at the Rust/Slint boundary).
-    in-out property <int> calendar-year:  2026;
+    // The selected day; the month shown is its month.
+    in-out property <int> calendar-year: 2027;
     in-out property <int> calendar-month: 1;
-    // Keyboard grid position — fixed 7 columns (day-of-week never varies
-    // with window width, unlike library-cols), up to 6 rows. Leading/
-    // trailing blank cells (days outside the current month) are non-
-    // interactive; Left/Right/Up/Down skip over them onto the nearest real
-    // day or the adjacent month, same as a real calendar UI.
-    in-out property <int> calendar-cursor-row: 0;
-    in-out property <int> calendar-cursor-col: 0;
-    // Rebuilt by Rust every time the visible month or its underlying data
-    // changes — one CardItem per real day 1..N of the month (poster/title
-    // left blank, only id/subtitle used: subtitle carries the day's own
-    // entry count/badge summary text for the cell to render). Kept as a
-    // flat CardItem list rather than a nested per-day model, matching this
-    // app's existing "flat model + index math" convention elsewhere
-    // (LibraryGrid's own library-display).
-    in-out property <[CardItem]> calendar-days: [];
-    // Grid layout math, computed in Rust (chrono) rather than replicated in
-    // Slint — how many blank cells precede day 1 (0-6, which day-of-week it
-    // falls on, Sunday-first) and how many real days the month has.
-    // calendar-days.length always equals calendar-total-days; blank cells
-    // are inert (no CardItem behind them) rather than clamped around by
-    // keyboard nav, matching this app's existing "gaps are fine" tolerance
-    // for empty grid cells elsewhere (the Coming Up row's own sentinel).
-    in-out property <int> calendar-leading-blanks: 0;
-    in-out property <int> calendar-total-days: 30;
-    callback calendar-prev-month();
-    callback calendar-next-month();
-    // Day-detail popup — opened on Enter/click over a day cell that has at
-    // least one entry, same small fixed-size dim-backdrop shape as
-    // RequestOptionsOverlay/the Discover filter popups (see calendar.slint's
-    // own header comment for the layout-risk reasoning).
-    in-out property <bool> show-calendar-day-popup: false;
-    in-out property <[CardItem]> calendar-day-popup-entries: [];
-    in-out property <int> calendar-day-popup-cursor: 0;
-    callback calendar-day-selected(int); // day-of-month, 1-based
-    callback calendar-day-popup-entry-selected(int); // index into calendar-day-popup-entries
+    in-out property <int> calendar-day: 1;
+    // Where the keys are: 0 the buttons at the top (calendar-button: Back, ◀, ▶, Today), 1 the days,
+    // 2 the list (calendar-row, an index into calendar-rows).
+    in-out property <int> calendar-zone: 1;
+    in-out property <int> calendar-button: 0;
+    in-out property <int> calendar-row: 0;
+    // What it shows, all set by calendar.rs: "January 2027", the day names in the week's order, whole
+    // weeks of days (calendar-cursor = the selected one's index), the selected day's heading and line,
+    // and its releases with the following ones.
+    in-out property <string> calendar-title;
+    in-out property <[string]> calendar-week-days: [];
+    in-out property <[CalendarCell]> calendar-cells: [];
+    in-out property <int> calendar-cursor: 0;
+    in-out property <string> calendar-day-title;
+    in-out property <string> calendar-day-note;
+    in-out property <[CalendarRow]> calendar-rows: [];
+    // Seerr is being asked: an empty list isn't final.
+    in-out property <bool> calendar-loading: false;
+    callback calendar-press(int);    // a button
+    callback calendar-move(int);     // the selected day, by days
+    callback calendar-pick(int);     // a click on a cell
+    callback calendar-open-row(int); // a release's page
 
     // ── Manage Blocklist screen state ───────────────────────────────────────────
     // Opened from Settings → Integrations → Manage Blocklist (settings.rs's INT_MANAGE_BLOCKLIST)

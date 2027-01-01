@@ -173,10 +173,7 @@ pub(crate) fn place_now(g: &AppState) -> Place {
     let mode = active_mode(g);
     match &mode {
         AppMode::Player => Place::Nothing,
-        AppMode::ContextMenu
-        | AppMode::QueuePanel
-        | AppMode::NowPlaying
-        | AppMode::CalendarDayPopup => Place::Popup,
+        AppMode::ContextMenu | AppMode::QueuePanel | AppMode::NowPlaying => Place::Popup,
         AppMode::Dashboard
         | AppMode::Discover
         | AppMode::Settings
@@ -707,22 +704,18 @@ mod tests {
         g.set_show_album(false);
         g.set_show_collection(false);
 
-        // Discover: a landing row's cards, not its Coming Up row's last one (it opens the
-        // calendar), and not the filter bar; the results.
+        // Discover: a landing row's cards, not the Coming Up row's first one (row 7; it opens the
+        // calendar and has no id), and not the filter bar; the results.
         g.invoke_sidebar_open_nav(6);
-        g.set_discover_coming_up(cards());
+        let coming_up = cards();
+        coming_up.set_row_data(0, CardItem::default());
+        g.set_discover_coming_up(coming_up);
         g.set_discover_trending(cards());
         g.set_discover_results(cards());
         let press = |g: &AppState| {
             crate::discover::handle_key(&Action::OpenContextMenu, g);
         };
-        let coming_up = crate::discover::LANDING_ROW_COMING_UP as i32;
-        for (row, card, filter_bar) in [
-            (0, 0, false),
-            (0, 0, true),
-            (coming_up, 0, false),
-            (coming_up, 1, false),
-        ] {
+        for (row, card, filter_bar) in [(0, 0, false), (0, 0, true), (7, 0, false), (7, 1, false)] {
             g.set_focused_section(row);
             g.set_discover_landing_card(card);
             g.set_discover_filter_bar_active(filter_bar);

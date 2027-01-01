@@ -225,6 +225,7 @@ pub(crate) fn clear_connection(
     s.jellyfin_watchlist_ids.clear();
     s.discover_watchlist_fetched = false;
     s.discover_calendar_entries.clear();
+    s.calendar_titles.clear();
     s.seerr_discover_region = None;
     s.seerr_genres_movie.clear();
     s.seerr_genres_tv.clear();
@@ -338,6 +339,7 @@ fn commit_connection(
     s.jellyfin_watchlist_ids.clear();
     s.discover_watchlist_fetched = false;
     s.discover_calendar_entries.clear();
+    s.calendar_titles.clear();
     s.seerr_discover_region = None;
     s.seerr_genres_movie.clear();
     s.seerr_genres_tv.clear();

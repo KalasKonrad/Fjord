@@ -9,7 +9,7 @@
 //                              (Enter retries, Left/Back → sidebar, Up → search; unit-tested); fs<0 sidebar (Up/Down tabs, Right enters), fs>=0 grid with
 //                              LibraryGrid's 2D math; Left at col 0 / Back → sidebar; C → context menu
 //   focused_card               the title under the cursor (Menu key + its key hint)
-//   handle_key_landing         landing rows; the Coming Up sentinel opens the calendar
+//   handle_key_landing         landing rows; the Coming Up row's calendar card (id "") opens the calendar
 //   existing_zones / zone_focus_reset / handle_key_request_detail  RequestDetailScreen: back → button row
 //                              → storyline → cast (existing zones only — AppState.request-detail-zones);
 //                              Left from the first button → Back, Right from Back → the first button
@@ -224,8 +224,8 @@ pub(crate) fn handle_key_discover_filter_bar(action: &Action, g: &AppState) -> b
 // dispatch_dashboard's SectionRows), so it keeps that contract itself — including
 // with zero results (every first visit), where it's the only way out.
 /// The title card under the cursor — what the Menu key (and its key hint) is about: none on the
-/// filter bar, a filter popup, Retry, the search field, the sidebar, or the Coming Up row's last
-/// card (it only opens the calendar).
+/// filter bar, a filter popup, Retry, the search field, the sidebar, or the Coming Up row's
+/// calendar card (id "").
 pub(crate) fn focused_card(g: &AppState) -> Option<CardItem> {
     let fs = usize::try_from(g.get_focused_section()).ok()?;
     if !g.get_discover_popup_open().is_empty()
@@ -240,11 +240,9 @@ pub(crate) fn focused_card(g: &AppState) -> Option<CardItem> {
         return g.get_discover_results().row_data(f);
     }
     let c = g.get_discover_landing_card().max(0) as usize;
-    let count = landing_row_lens(g).get(fs).copied().unwrap_or(0).max(0) as usize;
-    if c >= count || (fs == LANDING_ROW_COMING_UP && c == count - 1) {
-        return None;
-    }
-    landing_row_get(g, fs).row_data(c)
+    landing_row_get(g, fs)
+        .row_data(c)
+        .filter(|card| !card.id.is_empty())
 }
 
 pub(crate) fn handle_key(action: &Action, g: &AppState) -> bool {
@@ -479,14 +477,13 @@ fn handle_key_landing(action: &Action, g: &AppState, fs: i32) -> bool {
         }
         Action::Confirm => {
             let c = g.get_discover_landing_card().max(0);
-            // The Coming Up row's trailing sentinel (no tmdb id) opens the calendar —
-            // handle_key_landing is generic over all rows and would otherwise open a Discover
-            // item from garbage data.
-            if fs as usize == LANDING_ROW_COMING_UP && c == count - 1 && count > 0 {
-                g.invoke_open_calendar();
-            } else if c < count
-                && let Some(card) = landing_row_get(g, fs as usize).row_data(c as usize)
-            {
+            let card = landing_row_get(g, fs as usize).row_data(c as usize);
+            if let Some(card) = card.filter(|_| c < count) {
+                // The Coming Up row's calendar card has no id.
+                if card.id.is_empty() {
+                    g.invoke_open_calendar();
+                    return true;
+                }
                 let media_type = if card.item_type.as_str() == "DiscoverMovie" {
                     "movie"
                 } else {

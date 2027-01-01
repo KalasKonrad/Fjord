@@ -2402,8 +2402,8 @@ pub(crate) struct FjordState {
         std::collections::HashMap<(&'static str, String), crate::discover::KnownRequest>,
     // discover_watchlist_ids: (item_type, tmdb id) like discover_known_requests — filled by
     // ensure_discover_watchlist/refresh_watchlist, sets CardItem.on-watchlist.
-    // discover_calendar_entries: the "Coming Up" row's data (build_calendar_entries),
-    // rebuilt when the watchlist or requested set changes. seerr_discover_region: like
+    // discover_calendar_entries: the "Coming Up" rows' and the calendar's data
+    // (build_calendar_entries), rebuilt when the watchlist or requested set changes. seerr_discover_region: like
     // seerr_streaming_region but for Seerr's separate discoverRegion setting (release
     // dates), not the streaming region.
     pub discover_watchlist_ids: std::collections::HashSet<(&'static str, String)>,
@@ -2429,6 +2429,9 @@ pub(crate) struct FjordState {
     // session, reset on disconnect/reconnect/sign-out.
     pub discover_watchlist_fetched: bool,
     pub discover_calendar_entries: Vec<crate::discover::CalendarEntry>,
+    // What Seerr said of each of its titles, so a rebuild asks only for new ones (coming_up.rs).
+    pub calendar_titles:
+        std::collections::HashMap<(&'static str, String), crate::discover::TitleDates>,
     pub seerr_discover_region: Option<String>,
     // Guards the once-per-session genre + watch-provider list fetch (like
     // discover_landing_fetched, reset with it). The raw lists are kept so switching
@@ -2613,6 +2616,7 @@ impl FjordState {
             screen_revalidate_last_run: std::collections::HashMap::new(),
             discover_watchlist_fetched: false,
             discover_calendar_entries: Vec::new(),
+            calendar_titles: Default::default(),
             seerr_discover_region: None,
             discover_filter_options_fetched: false,
             seerr_genres_movie: Vec::new(),

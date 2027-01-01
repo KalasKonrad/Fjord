@@ -183,6 +183,7 @@ pub(crate) fn push_cached_data(
             crate::discover::resync_jellyfin_watchlist_stars(state_wl, ww_wl).await;
         });
     }
+    crate::discover::spawn_calendar_build(state, &window.as_weak(), rt_handle);
 }
 
 /// Cap on how many entries the ambient per-login sweep revalidates per cache, however large
@@ -599,6 +600,7 @@ pub(crate) fn spawn_auto_login(
                 crate::discover::resync_jellyfin_watchlist_stars(state_wl, ww_wl).await;
             });
         }
+        crate::discover::spawn_calendar_build(&state, &window_weak, &rt_handle2);
 
         save_home_cache(&client.user_id, &home_data);
         save_series_cache(&client.user_id, &series);

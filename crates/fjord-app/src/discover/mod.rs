@@ -5,7 +5,8 @@
 //     landing        no-query landing rows (Trending/Popular/Upcoming/Requested/New in theaters)
 //     filters        filter pills, filtered browse, client-side search filters
 //     watchlist      Seerr watchlist rows + toggle + Jellyfin star resync
-//     calendar       Release Calendar + Coming Up row
+//     coming_up      which releases are known (watchlist, requests, running shows): the Coming Up rows
+//     calendar       the calendar page
 //     request_detail RequestDetailScreen: open/fill (open_discover_item_ex), tiers, cast, local match
 //     requests       request submit/edit/actions, blocklist toggle
 //     trailers       trailer URL allow-list + yt-dlp check
@@ -14,7 +15,8 @@
 //   availability_tag    MediaStatus → CardItem.availability ("blocklisted" included)
 //   media_availability  both Seerr tiers → (availability, 4K-tier flag): owned/requested only in 4K
 //                       still counts ("4K In Library")
-//   DiscoverCardMeta    Send-safe card data built off-thread; KnownRequest; CalendarEntry/-Kind
+//   DiscoverCardMeta    Send-safe card data built off-thread; KnownRequest; CalendarEntry (one
+//                       release on one day: what(), why)/-Kind
 //   known_requests_from_row / patch_known_request_state / patch_watchlist_state  request and
 //                       watchlist state for cards outside the Requested row, from FjordState caches
 //   search_result_to_meta  SearchResult → meta (blocklisted items are dropped here, for every row)
@@ -57,6 +59,7 @@ use crate::{
 };
 
 mod calendar;
+mod coming_up;
 mod filters;
 mod keys;
 mod landing;
@@ -68,6 +71,7 @@ mod watchlist;
 mod wire;
 
 pub(crate) use calendar::*;
+pub(crate) use coming_up::*;
 pub(crate) use filters::*;
 pub(crate) use keys::*;
 pub(crate) use landing::*;
@@ -84,9 +88,7 @@ pub(crate) const TMDB_BACKDROP_BASE: &str = "https://image.tmdb.org/t/p/w1280";
 
 const TMDB_LOGO_BASE: &str = "https://image.tmdb.org/t/p/w92"; // small, icon-sized — provider chips
 
-// Shared by push_coming_up_row and fetch_coming_up_posters — both must
-// truncate the same source list identically, since the poster fetch
-// patches discover-coming-up by the row index the text-only commit used.
+/// How many releases the Coming Up rows show; the calendar has them all.
 const COMING_UP_PREVIEW_CAP: usize = 20;
 
 fn availability_tag(status: Option<MediaStatus>) -> &'static str {
@@ -205,9 +207,8 @@ pub(crate) struct KnownRequest {
     pub(crate) mine: bool,
 }
 
-/// One "Coming Up" calendar entry — a movie's theatrical/digital/physical
-/// release date (region-resolved via `resolve_discover_region`) or a TV
-/// show's next episode air date. Watchlist + Release Calendar, 2026-07-18.
+/// What comes out on a day: a film's release in the user's region (`resolve_discover_region`) or a
+/// show's episode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CalendarEntryKind {
     Theatrical,
@@ -216,16 +217,15 @@ pub(crate) enum CalendarEntryKind {
     Episode,
 }
 
-// poster_path added 2026-07-19, user request ("it hust dosent have
-// posters") — the original "deliberately text-only" design was reversed;
-// see push_coming_up_row/fetch_coming_up_posters' own doc comments.
-#[derive(Clone)]
+/// One release: a Coming Up card, one title in the calendar.
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct CalendarEntry {
     pub(crate) date: chrono::NaiveDate,
     pub(crate) tmdb_id: String,
     pub(crate) item_type: &'static str,
     pub(crate) title: String,
     pub(crate) poster_path: Option<String>,
+    pub(crate) backdrop_path: Option<String>,
     // Snapshot of FjordState.discover_watchlist_ids at candidate selection, so
     // push_coming_up_row's cards show the watchlist star — an item is often on Coming Up
     // precisely because it was just watchlisted.
@@ -233,6 +233,22 @@ pub(crate) struct CalendarEntry {
     pub(crate) kind: CalendarEntryKind,
     // "S2E4 — Episode Name" for a TV entry; None for movies.
     pub(crate) episode_label: Option<String>,
+    // A season's first episode.
+    pub(crate) season_start: bool,
+    // "Requested", "On your watchlist", "In your library".
+    pub(crate) why: &'static str,
+}
+
+impl CalendarEntry {
+    /// "S2E4 — Episode Name", "In Theaters".
+    pub(crate) fn what(&self) -> &str {
+        self.episode_label.as_deref().unwrap_or(match self.kind {
+            CalendarEntryKind::Theatrical => "In Theaters",
+            CalendarEntryKind::Digital => "Streaming",
+            CalendarEntryKind::Physical => "Physical Release",
+            CalendarEntryKind::Episode => "New Episode",
+        })
+    }
 }
 
 /// Builds the known-requests lookup from a freshly-fetched Requested row —

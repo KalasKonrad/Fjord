@@ -6,7 +6,7 @@
 //     status           get_status (unauthenticated /status: version + reachability)
 //     auth (assoc fns) sign_in_jellyfin, sign_in_local, quick_connect_initiate/check/authenticate
 //                      — each returns (SeerrAuth, User); logout
-//     content          search (hand-encoded %20), get_movie, get_tv, get_collection,
+//     content          search (hand-encoded %20), get_movie, get_tv, get_tv_season, get_collection,
 //                      get_movie/tv_recommendations + _similar (related_list; /search envelope),
 //                      get_person, get_person_combined_credits
 //     discover         discover_trending, discover_movies(_upcoming), discover_tv(_upcoming),
@@ -43,8 +43,8 @@ use url::Url;
 use crate::models::{
     BlocklistResponse, Collection, CombinedCredits, DiscoverFilters, Genre, Language, MediaRequest,
     MediaStatus, MovieDetails, PersonDetails, Profile, QuickConnect, QuickConnectStatus, Region,
-    SearchResponse, SeasonsSelector, ServiceServer, ServiceServerDetails, StatusInfo, Tag,
-    TvDetails, User, UserGeneralSettings, WatchProviderDetail, WatchlistResponse,
+    SearchResponse, SeasonEpisodes, SeasonsSelector, ServiceServer, ServiceServerDetails,
+    StatusInfo, Tag, TvDetails, User, UserGeneralSettings, WatchProviderDetail, WatchlistResponse,
 };
 
 #[derive(Clone, Debug)]
@@ -464,6 +464,18 @@ impl SeerrClient {
 
     pub async fn get_tv(&self, tmdb_id: i64) -> Result<TvDetails> {
         let url = api_url(&self.base_url, &format!("/tv/{tmdb_id}"))?;
+        Ok(self
+            .authed(self.http.get(url))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?)
+    }
+
+    /// One season's episodes with their air dates, the coming ones too (TvDetails has only the next).
+    pub async fn get_tv_season(&self, tmdb_id: i64, season: i64) -> Result<SeasonEpisodes> {
+        let url = api_url(&self.base_url, &format!("/tv/{tmdb_id}/season/{season}"))?;
         Ok(self
             .authed(self.http.get(url))
             .send()

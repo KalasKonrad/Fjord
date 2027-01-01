@@ -55,6 +55,7 @@ pub(crate) fn reset_session_state(
     s.jellyfin_watchlist_ids.clear();
     s.discover_watchlist_fetched = false;
     s.discover_calendar_entries.clear();
+    s.calendar_titles.clear();
     s.seerr_discover_region = None;
     s.seerr_genres_movie.clear();
     s.seerr_genres_tv.clear();
@@ -203,7 +204,7 @@ pub(crate) fn reset_session_state(
         g.set_onscreen_keyboard_cursor(0);
         // Discover's overlay screens (Request Detail/Options and Calendar close with the stack
         // above): the outgoing profile's content must not stay open.
-        g.set_show_calendar_day_popup(false);
+        crate::discover::forget_calendar_pictures();
         // PlaylistPicker: same (the idle lock can catch a user on it, like on the Blocklist).
         // Its main.slint FadeGate also excludes the pickers.
         g.set_show_playlist_picker(false);

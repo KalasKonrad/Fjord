@@ -1,31 +1,170 @@
 // ── fjord-app · calendar.slint ───────────────────────────────────────────────
-//   CalendarDayCell  month-grid cell: day number + the day's first release title (+N when more;
-//                    the full list is in the day popup); blank cells (day 0) inert. A click calls
-//                    AppState.calendar-day-selected(day), the same callback keyboard Enter uses.
-//   CalendarScreen   Release calendar overlay (from Discover's "Coming Up" sentinel card,
-//                    AppState.open-calendar()), FadeGate-mounted in main.slint, floating "← Back".
-//                    Header: Back, then ◀ · month/year · ▶ (one centered HorizontalLayout). Day-of-week
-//                    row (Sunday first). Month grid as nested layouts (VerticalLayout → week
-//                    HorizontalLayouts → cells, like LibraryGrid). Keyboard
-//                    (discover/calendar.rs handle_key_calendar): header row = Back/Prev/Next; in the
-//                    grid Left on Sunday / Right on Saturday continue into the adjacent month.
-//                    Day popup (show-calendar-day-popup): fixed-size dim-backdrop box like
-//                    RequestOptionsOverlay.
+//   CalendarScreen   The release calendar (from Discover's "Coming Up" row, its first card): a month of
+//                    days on the left, and what comes out on the selected day and after it on the
+//                    right, which follows the cursor. Data and keys: discover/calendar.rs. Top row:
+//                    Back · ◀ month ▶ · Today.
+//   CalendarDayCell  a day: its number (today's on the accent color), its first release's picture
+//                    over the whole cell with the title and what it is, "+2" for more. Days that are
+//                    over and the neighbouring months' are dimmed. A click selects the day, one on
+//                    the selected day is its OK.
+//   ReleaseRow       a release in the list: poster, title, what comes out, why it's here
 // ─────────────────────────────────────────────────────────────────────────────
-import { Theme } from "theme.slint";
+import { Theme, CalendarCell, CalendarRow } from "theme.slint";
 import { AppState } from "app_state.slint";
-import { StackPage, FocusHalo, FjordButton, PressPulse } from "widgets.slint";
+import {
+    StackPage,
+    FocusHalo,
+    FocusGlow,
+    FjordButton,
+    PressPulse,
+    LoadingSpinner,
+} from "widgets.slint";
 
 component CalendarDayCell inherits Rectangle {
-    in property <int> day; // 0 = blank cell (outside the current month)
-    in property <int> count;
-    // First entry's own title (2026-07-19, user request — show the actual
-    // release instead of just a count pill); "" when count == 0.
-    in property <string> release-title;
+    in property <CalendarCell> cell;
+    // The day the list belongs to: an accent line while the keys are elsewhere.
+    in property <bool> selected;
     in property <bool> kbd-focused;
+    callback clicked;
+
+    property <bool> on-picture: root.cell.has-picture;
+    property <length> gutter: Theme.sp-sm;
+
+    z: root.kbd-focused ? 1 : 0;
+    transform-scale-x: AppState.zoom(root.kbd-focused);
+    transform-scale-y: AppState.zoom(root.kbd-focused);
+    animate transform-scale-x, transform-scale-y {
+        duration: 120ms * AppState.settings-animation-speed;
+        easing: ease-out-expo;
+    }
+
+    if root.kbd-focused && AppState.focus-glow: FocusGlow {
+        z: 0; // under the picture (FocusGlow raises a glowing element)
+        width: root.width;
+        height: root.height;
+        glowing: true;
+        radius: Theme.radius;
+        fill: Theme.bg;
+    }
+
+    Rectangle {
+        border-radius: Theme.radius;
+        background: root.cell.count > 0 ? Theme.surface-raised : ta.has-hover ? Theme.surface-raised : Theme.surface;
+        clip: true;
+        opacity: root.kbd-focused ? 1 : root.cell.other-month ? 0.35 : root.cell.past ? 0.55 : 1;
+
+        if root.on-picture: Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.cell.picture;
+            image-fit: cover;
+        }
+
+        if root.on-picture: Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: @linear-gradient(180deg, Theme.hero-fade-top 0%, transparent 40%);
+        }
+
+        if root.on-picture: Rectangle {
+            y: what.y - title.height - 18px;
+            width: parent.width;
+            height: parent.height - self.y;
+            background: Theme.card-title-fade;
+        }
+
+        // Today's number is on the accent color.
+        number := Rectangle {
+            x: root.cell.today ? root.gutter - 2px : root.gutter;
+            y: root.cell.today ? root.gutter - 2px : root.gutter;
+            width: root.cell.today ? max(day-text.preferred-width + 12px, self.height) : day-text.preferred-width;
+            height: 20px * AppState.text-scale;
+            border-radius: self.height / 2;
+            background: root.cell.today ? Theme.accent : transparent;
+            day-text := Text {
+                width: parent.width;
+                height: parent.height;
+                text: root.cell.day;
+                color: root.cell.today || root.on-picture ? Theme.text-bright : Theme.text;
+                font-size: Theme.fs-base * AppState.text-scale;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        if root.cell.count > 1: Rectangle {
+            x: parent.width - self.width - root.gutter;
+            y: root.gutter;
+            width: more.preferred-width + 14px;
+            height: 20px * AppState.text-scale;
+            border-radius: self.height / 2;
+            background: Theme.accent;
+            more := Text {
+                text: "+" + (root.cell.count - 1);
+                color: Theme.text-bright;
+                font-size: Theme.fs-xs * AppState.text-scale;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        title := Text {
+            x: root.gutter;
+            y: what.y - self.height;
+            width: parent.width - 2 * root.gutter;
+            height: root.cell.count > 0 ? self.preferred-height : 0px;
+            text: root.cell.title;
+            color: root.on-picture ? Theme.text-bright : Theme.text;
+            font-size: Theme.fs-md * AppState.text-scale;
+            font-weight: 700;
+            wrap: word-wrap;
+            max-lines: 2;
+            overflow: elide;
+        }
+
+        what := Text {
+            x: root.gutter;
+            y: parent.height - self.height - 6px;
+            width: parent.width - 2 * root.gutter;
+            height: root.cell.count > 0 ? self.preferred-height : 0px;
+            text: root.cell.what;
+            color: root.on-picture ? Theme.text-soft : Theme.text-muted;
+            font-size: Theme.fs-xs * AppState.text-scale;
+            overflow: elide;
+        }
+    }
+
+    // The ring, over the picture.
+    Rectangle {
+        border-radius: Theme.radius;
+        border-width: root.selected && !root.kbd-focused ? 2px : AppState.glow-ring-width(root.kbd-focused, ta.pressed || pulse.pulsing);
+        border-color: root.selected && !root.kbd-focused ? Theme.accent : AppState.focus-color;
+        animate border-width {
+            duration: 90ms * AppState.settings-animation-speed;
+            easing: ease-out-expo;
+        }
+    }
+
+    pulse := PressPulse {
+        trigger: AppState.kb-activate-pulse;
+        active: root.kbd-focused;
+    }
+
+    ta := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component ReleaseRow inherits Rectangle {
+    in property <CalendarRow> release;
+    in property <bool> kbd-focused;
+    callback clicked;
 
     border-radius: Theme.radius;
-    background: root.kbd-focused ? Theme.accent-muted : (ta.has-hover && root.day > 0 ? Theme.surface-overlay : transparent);
+    background: root.kbd-focused ? Theme.accent-muted : ta.has-hover ? Theme.row-hover : transparent;
     border-width: AppState.ring-width(root.kbd-focused, ta.pressed || pulse.pulsing);
     border-color: AppState.focus-color;
     animate border-width {
@@ -42,225 +181,285 @@ component CalendarDayCell inherits Rectangle {
         active: root.kbd-focused;
     }
 
-    if root.day > 0: VerticalLayout {
-        padding: Theme.sp-sm;
-        spacing: Theme.sp-xs;
-        alignment: start;
-        Text {
-            text: root.day;
-            color: Theme.text;
-            font-size: Theme.fs-md * AppState.text-scale;
-            font-weight: 600;
-        }
-        // A 2nd/3rd same-day entry isn't dropped, just summarized — the
-        // day-popup (opened via Enter/click) is where every entry's full
-        // title is listed individually.
-        if root.count > 0: Text {
-            text: root.count > 1 ? root.release-title + " +" + (root.count - 1) : root.release-title;
-            color: Theme.accent;
-            font-size: Theme.fs-2xs * AppState.text-scale;
-            font-weight: 700;
-            overflow: elide;
-        }
+    ta := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
     }
 
-    ta := TouchArea {
-        enabled: root.day > 0;
-        clicked => { AppState.calendar-day-selected(root.day); }
+    HorizontalLayout {
+        padding: Theme.sp-sm;
+        spacing: Theme.sp;
+
+        Rectangle {
+            width: (root.height - 2 * Theme.sp-sm) * 2 / 3;
+            border-radius: Theme.radius-sm;
+            background: Theme.surface-overlay;
+            clip: true;
+            if root.release.has-poster: Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.release.poster;
+                image-fit: cover;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: Theme.sp-xs;
+
+            Text {
+                text: root.release.title;
+                color: Theme.text;
+                font-size: Theme.fs-lg * AppState.text-scale;
+                font-weight: 700;
+                overflow: elide;
+            }
+
+            Text {
+                text: root.release.what;
+                color: Theme.text-muted;
+                font-size: Theme.fs-md * AppState.text-scale;
+                overflow: elide;
+            }
+
+            HorizontalLayout {
+                alignment: start;
+                spacing: Theme.sp-sm;
+                if root.release.season-start: Rectangle {
+                    width: start-text.preferred-width + 14px;
+                    height: 20px * AppState.text-scale;
+                    border-radius: self.height / 2;
+                    background: Theme.accent;
+                    start-text := Text {
+                        text: "New season";
+                        color: Theme.text-bright;
+                        font-size: Theme.fs-xs * AppState.text-scale;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Text {
+                    text: root.release.why;
+                    color: Theme.text-subtle;
+                    font-size: Theme.fs-sm * AppState.text-scale;
+                    vertical-alignment: center;
+                }
+            }
+        }
     }
 }
 
 export component CalendarScreen inherits StackPage {
     background: Theme.bg;
 
-    property <[string]> month-names: [
-        "January",
-        "February",
-        "March",
-        "April",
-        "May",
-        "June",
-        "July",
-        "August",
-        "September",
-        "October",
-        "November",
-        "December"
-    ];
-    // Ceiling division (n+6)/7 via integer division — how many full weeks
-    // (rows) the grid needs for leading blanks + real days.
-    property <int> total-rows: max(1, (AppState.calendar-leading-blanks + AppState.calendar-total-days + 6) / 7);
+    // The list takes what its text needs, the month the rest.
+    property <length> list-w: min(root.width * 0.42, max(root.width * 0.28, 340px * AppState.text-scale));
+    property <length> month-w: root.width - root.list-w;
+    property <bool> wide: root.month-w > 900px * AppState.text-scale;
 
-    // ── Header: Back + month/year title + prev/next month ──────────────────
+    property <int> weeks: max(1, AppState.calendar-cells.length / 7);
+    property <length> gap: Theme.sp-sm;
+    // Room for a zoomed day's edge and glow.
+    property <length> side: max(Theme.sp-lg, AppState.zoom-pad(root.month-w / 7));
+    // Below the weekdays' names, with room for the first week to zoom.
+    property <length> days-y: 72px + 28px * AppState.text-scale + AppState.zoom-grow(root.height / 6);
+    property <length> cell-w: (root.month-w - 2 * root.side - 6 * root.gap) / 7;
+    property <length> cell-h: (root.height - root.days-y - root.side - (root.weeks - 1) * root.gap) / root.weeks;
+    // The list's release tells its day in the month, too.
+    property <int> marked: AppState.calendar-zone == 2 && AppState.calendar-row < AppState.calendar-rows.length
+        ? AppState.calendar-rows[AppState.calendar-row].cell : AppState.calendar-cursor;
+
+    // ── Top row ─────────────────────────────────────────────────────────────
+    FjordButton {
+        x: 16px;
+        y: 16px;
+        text: "← Back";
+        width: 88px * AppState.text-scale;
+        kbd-focused: AppState.calendar-zone == 0 && AppState.calendar-button == 0;
+        clicked => { AppState.calendar-press(0); }
+    }
+
+    FjordButton {
+        x: month-name.x - self.width - Theme.sp-sm;
+        y: 16px;
+        icon-left: "◀";
+        width: 44px * AppState.text-scale;
+        kbd-focused: AppState.calendar-zone == 0 && AppState.calendar-button == 1;
+        clicked => { AppState.calendar-press(1); }
+    }
+
+    // As wide as the longest month, so the arrows stay where they are.
+    month-name := Text {
+        x: (root.month-w - self.width) / 2;
+        y: 7px;
+        width: (root.wide ? 250px : 180px) * AppState.text-scale;
+        height: 56px;
+        text: AppState.calendar-title;
+        color: Theme.text;
+        font-size: (root.wide ? Theme.fs-3xl : Theme.fs-2xl) * AppState.text-scale;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    FjordButton {
+        x: month-name.x + month-name.width + Theme.sp-sm;
+        y: 16px;
+        icon-left: "▶";
+        width: 44px * AppState.text-scale;
+        kbd-focused: AppState.calendar-zone == 0 && AppState.calendar-button == 2;
+        clicked => { AppState.calendar-press(2); }
+    }
+
+    FjordButton {
+        x: root.month-w - root.side - self.width;
+        y: 16px;
+        text: "Today";
+        width: 88px * AppState.text-scale;
+        kbd-focused: AppState.calendar-zone == 0 && AppState.calendar-button == 3;
+        clicked => { AppState.calendar-press(3); }
+    }
+
+    // ── The month ───────────────────────────────────────────────────────────
+    for name[i] in AppState.calendar-week-days: Text {
+        x: root.side + i * (root.cell-w + root.gap);
+        y: 68px;
+        width: root.cell-w;
+        height: 28px * AppState.text-scale;
+        text: name;
+        color: Theme.text-muted;
+        font-size: Theme.fs-md * AppState.text-scale;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    // ── The list ────────────────────────────────────────────────────────────
     Rectangle {
+        x: root.month-w;
         y: 0;
-        height: 64px;
+        width: root.list-w;
+        height: root.height;
+        background: Theme.surface;
 
-        FjordButton {
-            x: 16px;
-            y: 16px;
-            text: "← Back";
-            width: 88px * AppState.text-scale;
-            kbd-focused: AppState.calendar-cursor-row < 0 && AppState.calendar-cursor-col == 0;
-            clicked => { AppState.show-calendar = false; }
-        }
-        // ◀, title, ▶ in one HorizontalLayout with `width: parent.width` + `alignment:
-        // center` (a bare Layout in a plain Rectangle fills its width, so a computed centering `x`
-        // collapses to 0); the title gets `horizontal-stretch: 0` so it can't take the extra space.
-        // Fixed pixel offsets overlapped long month names.
-        HorizontalLayout {
-            y: 13px;
+        heading := VerticalLayout {
+            x: 0;
+            y: 0;
             width: parent.width;
-            height: 40px;
-            alignment: center;
-            spacing: Theme.sp-md;
-            FjordButton {
-                text: "◀";
-                width: 44px * AppState.text-scale;
-                kbd-focused: AppState.calendar-cursor-row < 0 && AppState.calendar-cursor-col == 1;
-                clicked => {
-                    AppState.calendar-cursor-row = -1;
-                    AppState.calendar-cursor-col = 1;
-                    AppState.calendar-prev-month();
-                }
+            height: self.preferred-height;
+            padding: Theme.sp-lg;
+            padding-bottom: Theme.sp;
+            spacing: Theme.sp-xs;
+
+            Text {
+                text: AppState.calendar-day-title;
+                color: Theme.text;
+                font-size: Theme.fs-2xl * AppState.text-scale;
+                font-weight: 700;
+                overflow: elide;
             }
 
             Text {
-                text: root.month-names[AppState.calendar-month - 1] + " " + AppState.calendar-year;
-                font-size: Theme.fs-2xl * AppState.text-scale;
-                font-weight: 700;
-                color: Theme.text;
-                horizontal-stretch: 0;
-                vertical-alignment: center;
-                horizontal-alignment: center;
-            }
-
-            FjordButton {
-                text: "▶";
-                width: 44px * AppState.text-scale;
-                kbd-focused: AppState.calendar-cursor-row < 0 && AppState.calendar-cursor-col == 2;
-                clicked => {
-                    AppState.calendar-cursor-row = -1;
-                    AppState.calendar-cursor-col = 2;
-                    AppState.calendar-next-month();
-                }
+                text: AppState.calendar-day-note;
+                color: Theme.text-muted;
+                font-size: Theme.fs-base * AppState.text-scale;
+                overflow: elide;
             }
         }
-    }
 
-    // ── Day-of-week header row ──────────────────────────────────────────────
-    HorizontalLayout {
-        y: 64px;
-        x: 24px;
-        width: parent.width - 48px;
-        height: 24px;
-        for label in ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]: Text {
-            text: label;
-            horizontal-alignment: center;
-            color: Theme.text-muted;
-            font-size: Theme.fs-sm * AppState.text-scale;
-            font-weight: 600;
+        if AppState.calendar-rows.length == 0 && AppState.calendar-loading: LoadingSpinner {
+            y: heading.height;
+            height: 60px;
         }
-    }
 
-    // ── Month grid — nested Layout for-loops, the proven-safe pattern
-    // (see this file's own header comment) ─────────────────────────────────
-    VerticalLayout {
-        y: 92px;
-        x: 24px;
-        width: parent.width - 48px;
-        height: parent.height - 92px - 24px;
-        spacing: Theme.sp-xs;
-        for week in root.total-rows: HorizontalLayout {
-            spacing: Theme.sp-xs;
-            for col in 7: CalendarDayCell {
-                property <int> day-idx: week * 7 + col - AppState.calendar-leading-blanks;
-                day: (self.day-idx >= 0 && self.day-idx < AppState.calendar-days.length) ? self.day-idx + 1 : 0;
-                count: self.day > 0 ? AppState.calendar-days[self.day-idx].unplayed-count : 0;
-                release-title: self.day > 0 ? AppState.calendar-days[self.day-idx].subtitle : "";
-                kbd-focused: AppState.calendar-cursor-row == week && AppState.calendar-cursor-col == col;
-            }
+        if AppState.calendar-rows.length == 0 && !AppState.calendar-loading: Text {
+            x: Theme.sp-lg;
+            y: heading.height + Theme.sp;
+            width: parent.width - 2 * Theme.sp-lg;
+            text: "Nothing more is known to come out.\n\nHere you see what's on your watchlist, what has been requested, and new episodes of the shows in your library.";
+            color: Theme.text-subtle;
+            font-size: Theme.fs-base * AppState.text-scale;
+            wrap: word-wrap;
         }
-    }
 
-    // ── Day-detail popup — same small fixed-size dim-backdrop-plus-box
-    // shape as RequestOptionsOverlay (request_detail.slint) ────────────────
-    if AppState.show-calendar-day-popup: Rectangle {
-        background: Theme.scrim;
-        TouchArea {
+        list := Rectangle {
+            x: 0;
+            y: heading.height;
             width: parent.width;
-            height: parent.height;
-            clicked => { AppState.show-calendar-day-popup = false; }
-        }
+            height: parent.height - self.y;
+            clip: true;
 
-        Rectangle {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: 360px;
-            height: popup-content.preferred-height + 32px;
-            border-radius: Theme.radius-lg;
-            background: Theme.surface-raised;
-            border-width: 1px;
-            border-color: Theme.border-strong;
-            drop-shadow-blur: 20px;
-            drop-shadow-color: Theme.shadow-strong;
-            drop-shadow-offset-y: 6px;
+            property <length> row-h: max(106px, 16px + 76px * AppState.text-scale);
+            property <length> head-h: 44px * AppState.text-scale;
+            property <length> pad: Theme.sp-md;
+            property <int> at: clamp(AppState.calendar-row, 0, max(0, AppState.calendar-rows.length - 1));
+            property <int> heads: self.at < AppState.calendar-rows.length ? AppState.calendar-rows[self.at].headings : 0;
+            property <length> row-y: self.heads * self.head-h + (self.at - self.heads) * self.row-h;
+            property <length> kb-y: AppState.calendar-zone != 2 ? 0px
+                : AppState.scroll-to(self.height, self.row-y, self.row-y + self.row-h + self.pad, fl.content-height);
+            changed kb-y => { fl.content-y = self.kb-y; }
 
-            TouchArea {
+            fl := Flickable {
+                x: 0;
+                y: 0;
                 width: parent.width;
                 height: parent.height;
-            }
+                content-height: max(self.height, rows.preferred-height);
+                animate content-y {
+                    duration: 150ms * AppState.settings-scroll-speed;
+                    easing: ease-out-expo;
+                }
 
-            popup-content := VerticalLayout {
-                x: 16px;
-                y: 16px;
-                width: parent.width - 32px;
-                spacing: Theme.sp-sm;
-                for entry[idx] in AppState.calendar-day-popup-entries: Rectangle {
-                    height: 52px;
-                    border-radius: Theme.radius;
-                    background: AppState.calendar-day-popup-cursor == idx ? Theme.accent-muted : (pta.has-hover ? Theme.surface-overlay : transparent);
-                    border-width: AppState.ring-width(AppState.calendar-day-popup-cursor == idx, pta.pressed || ppulse.pulsing);
-                    border-color: AppState.focus-color;
-                    animate border-width {
-                        duration: 90ms * AppState.settings-animation-speed;
-                        easing: ease-out-expo;
-                    }
-                    FocusHalo {
-                        glowing: AppState.calendar-day-popup-cursor == idx;
-                        radius: Theme.radius;
-                    }
+                rows := VerticalLayout {
+                    x: 0;
+                    y: 0;
+                    width: fl.width;
+                    height: self.preferred-height;
+                    padding-left: list.pad;
+                    padding-right: list.pad;
+                    padding-bottom: list.pad;
 
-                    ppulse := PressPulse {
-                        trigger: AppState.kb-activate-pulse;
-                        active: AppState.calendar-day-popup-cursor == idx;
-                    }
-
-                    VerticalLayout {
-                        padding-left: Theme.sp-md;
-                        padding-right: Theme.sp-md;
-                        alignment: center;
-                        Text {
-                            text: entry.title;
-                            color: Theme.text;
+                    for row[i] in AppState.calendar-rows: Rectangle {
+                        height: row.heading != "" ? list.head-h : list.row-h;
+                        if row.heading != "": Text {
+                            x: Theme.sp-sm;
+                            width: parent.width - 2 * Theme.sp-sm;
+                            height: parent.height - Theme.sp-xs;
+                            y: 0;
+                            text: row.heading;
+                            color: Theme.accent;
                             font-size: Theme.fs-base * AppState.text-scale;
-                            font-weight: 600;
+                            font-weight: 700;
+                            vertical-alignment: bottom;
                             overflow: elide;
                         }
-
-                        Text {
-                            text: entry.subtitle;
-                            color: Theme.text-muted;
-                            font-size: Theme.fs-sm * AppState.text-scale;
-                            overflow: elide;
+                        if row.heading == "": ReleaseRow {
+                            release: row;
+                            kbd-focused: AppState.calendar-zone == 2 && AppState.calendar-row == i;
+                            clicked => {
+                                AppState.calendar-zone = 2;
+                                AppState.calendar-row = i;
+                                AppState.calendar-open-row(i);
+                            }
                         }
-                    }
-
-                    pta := TouchArea {
-                        clicked => { AppState.calendar-day-popup-entry-selected(idx); }
                     }
                 }
             }
         }
+    }
+
+    // After the list: a zoomed day lies over its edge.
+    for cell[i] in AppState.calendar-cells: CalendarDayCell {
+        x: root.side + mod(i, 7) * (root.cell-w + root.gap);
+        y: root.days-y + floor(i / 7) * (root.cell-h + root.gap);
+        width: root.cell-w;
+        height: root.cell-h;
+        cell: cell;
+        selected: root.marked == i;
+        kbd-focused: AppState.calendar-zone == 1 && AppState.calendar-cursor == i;
+        clicked => { AppState.calendar-pick(i); }
     }
 }

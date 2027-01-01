@@ -94,7 +94,6 @@ fn resume_player(c: &KeyCtx) -> Option<bool> {
                 | AppMode::RequestDetail
                 | AppMode::RequestOptions
                 | AppMode::Calendar
-                | AppMode::CalendarDayPopup
                 | AppMode::Blocklist
                 | AppMode::BonfireAdmin
         )

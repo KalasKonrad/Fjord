@@ -149,6 +149,15 @@ TV-only `networks: {id, name, logoPath?}[]` and `nextEpisodeToAir?:
 {airDate}` (absent between/after seasons, not just for ended shows — a
 `Returning Series` with no scheduled next episode is a normal state, not a
 bug). Same live-verification note as Movie details above.
+`lastEpisodeToAir` has the same shape: the newest one that has aired.
+
+```
+GET /tv/{tvId}/season/{seasonNumber}
+```
+A season with its `episodes: {airDate, episodeNumber, seasonNumber, name, …}[]`
+(`server/routes/tv.ts`, `mapSeasonWithEpisodes`) **[used]** — the calendar's
+dates: `nextEpisodeToAir` is one episode, this has the whole season. `airDate`
+is null while it isn't known. Checked in the source and live (2027-01-01).
 
 Both `MovieDetails` and `TvDetails` also carry `relatedVideos:
 {site, key, name, size, type, url}[]` — YouTube trailer/teaser/clip links,

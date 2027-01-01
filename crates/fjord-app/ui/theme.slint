@@ -4,6 +4,7 @@
 //                   row/image hover tints, OSD text and seek-bar colors, osd-fade/card-title-fade gradients), spacing,
 //                   radius, font sizes
 //   Structs shared between Rust and Slint (one line each; details on the struct):
+//   CalendarCell / CalendarRow  the calendar page: one day; one release or day heading beside it
 //   DashRow         one dashboard row (title, cards, discover) — AppState.*-rows
 //   MenuRow         one context-menu row (id, icon, icon-font, label) — context_menu.rs menu_rows
 //   ZoneSlot        one element of a page's D-pad list (id, stop) — AppState.*-buttons / *-zones
@@ -375,6 +376,37 @@ export struct CardItem {
     source: string,
     album: string,
     length: string,
+}
+
+// One day on the calendar page: its number, and the first of its releases with the picture that fills
+// the day (`what`: "S2E4", "In Theaters").
+export struct CalendarCell {
+    day: int,
+    today: bool,
+    past: bool,
+    other-month: bool,
+    count: int,
+    title: string,
+    what: string,
+    picture: image,
+    has-picture: bool,
+}
+
+// One row of the list beside it: a release, or a later day's heading (`heading` set, the rest empty).
+// `headings`: how many heading rows come before this one; `cell`: its day's index in calendar-cells,
+// -1 in another month.
+export struct CalendarRow {
+    heading: string,
+    headings: int,
+    cell: int,
+    id: string,
+    item-type: string,
+    title: string,
+    what: string,
+    why: string,
+    season-start: bool,
+    poster: image,
+    has-poster: bool,
 }
 
 // One dashboard row (AppState.*-rows): its title, its cards, and whether they are Discover (TMDB)

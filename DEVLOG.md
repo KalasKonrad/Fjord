@@ -24060,3 +24060,39 @@ Asked for: the highlight's style (band, background, off) for each dashboard inst
 - Choosing "Per dashboard" begins with what all five had. Once they've been told apart, going to one for all and back keeps the
   five choices.
 - The rows are ordinary indented `SettingsRow`s below the main one, shown by `settings-row-shown` while it says "Per dashboard".
+
+### The calendar, new, and why Coming Up was nearly empty (2027-01-01, branch `release-0.6.0`)
+
+Asked for: a better calendar. The logs of both machines said first why there was so little in it:
+
+- **At a start it was built too early.** The watchlist's build ran about three seconds before the library's series had arrived
+  ("0 ongoing series added"), so Home's Coming Up had 1–4 cards until Discover was opened and built it again (13–17).
+- **It took 20 of the watchlist and the requests, in a `HashSet`'s order:** another 20 at every start. And of the library's running
+  shows the first 50.
+- **A show had one date,** its `nextEpisodeToAir`. A month view needs the others.
+- Discover's first visit built it twice at the same time, each asking Seerr for everything.
+
+What a title's dates are is now kept (`FjordState.calendar_titles`, six hours), so a rebuild asks only for what it doesn't know and
+there is no cap any more. A show that has an episode to come or has just had one is asked for that season
+(`GET /tv/{id}/season/{n}`); several episodes of one day are one entry ("S2E1–E8 · 8 episodes"). One build at a time, and one more
+when the series list has arrived (from the cache, and again from the server). Against a real server: 3.2 s for the first build,
+142 dates of 28 titles, six requests at a time; after that nothing is asked.
+
+The data (`discover/coming_up.rs`) and the page (`discover/calendar.rs`) are two files now.
+
+- **The page** is the month on the left and a list on the right that follows the cursor: what comes out on that day, then the days
+  after it. That replaces the popup on a day with several releases, a second key mode (`CalendarDayPopup`). Three zones: the
+  buttons, the days, the list. Left/Right run on from week to week and into the next month; OK on a day opens its
+  one release; with several, or none, it goes into the list.
+- Opening a release puts its page over the calendar (the page stack), so Back is the calendar where it was. Before, the calendar
+  closed first.
+- A cell shows its day's first release; on a day a film or a season's start comes before the running shows' next episodes —
+  sorted by title, one weekly show covered every Tuesday.
+- The list and the cells are patched in place (`sync_model`) and pictures are decoded off the UI thread and kept by their path, so
+  moving the cursor costs at most 0.6 ms with the 142 dates.
+- The week's first day comes from `LC_TIME` (Monday, Sunday, or Saturday by country). Names are English like the rest of Fjord.
+- The card "Full Calendar" is the row's first: it was the last, and the row is now up to 20 cards long. It's known by its empty id
+  everywhere, no longer by being the last one.
+
+Checked with pictures of the real window (1080p, 720p, huge text, light theme with the glow and a 10 % zoom) and once with a real
+server's data.

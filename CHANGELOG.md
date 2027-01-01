@@ -58,6 +58,14 @@ are bumped together as one step, not separately.
 - **A highlight per dashboard.** Settings → Interface → "Dashboard highlight" has
   a fourth choice, "Per dashboard": Home, TV Shows, Movies, Collections and Music
   then each have their own, a band at the top, the background or none.
+- **A new calendar.** Discover → Coming Up → "Full Calendar", now the row's first
+  card. Each day shows its release's picture with the title and what it is: in
+  theaters, streaming, on disc, or the episode. On the right is what comes out on
+  the day you're on and after it, with posters and why it's there (on your
+  watchlist, requested, in your library), new seasons marked. OK on a day opens
+  its film or show, with several it goes into the list; Back returns to the
+  calendar. It knows every episode of a running season, goes two months back,
+  and has a Today button; the week starts as it does in your country.
 - **Shuffle** beside Play All on an album's, playlist's and artist's page, and in
   their options menu: starts with any of the songs, not always the first. Play
   All now always plays in order, from the first.
@@ -90,6 +98,9 @@ are bumped together as one step, not separately.
 - The search box over the music library's albums also finds them by artist.
 
 ### Fixed
+- **Coming Up was nearly empty** until Discover had been opened, and then still
+  missed a lot: of a long watchlist only some titles, different ones at every start,
+  and not all running shows of a big library. It now has all of them.
 - **Security:** when a film or song from your Jellyfin server didn't open and
   `yt-dlp` was installed, the player passed it the address, with your sign-in
   token in it. Other users of the same computer could have read it for that

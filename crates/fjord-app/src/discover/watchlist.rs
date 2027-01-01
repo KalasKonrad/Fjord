@@ -160,11 +160,10 @@ async fn fetch_and_store_watchlist(
     }
     let state4 = Arc::clone(state);
     on_ui_while_connected(ww, state, client, move |g| mark_grid_cards(&state4, g));
-    build_calendar_entries(Arc::clone(state), ww.clone()).await;
+    tokio::spawn(build_calendar_entries(Arc::clone(state), ww.clone()));
 
     // Detail-fetch a preview (title + poster) for the Discover Watchlist row and the
-    // Home/Movies/TV rows — one fetch for all 4 consumers, spawned so its ~20 detail
-    // fetches don't delay build_calendar_entries's commit above.
+    // Home/Movies/TV rows — one fetch for all 4 consumers.
     let client2 = Arc::clone(client);
     let state2 = Arc::clone(state);
     let ww2 = ww.clone();
@@ -253,8 +252,7 @@ pub(crate) async fn resync_jellyfin_watchlist_stars(
     });
 }
 
-/// 20, the same cap as `fetch_requested_row` and `build_calendar_entries`' candidates
-/// (per-item detail fetches are the expensive part).
+/// 20, the same cap as `fetch_requested_row` (each item is a request of its own).
 const WATCHLIST_ROW_CAP: usize = 20;
 
 async fn populate_watchlist_rows(

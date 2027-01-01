@@ -302,14 +302,8 @@ pub(crate) fn handle_key(
                 return false;
             };
             crate::discover::handle_key_calendar(&action, &g)
-        }
-
-        AppMode::CalendarDayPopup => {
-            let g = crate::AppState::get(window);
-            let Some(action) = action else {
-                return true;
-            }; // swallow unknown keys, same as ContextMenu/QueuePanel/RequestOptions
-            crate::discover::handle_key_calendar_day_popup(&action, &g)
+                || focus_bar_on_up(&action, window)
+                || focus_bar_on_down(&action, window)
         }
 
         AppMode::Blocklist => {

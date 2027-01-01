@@ -540,6 +540,7 @@ pub(crate) async fn finish_session_setup(
         s.available_plugins = plugins;
         s.all_series = series.clone();
     }
+    crate::discover::spawn_calendar_build(&state, &window_weak, &rt_handle);
 
     // Bonfire sync: always attempted; get_plugins()/bonfire_list_profiles() degrade
     // gracefully without the plugin.

@@ -1,5 +1,5 @@
 // ── fjord-app · discover/landing.rs ──────────────────────────────────────────
-//   LANDING_ROW_NEW_IN_THEATERS / LANDING_ROW_COMING_UP  named landing-row indices
+//   LANDING_ROW_NEW_IN_THEATERS  that landing row's index
 //   landing_row_get/_set/_lens the 9 landing-row models (0=Trending … 8=Watchlist), explicit arms
 //                              (no catch-all), shared by the fetch and handle_key's landing branch
 //   movie_details_to_meta / tv_details_to_meta  Requested-row card meta from a detail fetch
@@ -21,15 +21,9 @@ use super::*;
 
 // ── Landing rows (Trending / Popular / Upcoming, shown when query == "") ───
 
-// Row indices, named — used by handle_key_landing's sentinel special-case
-// (Watchlist + Release Calendar, 2026-07-18) so that check doesn't depend
-// on a bare literal matching this match's own row ordering.
 pub(crate) const LANDING_ROW_NEW_IN_THEATERS: usize = 6;
-
-pub(crate) const LANDING_ROW_COMING_UP: usize = 7;
-// Row 8 = Watchlist, appended (landing-row indices are only ever appended, never
-// inserted). No named const: it has no sentinel or keyboard special case. Not deduped
-// against the discovery rows — only Requested dedups (see below).
+// Landing-row indices are only ever appended, never inserted: 7 = Coming Up, 8 = Watchlist. The
+// Watchlist isn't deduped against the discovery rows — only Requested dedups (see below).
 
 // Explicit `7 =>`/`8 =>` arms, no catch-all `_ =>`: a catch-all would silently
 // alias a new row to an existing one instead of failing to compile.

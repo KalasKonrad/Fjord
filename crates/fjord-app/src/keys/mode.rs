@@ -32,7 +32,6 @@ pub enum AppMode {
     Album,
     RequestOptions,
     RequestDetail,
-    CalendarDayPopup,
     Calendar,
     Blocklist,
     BonfireAdmin,
@@ -95,7 +94,6 @@ impl StackScreen {
         }
     }
 
-    /// Shown (the calendar counts while only its day popup is up).
     pub(crate) fn shown(self, g: &crate::AppState) -> bool {
         match self {
             StackScreen::Person => g.get_show_person(),
@@ -107,7 +105,7 @@ impl StackScreen {
             StackScreen::Album => g.get_show_album(),
             StackScreen::RequestOptions => g.get_show_request_options(),
             StackScreen::RequestDetail => g.get_show_request_detail(),
-            StackScreen::Calendar => g.get_show_calendar() || g.get_show_calendar_day_popup(),
+            StackScreen::Calendar => g.get_show_calendar(),
             StackScreen::Blocklist => g.get_show_blocklist(),
         }
     }
@@ -144,8 +142,8 @@ impl StackScreen {
         }
     }
 
-    /// The mode while this page is on top (the day popup and Request Options take all input).
-    fn mode(self, g: &crate::AppState) -> AppMode {
+    /// The mode while this page is on top (Request Options takes all input).
+    fn mode(self) -> AppMode {
         match self {
             StackScreen::Person => AppMode::Person,
             StackScreen::Detail => AppMode::Detail,
@@ -156,7 +154,6 @@ impl StackScreen {
             StackScreen::Album => AppMode::Album,
             StackScreen::RequestOptions => AppMode::RequestOptions,
             StackScreen::RequestDetail => AppMode::RequestDetail,
-            StackScreen::Calendar if g.get_show_calendar_day_popup() => AppMode::CalendarDayPopup,
             StackScreen::Calendar => AppMode::Calendar,
             StackScreen::Blocklist => AppMode::Blocklist,
         }
@@ -192,7 +189,7 @@ fn top_screen(g: &crate::AppState) -> Option<AppMode> {
             top = Some((z, screen));
         }
     }
-    top.map(|(_, screen)| screen.mode(g))
+    top.map(|(_, screen)| screen.mode())
 }
 
 pub(crate) fn active_mode(g: &crate::AppState) -> AppMode {
