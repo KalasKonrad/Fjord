@@ -34,7 +34,7 @@ mod mdns;
 mod mpd;
 mod slimproto;
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Instant;
 
 use tokio::sync::mpsc;
@@ -307,11 +307,16 @@ const COVER_MAX_BYTES: usize = 10 * 1024 * 1024;
 
 /// The bytes behind a cover URL the server gave (http or https only).
 pub async fn fetch_cover(url: &str) -> anyhow::Result<Vec<u8>> {
+    // One for all of them: a library has hundreds, and each new one reads the system's certificates
+    // and opens connections of its own.
+    static HTTP: LazyLock<Option<reqwest::Client>> =
+        LazyLock::new(|| reqwest::Client::builder().build().ok());
     anyhow::ensure!(is_http(url), "not an http(s) address");
-    let mut res = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .build()?
+    let http = HTTP.as_ref();
+    let http = http.ok_or_else(|| anyhow::anyhow!("no connection can be made"))?;
+    let mut res = http
         .get(url)
+        .timeout(std::time::Duration::from_secs(15))
         .send()
         .await?
         .error_for_status()?;

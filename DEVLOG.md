@@ -23992,3 +23992,5 @@ screen code), and the logs of both machines. What came out, a commit each:
   comes for a second: the server's next song was often on its way already. A song asked for in Fjord in that second was
   taken for the same, and the server told to stop. `Account::asked_to_play` now says when one was last asked for here;
   only without that, or before the stop, is a song too late (`too_late`).
+- **A new HTTP client for every cover.** `fetch_cover` built one each time: it reads the system's certificates, and never uses a
+  connection twice. One for all of them now (up to six covers are fetched at once, hundreds for a library's first grid).
