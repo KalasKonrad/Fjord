@@ -8,7 +8,7 @@
 //                      fill, for every button that isn't the page's main one
 //   BackButton         the quiet "← Back" at a screen's top left (every screen has this one); an item
 //                      page moves it along with its content
-//   IconCircleButton   circle button with a symbol (`size`, 38px default; the glyph scales), accent when
+//   IconCircleButton   circle button with a symbol (`size`, 38px default; `glyph` scales the symbol), accent when
 //                      active; also Now Playing's transport row
 //   TabButton          tab pill (Bonfire admin, Dashboard rows editor); ring only on the active tab
 //   ConfirmDialog      generic dim-backdrop confirm/cancel modal; keyboard driven by the calling screen
@@ -154,6 +154,9 @@ export component IconCircleButton inherits FocusGlow {
     in property <bool> kbd-focused: false;
     // Diameter; the glyph scales with it (Now Playing's transport row is bigger).
     in property <length> size: 38px;
+    // The symbol's size, as a part of the usual one.
+    in property <float> glyph: 1;
+    out property <bool> has-hover: ta.has-hover;
     callback clicked;
 
     width: root.size;
@@ -176,7 +179,7 @@ export component IconCircleButton inherits FocusGlow {
         icon: root.icon;
         // White on the accent fill; text colour on a plain one (dark: about the same white).
         tint: root.active ? Theme.text-bright : (root.on-dark ? Theme.dark-text : Theme.text);
-        size: 20px * AppState.text-scale * root.size / 38px;
+        size: 20px * root.glyph * AppState.text-scale * root.size / 38px;
     }
 
     ta := TouchArea {

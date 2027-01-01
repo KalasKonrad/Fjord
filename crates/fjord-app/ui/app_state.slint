@@ -65,7 +65,7 @@
 //                         volume-up/-down (±5), set-volume(percent) (MPRIS)
 //   Segment skip          show-skip-segment/-label (ask), show-skip-timed + -label/-secs/-focused (ask-timed);
 //                         skip-fade-active (fade-to-black around the seek)
-//   Player state          is-playing, is-paused, playing-artist, video-frame, playback-ends-at;
+//   Player state          is-playing, is-paused, playing-title/-heading/-line, playing-artist, video-frame, playback-ends-at;
 //                         video-surface-active + video-rect-* + window-bg (separate video surface)
 //   Now Playing auto-open settings-now-playing-auto-open-secs (0 = off; playback/timer.rs)
 //   Diagnostics           discover-rows-mounted (Discover's staggered rows built; ui_watch's trace)
@@ -1152,6 +1152,10 @@ export global AppState {
     out property <image> app-logo: @image-url("../../../assets/fjord_02.svg");
     in-out property <bool> is-paused:            false;
     in-out property <string> playing-title:         "";
+    // The player's large title (a film's, an episode's show's) and the line below it ("S2:E4 · …", a
+    // film's year) — playback/start.rs spawn_video_title; "" until the item is known: playing-title then.
+    in-out property <string> playing-heading:       "";
+    in-out property <string> playing-line:          "";
     in-out property <bool> stats-visible:         false;
     in-out property <float> playback-pos:           0;
     in-out property <string> playback-time:          "0:00";

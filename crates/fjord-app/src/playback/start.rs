@@ -24,6 +24,8 @@
 //     apply_track_preferences  sub/audio languages to mpv before the file loads
 //     spawn_display_sync_prestart  the pre-decode display switch (20 s cap), then the deferred load
 //     show_playing_ui       the music bar (audio) or the fullscreen player (video)
+//     spawn_video_title     the player's large title + line (video_title) and the full title for the
+//                           mini player and MPRIS: the callers know different parts of it
 //     spawn_music_cover  a song's cover (+ blur); its lyrics: lyrics.rs
 //     player_init_failed    clear segments, reset the UI, toast
 //   prestart_still_current  the prestart task's staleness check — generation unchanged AND a player
@@ -133,6 +135,15 @@ pub(crate) fn start_playback(
                     video,
                     window_weak,
                     rt_handle,
+                );
+                spawn_video_title(
+                    Arc::clone(&client_art),
+                    item_id_art.clone(),
+                    state,
+                    video,
+                    window_weak,
+                    rt_handle,
+                    my_gen,
                 );
             }
             if eligible {
@@ -621,6 +632,8 @@ pub(crate) fn show_playing_ui(
     if let Some(w) = window_weak.upgrade() {
         let g = AppState::get(&w);
         g.set_playing_title(ss(title));
+        g.set_playing_heading("".into());
+        g.set_playing_line("".into());
         g.set_trickplay_has_thumb(false);
         if is_audio {
             // Audio-only: show music bar, not the fullscreen player.
@@ -654,6 +667,65 @@ pub(crate) fn show_playing_ui(
             g.set_controls_visible(false);
         }
     }
+}
+
+// ── spawn_video_title ─────────────────────────────────────────────────────────
+/// The player's large title and the line below it: an episode's show and "S2:E4 · Its name", a
+/// film and its year.
+fn video_title(item: &MediaItem) -> (String, String) {
+    if item.item_type != "Episode" {
+        let year = item.production_year.map(|y| y.to_string());
+        return (item.name.clone(), year.unwrap_or_default());
+    }
+    let Some(show) = item.series_name.clone().filter(|s| !s.is_empty()) else {
+        return (item.name.clone(), String::new());
+    };
+    let line = match (item.parent_index_number, item.index_number) {
+        (Some(s), Some(e)) => format!("S{s}:E{e}  ·  {}", item.name),
+        (None, Some(e)) => format!("E{e}  ·  {}", item.name),
+        _ => item.name.clone(),
+    };
+    (show, line)
+}
+
+/// A video's titles from the item itself (the detail cache, else the server): the callers hand over
+/// what they have — from an episode's own page that's only its name.
+fn spawn_video_title(
+    client: Arc<JellyfinClient>,
+    item_id: String,
+    state: &Arc<Mutex<FjordState>>,
+    video: &Arc<Mutex<VideoState>>,
+    window_weak: &slint::Weak<MainWindow>,
+    rt_handle: &tokio::runtime::Handle,
+    my_gen: u64,
+) {
+    let cached = state.lock().unwrap().item_detail_cache.get(&item_id);
+    let (video, ww) = (Arc::clone(video), window_weak.clone());
+    rt_handle.spawn(async move {
+        let item = match cached {
+            Some(item) => item,
+            None => match client.get_item_detail(&item_id).await {
+                Ok(item) => item,
+                Err(e) => {
+                    debug!("the player's title for {item_id}: {e:#}");
+                    return;
+                }
+            },
+        };
+        let (heading, line) = video_title(&item);
+        let title = item.display_name();
+        let _ = slint::invoke_from_event_loop(move || {
+            if video.lock().unwrap().playback_generation != my_gen {
+                return;
+            }
+            if let Some(w) = ww.upgrade() {
+                let g = AppState::get(&w);
+                g.set_playing_title(ss(&title));
+                g.set_playing_heading(ss(&heading));
+                g.set_playing_line(ss(&line));
+            }
+        });
+    });
 }
 
 // ── spawn_music_cover ─────────────────────────────────────────────────────────
@@ -725,4 +797,39 @@ fn player_init_failed(
         window_weak.clone(),
         "Couldn't start playback — check your server connection".to_string(),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_players_title() {
+        let of = |json: serde_json::Value| video_title(&serde_json::from_value(json).unwrap());
+        let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+        let ep = |more: serde_json::Value| {
+            let mut v = serde_json::json!({"Id": "e1", "Name": "The Start", "Type": "Episode"});
+            v.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            of(v)
+        };
+        assert_eq!(
+            ep(
+                serde_json::json!({"SeriesName": "A Show", "ParentIndexNumber": 2, "IndexNumber": 4})
+            ),
+            pair("A Show", "S2:E4  ·  The Start")
+        );
+        assert_eq!(
+            ep(serde_json::json!({"SeriesName": "A Show", "IndexNumber": 4})),
+            pair("A Show", "E4  ·  The Start")
+        );
+        assert_eq!(
+            ep(serde_json::json!({"SeriesName": "A Show"})),
+            pair("A Show", "The Start")
+        );
+        assert_eq!(ep(serde_json::json!({})), pair("The Start", ""));
+        let film = serde_json::json!({"Id": "m1", "Name": "A Film", "Type": "Movie", "ProductionYear": 2020});
+        assert_eq!(of(film), pair("A Film", "2020"));
+    }
 }

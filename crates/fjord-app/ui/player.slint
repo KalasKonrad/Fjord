@@ -10,6 +10,7 @@
 //                         instant hard cut — see playback.rs's VideoState.pending_skip_seek.
 //                         duration = AppState.settings-skip-fade-ms (Settings-configurable) ×
 //                         settings-animation-speed — audio ramps/mutes alongside it (SkipFadeAudio)
+//   OsdRound              a round button of the controls, its name below it while it's selected
 //   OsdPrompt / OsdPromptLabel  the end-of-episode prompts' one look (dark panel, large radius,
 //                         16px above the controls' area, width from the content up to max-w)
 //   skip-segment prompt   ask mode: one focused "Skip Intro →" button; Enter confirms
@@ -23,8 +24,10 @@
 //                         always rendered, animates opacity in/out (350ms fade) so it doesn't snap
 //   stalled overlay       centered pill, "Reconnecting…"; driven by AppState.playback-stalled — distinct
 //                         from buffering-active, which never engages during a real connection failure
-//   controls bar          single bar: full (158px, controls-visible) or mini (52px, pause/seek).
-//                         Full: gradient fade, title+ends-at row; seek row; buttons row.
+//   controls bar          single bar: full (PlayerScreen.bar-h, controls-visible; panels and prompts
+//                         stand above it) or mini (pause/seek), `side` from the screen's sides, over a
+//                         shadow that begins above it.
+//                         Full: playing-heading + playing-line and ends-at; seek row; buttons row.
 //                         Mini: seek row only; "Ends at" moved inline after total time.
 //                         Seek row: left-time (seek-bar-time during accumulation), buffered/played
 //                         layers, chapter tick marks (2px), hover-expand bar/thumb, tooltip;
@@ -34,8 +37,9 @@
 //                         the remote's focus: AppState.osd-focused (cleared when the bar hides; drawn
 //                         through AppState.osd-ring — none while a skip prompt or Up Next shows), each
 //                         button presses through AppState.osd-press(id) (click and Enter alike).
-//                         transport left | Ch ▾ (panel-id=4, conditional) | Sync ▾ (panel-id=5) |
-//                         Sub ▾ (1) | Audio ▾ (2) | Video ▾ (3) | Stats right (full only).
+//                         Buttons: ← Back left | ◀◀ ⏯ ▶▶ ■ in the middle | Chapters (panel-id=4,
+//                         conditional), Sync (5), Subtitles (1), Audio (2), Video (3), Stats right.
+//                         All plain, the selected one in the accent color.
 //   pause/play flash      84 px circle with ▶/⏸ icon; fades out 600 ms after pause toggle
 //   stats overlay         video/audio codec, sync ratios, SPEED (A+V corrections), DROP (VO/decoder/mistimed), bitrate, cache
 //   TrackPanel (×4)       subtitle (panel-id=1, has-off-row), audio (2), video (3), chapters (4, no off-row)
@@ -48,6 +52,7 @@ import { AppState } from "app_state.slint";
 import {
     FocusHalo,
     FjordButton,
+    IconCircleButton,
     StatRow,
     LoadingSpinner,
     FadeInTrigger,
@@ -89,6 +94,37 @@ component OsdPromptLabel inherits Text {
     vertical-alignment: center;
 }
 
+// A round button of the controls, its name below it while it's selected or under the pointer: a symbol
+// alone doesn't say what it does. The name takes no room in the row.
+component OsdRound inherits Rectangle {
+    in property <string> icon;
+    in property <string> name;
+    in property <length> size: 44px;
+    in property <bool> selected;
+    callback clicked();
+    width: root.size;
+
+    button := IconCircleButton {
+        on-dark: true;
+        size: root.size;
+        icon: root.icon;
+        // The circle keeps its size at every text size, so its symbol does too; a double one is wider.
+        glyph: (root.icon == "◀◀" || root.icon == "▶▶" ? 0.68 : 0.9) / AppState.text-scale;
+        active: root.selected;
+        kbd-focused: root.selected;
+        clicked => { root.clicked(); }
+    }
+
+    if root.selected || button.has-hover: Text {
+        x: (parent.width - self.width) / 2;
+        y: button.y + button.height + Theme.sp-sm;
+        width: self.preferred-width;
+        text: root.name;
+        color: Theme.text-bright;
+        font-size: Theme.fs-md * AppState.text-scale;
+    }
+}
+
 // ── Reusable track-selection panel (Sub / Audio / Video) ─────────────────────
 // Positioned above the controls bar; keyboard scroll via kb-y/changed pattern;
 // mouse-wheel via native Flickable. has-off-row adds an "Off" entry at index 0.
@@ -101,12 +137,15 @@ component TrackPanel inherits Rectangle {
     // Needed because Slint blocks `parent` access in component root-level property bindings.
     in property <length> container-h;
     in property <length> container-w;
+    // The controls' height and their side margin.
+    in property <length> bar-h;
+    in property <length> side;
     callback track-selected(int);
 
-    height: min(panel-list.preferred-height + 16px, container-h - 158px - 40px);
-    y: container-h - 158px - self.height - 8px;
-    x: container-w - self.width - 16px;
-    width: min(container-w - 32px, 400px * AppState.text-scale);
+    height: min(panel-list.preferred-height + 16px, container-h - bar-h - 40px);
+    y: container-h - bar-h - self.height - 8px;
+    x: container-w - self.width - side;
+    width: min(container-w - 2 * side, 400px * AppState.text-scale);
     background: Theme.osd-panel-opaque;
     border-radius: Theme.radius-lg;
     clip: true;
@@ -164,7 +203,7 @@ component TrackPanel inherits Rectangle {
                 HorizontalLayout {
                     padding-left: Theme.sp-md;
                     padding-right: Theme.sp-md;
-                    alignment: center;
+                    alignment: start;
                     Text {
                         text: "Off";
                         color: root.current-id == 0 ? Theme.accent : Theme.dark-text;
@@ -235,6 +274,10 @@ component TrackPanel inherits Rectangle {
 }
 
 export component PlayerScreen inherits Rectangle {
+    // The controls: from the screen's sides, and how high they are with everything on (title, line,
+    // seek row, buttons and the selected one's name) — the panels and prompts stand above that.
+    property <length> side: Theme.sp-2xl;
+    property <length> bar-h: 136px + 76px * AppState.text-scale;
     // The remote's focus in the controls bar goes when the bar does (any hide path: the idle timer,
     // a seek, Back, play/pause).
     property <bool> controls-up: AppState.controls-visible;
@@ -399,8 +442,8 @@ export component PlayerScreen inherits Rectangle {
     // ── End-of-episode prompts: one look (OsdPrompt, 9c E1) ──────────────────
     // Skip (ask mode): the panel holds the one button, focused — Enter skips (keys/player.rs).
     if AppState.show-skip-segment: OsdPrompt {
-        x: parent.width - self.width - 16px;
-        y: parent.height - 158px - self.height - 16px;
+        x: parent.width - self.width - root.side;
+        y: parent.height - root.bar-h - self.height - 16px;
         FjordButton {
             // FjordButton has no side padding of its own: without a width it hugs its text.
             min-width: 120px * AppState.text-scale;
@@ -413,8 +456,8 @@ export component PlayerScreen inherits Rectangle {
 
     // Skip timed (ask-timed mode): "Intro · 5s", then Skip / Don't Skip.
     if AppState.show-skip-timed: OsdPrompt {
-        x: parent.width - self.width - 16px;
-        y: parent.height - 158px - self.height - 16px;
+        x: parent.width - self.width - root.side;
+        y: parent.height - root.bar-h - self.height - 16px;
         OsdPromptLabel {
             text: AppState.skip-timed-label + "  ·  " + AppState.skip-timed-secs + "s";
         }
@@ -425,6 +468,7 @@ export component PlayerScreen inherits Rectangle {
                 // FjordButton has no side padding of its own: without a width it hugs its text.
                 min-width: 120px * AppState.text-scale;
                 on-dark: true;
+                quiet: !self.kbd-focused;
                 text: "Skip";
                 kbd-focused: AppState.skip-timed-focused == 0;
                 clicked => { AppState.skip-segment(); }
@@ -436,6 +480,7 @@ export component PlayerScreen inherits Rectangle {
 
                 min-width: 120px * AppState.text-scale;
                 on-dark: true;
+                quiet: !self.kbd-focused;
                 text: "Don't Skip";
                 kbd-focused: AppState.skip-timed-focused == 1;
                 clicked => { AppState.dismiss-skip-timed(); }
@@ -446,8 +491,8 @@ export component PlayerScreen inherits Rectangle {
     // Up Next: "Up Next · 10s" + its end time, the episode, then Play Now / Keep Watching (which
     // only hides the banner — "Skip" read like skipping to the next episode, 9c E2).
     if AppState.show-next-ep-banner: OsdPrompt {
-        x: parent.width - self.width - 16px;
-        y: parent.height - 158px - self.height - 16px;
+        x: parent.width - self.width - root.side;
+        y: parent.height - root.bar-h - self.height - 16px;
         max-w: 420px * AppState.text-scale;
         HorizontalLayout {
             spacing: Theme.sp-md;
@@ -477,6 +522,7 @@ export component PlayerScreen inherits Rectangle {
                 // FjordButton has no side padding of its own: without a width it hugs its text.
                 min-width: 120px * AppState.text-scale;
                 on-dark: true;
+                quiet: !self.kbd-focused;
                 text: "Play Now";
                 kbd-focused: AppState.next-ep-banner-focused == 0;
                 clicked => { AppState.play-next-ep(); }
@@ -488,6 +534,7 @@ export component PlayerScreen inherits Rectangle {
 
                 min-width: 120px * AppState.text-scale;
                 on-dark: true;
+                quiet: !self.kbd-focused;
                 text: "Keep Watching";
                 kbd-focused: AppState.next-ep-banner-focused == 1;
                 clicked => { AppState.cancel-auto-advance(); }
@@ -589,59 +636,81 @@ export component PlayerScreen inherits Rectangle {
     // ── controls bar ──────────────────────────────────────────────────────────
     ctrl-bar := Rectangle {
         y: parent.height - self.height;
-        // Collapses to 52 px in mini mode (pause / keyboard seek) — title + buttons hidden.
-        height: AppState.controls-visible ? 158px : 52px;
-        background: Theme.osd-fade;
+        // Only the seek row in mini mode (pause / keyboard seek).
+        height: AppState.controls-visible ? root.bar-h : 72px;
         // visible removes children from hit-testing when hidden; opacity alone keeps
         // TouchAreas active (Slint gotcha: opacity:0 ≠ non-interactive).
         visible: AppState.controls-visible || AppState.pause-bar-visible || AppState.seek-osd-visible;
         opacity: (AppState.controls-visible || AppState.pause-bar-visible || AppState.seek-osd-visible) ? 1.0 : 0.0;
         animate opacity { duration: 300ms * AppState.settings-animation-speed; }
 
-        VerticalLayout {
-            padding: Theme.sp-md;
-            spacing: Theme.sp-sm;
-            alignment: center;
+        // The shadow begins above what it's for, so it has no edge.
+        Rectangle {
+            x: 0;
+            y: AppState.controls-visible ? -120px : -40px;
+            width: parent.width;
+            height: parent.height - self.y;
+            background: Theme.osd-fade;
+        }
 
-            // ── Title row (full controls only) ───────────────────────────────
+        VerticalLayout {
+            padding-left: root.side;
+            padding-right: root.side;
+            // Under the buttons there's room for the name of the one that's selected (OsdRound).
+            padding-bottom: AppState.controls-visible ? 10px + 20px * AppState.text-scale : Theme.sp-lg;
+            spacing: Theme.sp-sm;
+            alignment: end;
+
+            // ── What plays (full controls only) ──────────────────────────────
             if AppState.controls-visible: HorizontalLayout {
-                spacing: Theme.sp-md;
-                Text {
-                    text: AppState.playing-title;
-                    color: Theme.text-bright;
-                    font-size: Theme.fs-md * AppState.text-scale;
-                    overflow: elide;
+                spacing: Theme.sp-xl;
+                VerticalLayout {
                     horizontal-stretch: 1;
-                    vertical-alignment: center;
+                    Text {
+                        text: AppState.playing-heading != "" ? AppState.playing-heading : AppState.playing-title;
+                        color: Theme.text-bright;
+                        font-size: Theme.fs-4xl;
+                        font-weight: 700;
+                        overflow: elide;
+                    }
+
+                    if AppState.playing-line != "": Text {
+                        text: AppState.playing-line;
+                        color: Theme.text-soft;
+                        font-size: Theme.fs-lg * AppState.text-scale;
+                        overflow: elide;
+                    }
                 }
 
-                if AppState.playback-ends-at != "": Text {
-                    text: "Ends " + AppState.playback-ends-at;
-                    color: Theme.text-soft;
-                    font-size: Theme.fs-sm * AppState.text-scale;
-                    vertical-alignment: center;
+                if AppState.playback-ends-at != "": VerticalLayout {
+                    alignment: end;
+                    Text {
+                        text: "Ends " + AppState.playback-ends-at;
+                        color: Theme.text-soft;
+                        font-size: Theme.fs-base * AppState.text-scale;
+                    }
                 }
             }
 
             // ── Seek row: current-time | track (with tooltip) | total ─────────
             HorizontalLayout {
                 spacing: Theme.sp-sm;
+                height: 24px * AppState.text-scale;
 
                 Text {
                     // During seek accumulation show the target time; otherwise current position.
                     text: AppState.seek-osd-visible ? AppState.seek-bar-time : AppState.playback-time;
-                    color: Theme.text-soft;
-                    font-size: Theme.fs-sm * AppState.text-scale;
-                    width: 54px * AppState.text-scale;
+                    color: Theme.text-bright;
+                    font-size: Theme.fs-base * AppState.text-scale;
+                    width: 62px * AppState.text-scale;
                     vertical-alignment: center;
                 }
 
                 seek-track := Rectangle {
-                    height: 20px;
                     horizontal-stretch: 1;
 
-                    property <length> bar-h:   seek-ta.has-hover || seek-ta.pressed ? 8px : 4px;
-                    property <length> thumb-s: seek-ta.has-hover || seek-ta.pressed ? 16px : 12px;
+                    property <length> bar-h:   seek-ta.has-hover || seek-ta.pressed ? 10px : 6px;
+                    property <length> thumb-s: seek-ta.has-hover || seek-ta.pressed ? 20px : 16px;
                     animate bar-h {
                         duration: 100ms * AppState.settings-animation-speed;
                         easing: ease-out-expo;
@@ -783,128 +852,133 @@ export component PlayerScreen inherits Rectangle {
 
                 Text {
                     text: AppState.playback-total;
-                    color: Theme.osd-text-faint;
-                    font-size: Theme.fs-sm * AppState.text-scale;
-                    width: 54px * AppState.text-scale;
+                    color: Theme.text-soft;
+                    font-size: Theme.fs-base * AppState.text-scale;
+                    width: 62px * AppState.text-scale;
                     horizontal-alignment: right;
                     vertical-alignment: center;
                 }
                 // "Ends at" in mini mode (title row is hidden, so show it here instead)
                 if !AppState.controls-visible && AppState.playback-ends-at != "": Text {
                     text: "Ends " + AppState.playback-ends-at;
-                    color: Theme.osd-text-dim;
-                    font-size: Theme.fs-sm * AppState.text-scale;
+                    color: Theme.text-soft;
+                    font-size: Theme.fs-base * AppState.text-scale;
                     vertical-alignment: center;
                 }
             }
 
-            // ── Buttons row (full controls only) ─────────────────────────────
-            // Two overlaid full-width layouts: transport truly centered,
-            // track/meta pinned to the right. Each gets width:parent.width so
-            // alignment works against the full bar width, not content width.
+            // ── Buttons (full controls only): the way out on the left, playing in the middle, what's
+            // about the video on the right. Plain, the selected one in the accent color. The middle moves
+            // aside where the right side needs its place (large text in a small window).
             if AppState.controls-visible: Rectangle {
-                HorizontalLayout {
-                    width: parent.width;
-                    alignment: center;
-                    spacing: Theme.sp-sm;
-                    FjordButton {
-                        on-dark: true;
-                        text: "← Back";
-                        width: 76px * AppState.text-scale;
-                        kbd-focused: AppState.osd-ring(0);
-                        clicked => { AppState.osd-press(0); }
-                    }
+                height: 56px;
 
-                    FjordButton {
-                        on-dark: true;
-                        icon-left: "◀◀";
-                        text: "30s";
-                        width: 80px * AppState.text-scale;
-                        kbd-focused: AppState.osd-ring(1);
+                FjordButton {
+                    x: 0;
+                    on-dark: true;
+                    quiet: !AppState.osd-ring(0);
+                    height: 40px;
+                    text: "← Back";
+                    width: self.label-width + 2 * Theme.sp;
+                    kbd-focused: AppState.osd-ring(0);
+                    clicked => { AppState.osd-press(0); }
+                }
+
+                HorizontalLayout {
+                    x: min((parent.width - self.width) / 2, tracks.x - self.width - Theme.sp-lg);
+                    width: self.preferred-width;
+                    spacing: Theme.sp-md;
+                    OsdRound {
+                        icon: "◀◀";
+                        name: "Back " + AppState.settings-seek-step-long-secs + " s";
+                        selected: AppState.osd-ring(1);
                         clicked => { AppState.osd-press(1); }
                     }
 
-                    FjordButton {
-                        on-dark: true;
-                        icon-left: AppState.is-paused ? "▶" : "⏸";
-                        text: AppState.is-paused ? "Play" : "Pause";
-                        width: 80px * AppState.text-scale;
-                        kbd-focused: AppState.osd-ring(2);
+                    OsdRound {
+                        size: 56px;
+                        icon: AppState.is-paused ? "▶" : "⏸";
+                        name: AppState.is-paused ? "Play" : "Pause";
+                        selected: AppState.osd-ring(2);
                         clicked => { AppState.osd-press(2); }
                     }
 
-                    FjordButton {
-                        on-dark: true;
-                        text: "30s";
-                        icon-right: "▶▶";
-                        width: 80px * AppState.text-scale;
-                        kbd-focused: AppState.osd-ring(3);
+                    OsdRound {
+                        icon: "▶▶";
+                        name: "Forward " + AppState.settings-seek-step-long-secs + " s";
+                        selected: AppState.osd-ring(3);
                         clicked => { AppState.osd-press(3); }
                     }
 
-                    FjordButton {
-                        on-dark: true;
-                        icon-left: "■";
-                        text: "Stop";
-                        width: 72px * AppState.text-scale;
-                        danger: true;
-                        kbd-focused: AppState.osd-ring(4);
+                    OsdRound {
+                        icon: "■";
+                        name: "Stop";
+                        selected: AppState.osd-ring(4);
                         clicked => { AppState.osd-press(4); }
                     }
                 }
 
-                HorizontalLayout {
-                    width: parent.width;
-                    alignment: end;
+                tracks := HorizontalLayout {
+                    x: parent.width - self.width;
+                    width: self.preferred-width;
+                    height: 40px;
+                    y: (parent.height - self.height) / 2;
                     spacing: Theme.sp-sm;
                     if AppState.osd-btn-chapters: FjordButton {
                         on-dark: true;
-                        text: "Ch";
-                        icon-right: "▾";
-                        width: 60px * AppState.text-scale;
+                        quiet: !AppState.osd-ring(10);
+                        height: 40px;
+                        text: "Chapters";
+                        width: self.label-width + 2 * Theme.sp;
                         kbd-focused: AppState.osd-ring(10);
                         clicked => { AppState.osd-press(10); }
                     }
                     FjordButton {
                         on-dark: true;
+                        quiet: !AppState.osd-ring(11);
+                        height: 40px;
                         text: "Sync";
-                        icon-right: "▾";
-                        width: 70px * AppState.text-scale;
+                        width: self.label-width + 2 * Theme.sp;
                         kbd-focused: AppState.osd-ring(11);
                         clicked => { AppState.osd-press(11); }
                     }
 
                     FjordButton {
                         on-dark: true;
-                        text: "Sub";
-                        icon-right: "▾";
-                        width: 68px * AppState.text-scale;
+                        quiet: !AppState.osd-ring(12);
+                        height: 40px;
+                        text: "Subtitles";
+                        width: self.label-width + 2 * Theme.sp;
                         kbd-focused: AppState.osd-ring(12);
                         clicked => { AppState.osd-press(12); }
                     }
 
                     FjordButton {
                         on-dark: true;
+                        quiet: !AppState.osd-ring(13);
+                        height: 40px;
                         text: "Audio";
-                        icon-right: "▾";
-                        width: 76px * AppState.text-scale;
+                        width: self.label-width + 2 * Theme.sp;
                         kbd-focused: AppState.osd-ring(13);
                         clicked => { AppState.osd-press(13); }
                     }
 
                     FjordButton {
                         on-dark: true;
+                        quiet: !AppState.osd-ring(14);
+                        height: 40px;
                         text: "Video";
-                        icon-right: "▾";
-                        width: 76px * AppState.text-scale;
+                        width: self.label-width + 2 * Theme.sp;
                         kbd-focused: AppState.osd-ring(14);
                         clicked => { AppState.osd-press(14); }
                     }
 
                     FjordButton {
                         on-dark: true;
+                        quiet: !AppState.osd-ring(15);
+                        height: 40px;
                         text: AppState.stats-visible ? "Hide Stats" : "Stats";
-                        width: 82px * AppState.text-scale;
+                        width: self.label-width + 2 * Theme.sp;
                         kbd-focused: AppState.osd-ring(15);
                         clicked => { AppState.osd-press(15); }
                     }
@@ -1090,6 +1164,8 @@ export component PlayerScreen inherits Rectangle {
     if AppState.player-open-panel == 1: TrackPanel {
         container-h: parent.height;
         container-w: parent.width;
+        bar-h: root.bar-h;
+        side: root.side;
         title: "Subtitles";
         tracks: AppState.sub-tracks;
         current-id: AppState.current-sub-id;
@@ -1104,6 +1180,8 @@ export component PlayerScreen inherits Rectangle {
     if AppState.player-open-panel == 2: TrackPanel {
         container-h: parent.height;
         container-w: parent.width;
+        bar-h: root.bar-h;
+        side: root.side;
         title: "Audio";
         tracks: AppState.audio-tracks;
         current-id: AppState.current-audio-id;
@@ -1117,6 +1195,8 @@ export component PlayerScreen inherits Rectangle {
     if AppState.player-open-panel == 3: TrackPanel {
         container-h: parent.height;
         container-w: parent.width;
+        bar-h: root.bar-h;
+        side: root.side;
         title: "Video";
         tracks: AppState.video-tracks;
         current-id: AppState.current-video-id;
@@ -1130,6 +1210,8 @@ export component PlayerScreen inherits Rectangle {
     if AppState.player-open-panel == 4: TrackPanel {
         container-h: parent.height;
         container-w: parent.width;
+        bar-h: root.bar-h;
+        side: root.side;
         title: "Chapters";
         tracks: AppState.chapter-entries;
         current-id: AppState.current-chapter;
@@ -1142,10 +1224,10 @@ export component PlayerScreen inherits Rectangle {
 
     // ── sync panel (Sync ▾ button) — sub / audio delay +/- ───────────────────
     if AppState.player-open-panel == 5: Rectangle {
-        y: parent.height - 158px - self.height - 8px;
-        x: parent.width - self.width - 16px;
+        y: parent.height - root.bar-h - self.height - 8px;
+        x: parent.width - self.width - root.side;
         // As wide as its rows (they grow with Text size; a fixed 300 px cut them off from Large up).
-        width: min(parent.width - 32px, sync-inner.preferred-width);
+        width: min(parent.width - 2 * root.side, sync-inner.preferred-width);
         height: sync-inner.preferred-height;
         background: Theme.osd-panel-opaque;
         border-radius: Theme.radius-lg;
@@ -1179,6 +1261,7 @@ export component PlayerScreen inherits Rectangle {
 
                 FjordButton {
                     on-dark: true;
+                    quiet: !self.kbd-focused;
                     text: "−100ms";
                     width: 72px * AppState.text-scale;
                     kbd-focused: AppState.player-panel-cursor == 0;
@@ -1200,6 +1283,7 @@ export component PlayerScreen inherits Rectangle {
 
                 FjordButton {
                     on-dark: true;
+                    quiet: !self.kbd-focused;
                     text: "+100ms";
                     width: 72px * AppState.text-scale;
                     kbd-focused: AppState.player-panel-cursor == 1;
@@ -1225,6 +1309,7 @@ export component PlayerScreen inherits Rectangle {
 
                 FjordButton {
                     on-dark: true;
+                    quiet: !self.kbd-focused;
                     text: "−100ms";
                     width: 72px * AppState.text-scale;
                     kbd-focused: AppState.player-panel-cursor == 2;
@@ -1246,6 +1331,7 @@ export component PlayerScreen inherits Rectangle {
 
                 FjordButton {
                     on-dark: true;
+                    quiet: !self.kbd-focused;
                     text: "+100ms";
                     width: 72px * AppState.text-scale;
                     kbd-focused: AppState.player-panel-cursor == 3;

@@ -24167,3 +24167,21 @@ ended under the header.
 - Every other "← Back" is the same quiet `BackButton` now, and the album page got the large title, lost its gray band, and its tracks
   have the page's margins.
 - Looked at in rendered pictures: every page, night blue and light, 1080p and 1280x720 with huge text. Not live-tested.
+
+### The player's controls (2027-01-01, branch `release-0.6.0`)
+
+Before: eleven accent-filled buttons in a row, Stop in red, and the title at 13 px above them.
+
+- Every button is plain (`quiet`), and the one with the focus takes the accent fill besides its ring, so there's one bright spot. Buttons for
+  playing are round (`OsdRound`); a symbol alone doesn't say what it does, so the selected or hovered one has its name below it. The
+  seconds in "Back 30 s" are the setting's; the old label said 30 whatever was set.
+- The name stands outside the row's height; `bar-h` has room for it. `bar-h` replaces the 158px that the panels and prompts each had
+  written out.
+- The circles keep their size at every text size, so their symbols do too (`glyph`): at Huge the double triangles stuck out.
+- The middle group is centred, and moves left where the right one needs the place (Huge text in a 1280 px window; the two overlapped there
+  before).
+- The title: callers of `start_playback` pass what they have, an episode's own page only its name. `spawn_video_title` takes the item (detail
+  cache, else one request) and sets `playing-heading`, `playing-line` and the full `playing-title`, which the mini player and MPRIS use; the
+  generation guards it. Until then, and for trailers, the caller's title shows.
+- The shadow is its own rectangle that begins 120 px above the controls, so it has no edge on a bright picture.
+- Looked at in rendered pictures (1080p, 1280x720 with huge text, both ring styles). Not live-tested.

@@ -1132,6 +1132,8 @@ pub(crate) fn start_trailer(
             if let Some(w) = window_weak.upgrade() {
                 let g = AppState::get(&w);
                 g.set_playing_title(ss(&title));
+                g.set_playing_heading("".into());
+                g.set_playing_line("".into());
                 g.set_is_audio_playing(false);
                 g.set_is_playing(true);
                 g.set_has_background_player(false);
