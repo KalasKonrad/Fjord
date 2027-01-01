@@ -1,15 +1,14 @@
 // ── fjord-app · series.slint ─────────────────────────────────────────────────
-//   SeriesScreen  scrollable page: header (backdrop over poster + title, dark gradient; light text
-//                 and on-dark buttons over it in every theme: series-has-backdrop picks) · Trailer
-//                 button (AppState.series-btn-trailer-*, the series-buttons list the keys walk, like
-//                 the detail page's; series-focused-btn 4) · ♥ and
-//                 ✓ IconCircleButtons · poster badges (played/unplayed count) · season tabs (accent
-//                 underline when focused) · episode row · Missing Seasons · CastRow · More Like
-//                 This · Recommended
-//   Keyboard scroll: 0-height anchor Rectangles (next-up-, seasons-, ep-, missing-seasons-, cast-,
+//   SeriesScreen  a series' page: its picture behind everything (PageBackdrop), PageHeader with the
+//                 buttons (▶ "Continue S2:E4" first — series-play-label / -note, the next episode —,
+//                 Trailer, ♥, ✓: AppState.series-buttons, the list the keys walk; series-focused-btn
+//                 0 Back, 5 Play, 4 Trailer, 1 ♥, 2 ✓), the seasons' tabs and under them the
+//                 episodes (wide cards, a SectionRow without a title), Missing Seasons, CastRow,
+//                 More Like This, Recommended
+//   Keyboard scroll: 0-height anchor Rectangles (seasons-, ep-, missing-seasons-, cast-,
 //                 similar-, recommended-anchor) give each section's y; kb-y on fl shows the focused
 //                 section whole (AppState.scroll-to; the season tabs together with their episodes),
-//                 assigned in `changed kb-y` (mouse wheel stays native).
+//                 assigned in `changed kb-y` (mouse wheel stays native). Back goes up with the page.
 //   Season tabs kb-x: root.width, not self.width (a conditional Rectangle's self.width comes from
 //                 the layout cache being evaluated → "Recursion detected").
 //   Mouse = keys     focus-btn(n): a header button's click focuses it (other rows' focus off)
@@ -19,12 +18,12 @@ import { AppState } from "app_state.slint";
 import {
     StackPage,
     FocusGlow,
+    PageBackdrop,
+    PageHeader,
+    BackButton,
     FjordButton,
     IconCircleButton,
-    MetaLine,
     CastRow,
-    PosterBlock,
-    StorylineSection,
     PressPulse,
 } from "widgets.slint";
 import { SectionRow } from "home.slint";
@@ -33,12 +32,19 @@ export component SeriesScreen inherits StackPage {
     // A click on a header button focuses it first, like the keys would (CLAUDE.md: mouse = remote).
     function focus-btn(n: int) {
         AppState.series-focused-btn = n;
-        AppState.series-next-up-focused = false;
         AppState.series-in-season-row = false;
         AppState.series-cast-focused = -1;
         AppState.series-similar-focused = -1;
         AppState.series-recommended-focused = -1;
         AppState.series-missing-seasons-focused = -1;
+    }
+
+    PageBackdrop {
+        width: parent.width;
+        height: parent.height;
+        picture: AppState.series-backdrop;
+        has-picture: AppState.series-has-backdrop;
+        band-h: header.height + fl.content-y;
     }
 
     fl := Flickable {
@@ -68,8 +74,6 @@ export component SeriesScreen inherits StackPage {
             AppState.scroll-to(root.height, missing-seasons-anchor.y, cast-anchor.y, content.preferred-height) :
             AppState.series-focused-btn >= 0 ?
             0px :  // header buttons: scroll to top
-            AppState.series-next-up-focused ?
-            AppState.scroll-to(root.height, next-up-anchor.y, seasons-anchor.y, content.preferred-height) :
             // the season tabs and their episodes stay together where both fit
             AppState.series-in-season-row || missing-seasons-anchor.y - seasons-anchor.y <= root.height ?
             AppState.scroll-to(root.height, seasons-anchor.y, missing-seasons-anchor.y, content.preferred-height) :
@@ -79,155 +83,65 @@ export component SeriesScreen inherits StackPage {
 
         content := VerticalLayout {
 
-            // ── Header: backdrop image covers poster+title block ──────────────
-            Rectangle {
-                background: (AppState.video-behind-ui && AppState.has-background-player) ? transparent : Theme.bg;
-
-                // Backdrop image — fills this Rectangle; height driven by inner layout
-                if AppState.series-has-backdrop: Image {
-                    x: 0;
-                    y: 0;
-                    width: parent.width;
-                    height: parent.height;
-                    image-fit: cover;
-                    source: AppState.series-backdrop;
-                }
-                // Overlay — darkens backdrop so text remains readable
-                if AppState.series-has-backdrop: Rectangle {
-                    x: 0;
-                    y: 0;
-                    width: parent.width;
-                    height: parent.height;
-                    background: @linear-gradient(180deg, Theme.hero-fade-top 0%, Theme.hero-fade-bottom 100%);
-                }
-
-                VerticalLayout {
-                    HorizontalLayout {
-                        padding-left: Theme.sp-2xl;
-                        padding-right: Theme.sp-2xl;
-                        padding-top: 68px;
-                        padding-bottom: Theme.sp-lg;
-                        spacing: 28px;
-                        alignment: start;
-
-                        if AppState.series-has-poster: PosterBlock {
-                            source: AppState.series-poster;
-                            has-image: true;
-                            has-played: AppState.series-has-played;
-                            unplayed-count: AppState.series-unplayed-count;
-                            width: 130px;
-                            height: 195px;
-                        }
-
-                        VerticalLayout {
-                            spacing: Theme.sp-sm;
-                            alignment: start;
-                            horizontal-stretch: 1;
-
-                            Text {
-                                text: AppState.series-title;
-                                color: AppState.series-has-backdrop ? Theme.dark-text : Theme.text;
-                                font-size: Theme.fs-3xl;
-                                font-weight: 700;
-                                wrap: no-wrap;
-                                overflow: elide;
-                            }
-
-                            if AppState.series-tagline != "": Text {
-                                text: AppState.series-tagline;
-                                color: AppState.series-has-backdrop ? Theme.text-bright : Theme.text-muted;
-                                font-size: Theme.fs-base * AppState.text-scale;
-                                font-italic: true;
-                                wrap: word-wrap;
-                            }
-
-                            if AppState.series-meta != "": MetaLine {
-                                on-picture: AppState.series-has-backdrop;
-                                meta: AppState.series-meta;
-                                rating-label: AppState.series-rating-label;
-                            }
-
-                            if AppState.series-genres != "": Text {
-                                text: AppState.series-genres;
-                                color: AppState.series-has-backdrop ? Theme.text-bright : Theme.text-muted;
-                                font-size: Theme.fs-md * AppState.text-scale;
-                                wrap: word-wrap;
-                            }
-
-                            if AppState.series-studio != "": Text {
-                                text: AppState.series-studio;
-                                color: AppState.series-has-backdrop ? Theme.text-bright : Theme.text-muted;
-                                font-size: Theme.fs-md * AppState.text-scale;
-                            }
-
-                            HorizontalLayout {
-                                spacing: Theme.sp-md;
-                                alignment: start;
-                                // Trailer: greyed while checking / when none plays (AppState.series-btn-*).
-                                if AppState.series-btn-trailer-shown: FjordButton {
-                                    on-dark: AppState.series-has-backdrop;
-                                    enabled: AppState.series-btn-trailer-stop;
-                                    icon-left: AppState.series-trailer-state == "ok" ? "▶" : "";
-                                    text: AppState.series-trailer-state == "ok" ? "Trailer"
-                                        : AppState.series-trailer-state == "checking" ? "Checking…"
-                                        : "No trailer";
-                                    width: 130px * AppState.text-scale;
-                                    kbd-focused: AppState.series-focused-btn == 4;
-                                    clicked => { root.focus-btn(4); AppState.play-series-trailer(); }
-                                }
-                            // ♥ favourite — gray when not fav, accent when fav
-                            IconCircleButton {
-                                    on-dark: AppState.series-has-backdrop;
-                                    icon: "❤";
-                                    active: AppState.series-is-favorite;
-                                    kbd-focused: AppState.series-focused-btn == 1;
-                                    clicked => { root.focus-btn(1); AppState.toggle-series-fav(); }
-                                }
-                            // ✓ watched — gray when not watched, accent when watched
-                            IconCircleButton {
-                                    on-dark: AppState.series-has-backdrop;
-                                    icon: "✓";
-                                    active: AppState.series-has-played;
-                                    kbd-focused: AppState.series-focused-btn == 2;
-                                    clicked => { root.focus-btn(2); AppState.toggle-series-played(); }
-                                }
-                            }
-                        }
-                    }
-
-                    if AppState.series-overview != "": StorylineSection {
-                        text: AppState.series-overview;
-                        on-picture: AppState.series-has-backdrop;
-                        expanded <=> AppState.series-overview-expanded;
-                        kbd-focused: AppState.series-focused-btn == 3;
-                    }
-                }
-            }
-
-            // ── Next Up anchor (scroll target) ────────────────────────────────
-            next-up-anchor := Rectangle {
-                height: 0px;
-            }
-
-            // ── Next Up ───────────────────────────────────────────────────────
-            if AppState.series-has-next-up: VerticalLayout {
-                padding-left: Theme.sp-2xl;
-                padding-right: Theme.sp-2xl;
-                Rectangle {
-                    height: 1px;
-                    background: Theme.border;
+            header := PageHeader {
+                page-width: root.width;
+                poster: AppState.series-poster;
+                has-poster: AppState.series-has-poster;
+                has-played: AppState.series-has-played;
+                unplayed-count: AppState.series-unplayed-count;
+                title: AppState.series-title;
+                tagline: AppState.series-tagline;
+                meta: AppState.series-meta;
+                rating-label: AppState.series-rating-label;
+                genres: AppState.series-genres;
+                studio: AppState.series-studio;
+                note: AppState.series-btn-play ? AppState.series-play-note : "";
+                story: AppState.series-overview;
+                story-expanded: AppState.series-overview-expanded;
+                story-focused: AppState.series-focused-btn == 3;
+                story-clicked => {
+                    root.focus-btn(3);
+                    AppState.series-overview-expanded = !AppState.series-overview-expanded;
                 }
 
-                SectionRow {
-                    bleed: Theme.sp-2xl;
-                    section-title: AppState.series-next-up-section-title;
-                    items: AppState.series-next-up-cards;
-                    section-focused: AppState.series-next-up-focused;
-                    focused-card: 0;
-                    item-play(id, _) => { AppState.play-series-episode(id); }
-                    item-context(id, played, fav, rpct, itype, sid) => {
-                        AppState.open-context-menu(id, played, fav, rpct, itype, sid);
-                    }
+                // The next episode to watch.
+                if AppState.series-btn-play: FjordButton {
+                    icon-left: "▶";
+                    text: AppState.series-play-label;
+                    height: header.button-h;
+                    width: self.label-width + 2 * Theme.sp-lg;
+                    kbd-focused: AppState.series-focused-btn == 5;
+                    clicked => { root.focus-btn(5); AppState.play-series-episode(AppState.series-next-up-id); }
+                }
+
+                // Trailer: greyed while checking / when none plays (AppState.series-btn-*).
+                if AppState.series-btn-trailer-shown: FjordButton {
+                    quiet: true;
+                    enabled: AppState.series-btn-trailer-stop;
+                    text: AppState.series-trailer-state == "ok" ? "Trailer"
+                        : AppState.series-trailer-state == "checking" ? "Checking…"
+                        : "No trailer";
+                    height: header.button-h;
+                    width: 110px * AppState.text-scale;
+                    kbd-focused: AppState.series-focused-btn == 4;
+                    clicked => { root.focus-btn(4); AppState.play-series-trailer(); }
+                }
+
+                // ♥ favorite and ✓ watched: accent while they're on.
+                IconCircleButton {
+                    size: header.button-h;
+                    icon: "❤";
+                    active: AppState.series-is-favorite;
+                    kbd-focused: AppState.series-focused-btn == 1;
+                    clicked => { root.focus-btn(1); AppState.toggle-series-fav(); }
+                }
+
+                IconCircleButton {
+                    size: header.button-h;
+                    icon: "✓";
+                    active: AppState.series-has-played;
+                    kbd-focused: AppState.series-focused-btn == 2;
+                    clicked => { root.focus-btn(2); AppState.toggle-series-played(); }
                 }
             }
 
@@ -239,7 +153,6 @@ export component SeriesScreen inherits StackPage {
             // ── Season tabs ───────────────────────────────────────────────────
             if AppState.series-seasons.length > 0: Rectangle {
                 height: 44px;
-                background: AppState.series-in-season-row ? Theme.surface-raised : transparent;
 
                 // kb-x lives on the outer Rectangle (not on season-fl) to avoid the Slint
                 // self-reference gotcha: a property binding on a Flickable that reads
@@ -261,12 +174,6 @@ export component SeriesScreen inherits StackPage {
                     min(0px, root.width - season-tabs.preferred-width - 48px),
                     0px);
                 changed kb-x => { season-fl.content-x = kb-x; }
-
-                Rectangle {
-                    y: parent.height - 2px;
-                    height: 2px;
-                    background: AppState.series-in-season-row ? Theme.accent : Theme.border;
-                }
 
                 season-fl := Flickable {
                     width: parent.width;
@@ -355,10 +262,12 @@ export component SeriesScreen inherits StackPage {
                 padding-right: Theme.sp-2xl;
                 SectionRow {
                     bleed: Theme.sp-2xl;
-                    section-title: "Episodes";
+                    // No title: the seasons' tabs are right above.
+                    wide: true;
+                    card-w: AppState.wide-card-w;
+                    card-h: AppState.wide-card-h;
                     items: AppState.series-episode-cards;
                     section-focused: !AppState.series-in-season-row
-                        && !AppState.series-next-up-focused
                         && AppState.series-cast-focused < 0
                         && AppState.series-similar-focused < 0
                         && AppState.series-recommended-focused < 0
@@ -381,16 +290,6 @@ export component SeriesScreen inherits StackPage {
             if AppState.series-missing-seasons.length > 0: VerticalLayout {
                 padding-left: Theme.sp-2xl;
                 padding-right: Theme.sp-2xl;
-                padding-bottom: 24px;
-
-                Rectangle {
-                    height: 1px;
-                    background: Theme.border;
-                }
-
-                Rectangle {
-                    height: 12px;
-                }
 
                 SectionRow {
                     bleed: Theme.sp-2xl;
@@ -412,17 +311,8 @@ export component SeriesScreen inherits StackPage {
             if AppState.series-cast.length > 0: VerticalLayout {
                 padding-left: Theme.sp-2xl;
                 padding-right: Theme.sp-2xl;
-                padding-top: Theme.sp-xs;
-                padding-bottom: 24px;
-
-                Rectangle {
-                    height: 1px;
-                    background: Theme.border;
-                }
-
-                Rectangle {
-                    height: 12px;
-                }
+                padding-top: Theme.sp-sm;
+                padding-bottom: Theme.sp-sm;
 
                 CastRow {
                     cast: AppState.series-cast;
@@ -442,12 +332,6 @@ export component SeriesScreen inherits StackPage {
             if AppState.series-similar.length > 0: VerticalLayout {
                 padding-left: Theme.sp-2xl;
                 padding-right: Theme.sp-2xl;
-                padding-bottom: 40px;
-
-                Rectangle {
-                    height: 1px;
-                    background: Theme.border;
-                }
 
                 SectionRow {
                     bleed: Theme.sp-2xl;
@@ -471,12 +355,6 @@ export component SeriesScreen inherits StackPage {
             if AppState.series-recommended.length > 0: VerticalLayout {
                 padding-left: Theme.sp-2xl;
                 padding-right: Theme.sp-2xl;
-                padding-bottom: 40px;
-
-                Rectangle {
-                    height: 1px;
-                    background: Theme.border;
-                }
 
                 SectionRow {
                     bleed: Theme.sp-2xl;
@@ -491,12 +369,9 @@ export component SeriesScreen inherits StackPage {
         }
     }
 
-    FjordButton {
-        on-dark: AppState.series-has-backdrop;
-        x: 16px;
-        y: 16px;
-        text: "← Back";
-        width: 88px * AppState.text-scale;
+    BackButton {
+        x: Theme.sp-2xl;
+        y: 16px + fl.content-y;
         kbd-focused: AppState.series-focused-btn == 0;
         clicked => { AppState.close-series(); }
     }

@@ -1,20 +1,17 @@
 // ── fjord-app · detail.slint ─────────────────────────────────────────────────
-//   DetailPage  header: backdrop (cover, dark gradient; over it light text and on-dark buttons in
-//               every theme: detail-has-backdrop picks), PosterBlock,
-//               title column — a plain Rectangle fixed at 240px, width from root.width (not
-//               parent.width — binding loop), title/meta at its top and the button row pinned at
-//               y = parent.height - 38px: Play / Resume / "Series →" / Trailer (movies: greyed
-//               "Checking…"/"No trailer" until detail-trailer-state "ok"; hidden without yt-dlp unless
-//               a server trailer file is ok), ♥ favourite and ✓ watched IconCircleButtons; "Ends
-//               HH:MM" below, centered under Play.
-//               Then CastRow, the collection row, "More Like This", "Recommended" (Seerr), and the
-//               scrollable overview. Keyboard scroll (kb-y): a focused row is shown whole
-//               (AppState.scroll-to), from its 0-height anchor to the next one (cast-/collection-/
-//               similar-/recommended-anchor), as on the series page; the header area uses detail-scroll.
-//               Button focus: detail-focused-btn (-1 Back, 0 Play, 1 Resume, 2 Series, 6 Trailer,
+//   DetailPage  a film's or episode's page: its picture behind everything (PageBackdrop), PageHeader with
+//               the buttons, CastRow, the collection row, "More Like This", "Recommended" (Seerr).
+//               The buttons: "Resume from …" is the main one when there's a position ("Play from
+//               Start" beside it), else Play; "Series →", Trailer (movies: greyed "Checking…"/"No
+//               trailer" until detail-trailer-state "ok"; hidden without yt-dlp unless a server
+//               trailer file is ok), ♥ favourite, ✓ watched. "Ends HH:MM" and the story below them.
+//               Button focus: detail-focused-btn (-1 Back, 1 Resume, 0 Play, 2 Series, 6 Trailer,
 //               3 Fav, 4 Watched — mounted by AppState.detail-btn-*, the conditions of the
-//               detail-buttons list detail.rs's keys walk; 5 = Overview, below); cast focus:
+//               detail-buttons list detail.rs's keys walk; 5 = the story); cast focus:
 //               detail-cast-focused.
+//   Keyboard scroll (kb-y): a focused row is shown whole (AppState.scroll-to), from its 0-height
+//               anchor to the next one (cast-/collection-/similar-/recommended-anchor), as on the
+//               series page; the header area uses detail-scroll. Back goes up with the page.
 //               Shown only once metadata + poster + backdrop have loaded (detail.rs spawn_main;
 //               app-content-loading covers the previous screen meanwhile). Back with a minimized
 //               background player clears playback-from-detail, so stopping won't reopen this.
@@ -24,12 +21,12 @@ import { Theme, CastMember } from "theme.slint";
 import { AppState } from "app_state.slint";
 import {
     StackPage,
+    PageBackdrop,
+    PageHeader,
+    BackButton,
     FjordButton,
     IconCircleButton,
-    PosterBlock,
-    MetaLine,
     CastRow,
-    StorylineSection,
 } from "widgets.slint";
 import { SectionRow } from "home.slint";
 
@@ -57,6 +54,14 @@ export component DetailPage inherits StackPage {
     };
     changed kb-y => { detail-fl.content-y = kb-y; }
 
+    PageBackdrop {
+        width: parent.width;
+        height: parent.height;
+        picture: AppState.detail-backdrop;
+        has-picture: AppState.detail-has-backdrop;
+        band-h: header.height + detail-fl.content-y;
+    }
+
     detail-fl := Flickable {
         width: parent.width;
         height: parent.height;
@@ -68,193 +73,92 @@ export component DetailPage inherits StackPage {
         }
 
         detail-content := VerticalLayout {
+            padding-bottom: 40px;
 
-            // ── Header: backdrop image fills entire poster+text block ─────────
-            Rectangle {
-                background: (AppState.video-behind-ui && AppState.has-background-player) ? transparent : Theme.bg;
-
-                // Backdrop image — fills this Rectangle; height driven by inner layout
-                if AppState.detail-has-backdrop: Image {
-                    x: 0;
-                    y: 0;
-                    width: parent.width;
-                    height: parent.height;
-                    image-fit: cover;
-                    source: AppState.detail-backdrop;
+            header := PageHeader {
+                page-width: root.width;
+                poster: AppState.detail-poster;
+                has-poster: AppState.detail-has-poster;
+                has-played: AppState.detail-has-played;
+                resume-pct: AppState.detail-resume-pct;
+                title: AppState.detail-title;
+                label: AppState.detail-series-label;
+                tagline: AppState.detail-tagline;
+                meta: AppState.detail-meta;
+                rating-label: AppState.detail-rating-label;
+                genres: AppState.detail-genres;
+                studio: AppState.detail-studio;
+                note: AppState.detail-ends-at != "" ? "Ends " + AppState.detail-ends-at : "";
+                story: AppState.detail-overview;
+                story-expanded: AppState.detail-overview-expanded;
+                story-focused: AppState.detail-focused-btn == 5 && AppState.detail-focused-row == 0;
+                story-clicked => {
+                    root.focus-btn(5);
+                    AppState.detail-overview-expanded = !AppState.detail-overview-expanded;
                 }
-                // Overlay — darkens backdrop so text remains readable
-                if AppState.detail-has-backdrop: Rectangle {
-                    x: 0;
-                    y: 0;
-                    width: parent.width;
-                    height: parent.height;
-                    background: @linear-gradient(180deg, Theme.hero-fade-top 0%, Theme.hero-fade-bottom 100%);
+
+                // With a position the page's main button is Resume, without one it's Play.
+                if AppState.detail-btn-resume: FjordButton {
+                    icon-left: "▶";
+                    text: AppState.detail-resume-label;
+                    height: header.button-h;
+                    width: self.label-width + 2 * Theme.sp-lg;
+                    kbd-focused: AppState.detail-focused-btn == 1 && AppState.detail-focused-row == 0;
+                    clicked => { root.focus-btn(1); AppState.resume-detail(); }
                 }
 
-                VerticalLayout {
-                    HorizontalLayout {
-                        padding-left: Theme.sp-2xl;
-                        padding-right: Theme.sp-2xl;
-                        padding-top: 68px;
-                        padding-bottom: 24px;
-                        spacing: Theme.sp-xl;
-                        alignment: start;
+                FjordButton {
+                    quiet: AppState.detail-btn-resume;
+                    icon-left: AppState.detail-btn-resume ? "" : "▶";
+                    text: AppState.detail-btn-resume ? "Play from Start" : "Play";
+                    height: header.button-h;
+                    width: max(110px * AppState.text-scale, self.label-width + 2 * Theme.sp-lg);
+                    kbd-focused: AppState.detail-focused-btn == 0 && AppState.detail-focused-row == 0;
+                    clicked => { root.focus-btn(0); AppState.play-detail(); }
+                }
 
-                        if AppState.detail-has-poster: PosterBlock {
-                            source: AppState.detail-poster;
-                            has-image: true;
-                            has-played: AppState.detail-has-played;
-                            resume-pct: AppState.detail-resume-pct;
-                        }
-
-                        VerticalLayout {
-                            spacing: Theme.sp-sm;
-                            alignment: start;
-
-                            // A plain (non-Layout) Rectangle fixed at 240px (PosterBlock's height) with two
-                            // independently positioned children: the title/meta stack at the top (sized to its content)
-                            // and the button row at `y: parent.height - 38px` (FjordButton and IconCircleButton are
-                            // 38px). Neither depends on the other's size, so the buttons always sit at the same y — a
-                            // spacer-based layout let the text height push them around.
-                        Rectangle {
-                                height: 240px;
-                            // Width from root.width (DetailPage's own, from a completed layout pass): a plain
-                            // Rectangle doesn't take a width from the HorizontalLayout (collapsed to ~0 and wrapped
-                            // every line), horizontal-stretch doesn't work on it, and parent.width is a binding loop.
-                            // Minus the layout padding (48+48), PosterBlock (160) and the spacing (32).
-                            width: root.width - 48px - 48px - 160px - 32px;
-
-                                VerticalLayout {
-                                    x: 0;
-                                    y: 0;
-                                    width: parent.width;
-                                    spacing: Theme.sp-sm;
-                                    alignment: start;
-
-                                    Text {
-                                        text: AppState.detail-title;
-                                        color: AppState.detail-has-backdrop ? Theme.dark-text : Theme.text;
-                                        font-size: Theme.fs-3xl;
-                                        font-weight: 700;
-                                        wrap: word-wrap;
-                                    }
-
-                                    if AppState.detail-tagline != "": Text {
-                                        text: AppState.detail-tagline;
-                                        color: AppState.detail-has-backdrop ? Theme.text-bright : Theme.text-muted;
-                                        font-size: Theme.fs-base * AppState.text-scale;
-                                        font-italic: true;
-                                        wrap: word-wrap;
-                                    }
-
-                                    if AppState.detail-series-label != "": Text {
-                                        text: AppState.detail-series-label;
-                                        color: AppState.detail-has-backdrop ? Theme.accent-base : Theme.accent;
-                                        font-size: Theme.fs-base * AppState.text-scale;
-                                        wrap: word-wrap;
-                                    }
-
-                                    MetaLine {
-                                        on-picture: AppState.detail-has-backdrop;
-                                        meta: AppState.detail-meta;
-                                        rating-label: AppState.detail-rating-label;
-                                    }
-
-                                    if AppState.detail-genres != "": Text {
-                                        text: AppState.detail-genres;
-                                        color: AppState.detail-has-backdrop ? Theme.text-bright : Theme.text-muted;
-                                        font-size: Theme.fs-md * AppState.text-scale;
-                                    }
-
-                                    if AppState.detail-studio != "": Text {
-                                        text: AppState.detail-studio;
-                                        color: AppState.detail-has-backdrop ? Theme.text-bright : Theme.text-muted;
-                                        font-size: Theme.fs-md * AppState.text-scale;
-                                    }
-                                }
-
-                                HorizontalLayout {
-                                    x: 0;
-                                    y: parent.height - 38px;
-                                    spacing: Theme.sp-md;
-                                    alignment: start;
-                                    FjordButton {
-                                        on-dark: AppState.detail-has-backdrop;
-                                        icon-left: "▶";
-                                        text: "Play";
-                                        width: 110px * AppState.text-scale;
-                                        kbd-focused: AppState.detail-focused-btn == 0 && AppState.detail-focused-row == 0;
-                                        clicked => { root.focus-btn(0); AppState.play-detail(); }
-                                    }
-
-                                    if AppState.detail-btn-resume: FjordButton {
-                                        on-dark: AppState.detail-has-backdrop;
-                                        icon-left: "⏩";
-                                        text: AppState.detail-resume-label;
-                                        width: self.label-width + 2 * Theme.sp-lg;
-                                        kbd-focused: AppState.detail-focused-btn == 1 && AppState.detail-focused-row == 0;
-                                        clicked => { root.focus-btn(1); AppState.resume-detail(); }
-                                    }
-                                    if AppState.detail-btn-series: FjordButton {
-                                        on-dark: AppState.detail-has-backdrop;
-                                        text: "Series →";
-                                        width: 100px * AppState.text-scale;
-                                        kbd-focused: AppState.detail-focused-btn == 2 && AppState.detail-focused-row == 0;
-                                        clicked => {
-                                            AppState.detail-scroll = 0px;
-                                            AppState.detail-focused-btn = 0;
-                                            AppState.close-detail();
-                                            AppState.open-series(AppState.detail-series-id);
-                                        }
-                                    }
-                                    // Trailer (movies): greyed while checking / when none plays (AppState.detail-btn-*).
-                                    if AppState.detail-btn-trailer-shown: FjordButton {
-                                        on-dark: AppState.detail-has-backdrop;
-                                        enabled: AppState.detail-btn-trailer-stop;
-                                        icon-left: AppState.detail-trailer-state == "ok" ? "▶" : "";
-                                        text: AppState.detail-trailer-state == "ok" ? "Trailer"
-                                            : AppState.detail-trailer-state == "checking" ? "Checking…"
-                                            : "No trailer";
-                                        width: 130px * AppState.text-scale;
-                                        kbd-focused: AppState.detail-focused-btn == 6 && AppState.detail-focused-row == 0;
-                                        clicked => { root.focus-btn(6); AppState.play-detail-trailer(); }
-                                    }
-                                // ♥ favourite — gray when not fav, accent when fav
-                                IconCircleButton {
-                                        on-dark: AppState.detail-has-backdrop;
-                                        icon: "❤";
-                                        active: AppState.detail-is-favorite;
-                                        kbd-focused: AppState.detail-focused-btn == 3 && AppState.detail-focused-row == 0;
-                                        clicked => { root.focus-btn(3); AppState.toggle-detail-fav(); }
-                                    }
-                                // ✓ watched — gray when not watched, accent when watched
-                                IconCircleButton {
-                                        on-dark: AppState.detail-has-backdrop;
-                                        icon: "✓";
-                                        active: AppState.detail-has-played;
-                                        kbd-focused: AppState.detail-focused-btn == 4 && AppState.detail-focused-row == 0;
-                                        clicked => { root.focus-btn(4); AppState.toggle-detail-played(); }
-                                    }
-                                }
-                            }
-
-                            // Ends HH:MM — below the buttons, centered under the Play button (110px, Play's width).
-                        if AppState.detail-ends-at != "": Text {
-                                text: "Ends " + AppState.detail-ends-at;
-                                color: AppState.detail-has-backdrop ? Theme.text-bright : Theme.text-muted;
-                                font-size: Theme.fs-md * AppState.text-scale;
-                                width: 110px * AppState.text-scale;
-                                horizontal-alignment: center;
-                            }
-                        }
+                if AppState.detail-btn-series: FjordButton {
+                    quiet: true;
+                    text: "Series →";
+                    height: header.button-h;
+                    width: self.label-width + 2 * Theme.sp-lg;
+                    kbd-focused: AppState.detail-focused-btn == 2 && AppState.detail-focused-row == 0;
+                    clicked => {
+                        AppState.detail-scroll = 0px;
+                        AppState.detail-focused-btn = 0;
+                        AppState.close-detail();
+                        AppState.open-series(AppState.detail-series-id);
                     }
+                }
 
-                    if AppState.detail-overview != "": StorylineSection {
-                        text: AppState.detail-overview;
-                        on-picture: AppState.detail-has-backdrop;
-                        expanded <=> AppState.detail-overview-expanded;
-                        kbd-focused: AppState.detail-focused-btn == 5 && AppState.detail-focused-row == 0;
-                    }
+                // Trailer (movies): greyed while checking / when none plays (AppState.detail-btn-*).
+                if AppState.detail-btn-trailer-shown: FjordButton {
+                    quiet: true;
+                    enabled: AppState.detail-btn-trailer-stop;
+                    text: AppState.detail-trailer-state == "ok" ? "Trailer"
+                        : AppState.detail-trailer-state == "checking" ? "Checking…"
+                        : "No trailer";
+                    height: header.button-h;
+                    width: 110px * AppState.text-scale;
+                    kbd-focused: AppState.detail-focused-btn == 6 && AppState.detail-focused-row == 0;
+                    clicked => { root.focus-btn(6); AppState.play-detail-trailer(); }
+                }
+
+                // ♥ favorite and ✓ watched: accent while they're on.
+                IconCircleButton {
+                    size: header.button-h;
+                    icon: "❤";
+                    active: AppState.detail-is-favorite;
+                    kbd-focused: AppState.detail-focused-btn == 3 && AppState.detail-focused-row == 0;
+                    clicked => { root.focus-btn(3); AppState.toggle-detail-fav(); }
+                }
+
+                IconCircleButton {
+                    size: header.button-h;
+                    icon: "✓";
+                    active: AppState.detail-has-played;
+                    kbd-focused: AppState.detail-focused-btn == 4 && AppState.detail-focused-row == 0;
+                    clicked => { root.focus-btn(4); AppState.toggle-detail-played(); }
                 }
             }
 
@@ -265,16 +169,8 @@ export component DetailPage inherits StackPage {
             if AppState.detail-cast.length > 0: VerticalLayout {
                 padding-left: Theme.sp-2xl;
                 padding-right: Theme.sp-2xl;
-                padding-bottom: 24px;
-
-                Rectangle {
-                    height: 1px;
-                    background: Theme.border;
-                }
-
-                Rectangle {
-                    height: 12px;
-                }
+                padding-top: Theme.sp-sm;
+                padding-bottom: Theme.sp-sm;
 
                 CastRow {
                     cast: AppState.detail-cast;
@@ -292,12 +188,6 @@ export component DetailPage inherits StackPage {
             if AppState.detail-collection.length > 0: VerticalLayout {
                 padding-left: Theme.sp-2xl;
                 padding-right: Theme.sp-2xl;
-                padding-bottom: 40px;
-
-                Rectangle {
-                    height: 1px;
-                    background: Theme.border;
-                }
 
                 SectionRow {
                     bleed: Theme.sp-2xl;
@@ -319,12 +209,6 @@ export component DetailPage inherits StackPage {
             if AppState.detail-similar.length > 0: VerticalLayout {
                 padding-left: Theme.sp-2xl;
                 padding-right: Theme.sp-2xl;
-                padding-bottom: 40px;
-
-                Rectangle {
-                    height: 1px;
-                    background: Theme.border;
-                }
 
                 SectionRow {
                     bleed: Theme.sp-2xl;
@@ -346,12 +230,6 @@ export component DetailPage inherits StackPage {
             if AppState.detail-recommended.length > 0: VerticalLayout {
                 padding-left: Theme.sp-2xl;
                 padding-right: Theme.sp-2xl;
-                padding-bottom: 40px;
-
-                Rectangle {
-                    height: 1px;
-                    background: Theme.border;
-                }
 
                 SectionRow {
                     bleed: Theme.sp-2xl;
@@ -366,12 +244,9 @@ export component DetailPage inherits StackPage {
         }
     }
 
-    FjordButton {
-        on-dark: AppState.detail-has-backdrop;
-        x: 16px;
-        y: 16px;
-        text: "← Back";
-        width: 88px * AppState.text-scale;
+    BackButton {
+        x: Theme.sp-2xl;
+        y: 16px + detail-fl.content-y;
         kbd-focused: AppState.detail-focused-btn == -1 && AppState.detail-focused-row == 0;
         clicked => {
             AppState.detail-scroll = 0px;

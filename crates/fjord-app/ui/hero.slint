@@ -17,7 +17,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { Theme, HeroInfo } from "theme.slint";
 import { AppState } from "app_state.slint";
-import { MetaLine } from "widgets.slint";
+import { MetaLine, PictureVeil } from "widgets.slint";
 
 component HeroLayer inherits Rectangle {
     in property <HeroInfo> info;
@@ -141,8 +141,6 @@ export component HeroBackdrop inherits Rectangle {
     // "both": this much at the top shows the picture as the band does; 0 = veiled all over.
     in property <length> band-h: 0px;
     property <ImageVerticalAlignment> at: root.band-h > 0px ? ImageVerticalAlignment.top : ImageVerticalAlignment.center;
-    property <color> clear: Theme.light ? Theme.bg.transparentize(1) : Theme.hero-fade-bottom.transparentize(1);
-    property <color> veil: Theme.light ? Theme.bg.transparentize(0.1) : Theme.hero-fade-bottom;
     clip: true;
 
     Image {
@@ -175,27 +173,14 @@ export component HeroBackdrop inherits Rectangle {
     // the light theme veils it with the page background instead, so dark text stays readable.
     if root.band-h == 0px: Rectangle {
         background: Theme.light
-            ? @linear-gradient(180deg, Theme.bg.transparentize(0.35) 0%, root.veil 100%)
-            : @linear-gradient(180deg, Theme.hero-fade-top 0%, root.veil 100%);
+            ? @linear-gradient(180deg, Theme.bg.transparentize(0.35) 0%, Theme.bg.transparentize(0.1) 100%)
+            : @linear-gradient(180deg, Theme.hero-fade-top 0%, Theme.hero-fade-bottom 100%);
     }
 
-    // "both": clear on the right of the band, as dark behind the rows as in the Background style, no
-    // edge between them; the text's side is dark all the way down.
-    if root.band-h > 0px: Rectangle {
-        x: 0;
-        y: 0;
+    // "both": clear on the right of the band, as dark behind the rows as in the Background style.
+    if root.band-h > 0px: PictureVeil {
         width: parent.width;
-        height: root.band-h;
-        background: @linear-gradient(180deg, root.clear 0%, root.clear 35%, root.veil 100%);
-    }
-    if root.band-h > 0px: Rectangle {
-        x: 0;
-        y: root.band-h;
-        width: parent.width;
-        height: parent.height - self.y;
-        background: root.veil;
-    }
-    if root.band-h > 0px: Rectangle {
-        background: @linear-gradient(90deg, root.veil 0%, root.veil 18%, root.clear 65%);
+        height: parent.height;
+        band-h: root.band-h;
     }
 }

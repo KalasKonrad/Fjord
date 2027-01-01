@@ -665,7 +665,7 @@ fn wire_volume_and_overlay(
                 // Return to detail page. Video continues in background.
                 // playback-from-detail stays true so stop also restores detail.
                 g.set_show_detail(true);
-                g.set_detail_focused_btn(0);
+                g.set_detail_focused_btn(crate::detail::main_button(&g));
                 w.invoke_grab_keyboard_focus();
             } else if from_series {
                 // Return to series/season screen. Video continues in background.

@@ -1,13 +1,11 @@
 // ── fjord-app · collection.slint ─────────────────────────────────────────────
-//   CollectionScreen  BoxSet detail (Enter on a BoxSet in Collections): backdrop hero (light title
-//                     and on-dark buttons in every theme: collection-has-backdrop picks), Back, title
-//                     column (a plain Rectangle fixed at PosterBlock's 240px, width from root.width
-//                     — not parent.width, binding loop — title/item count/overview at the top,
-//                     ♥/✓/⛔ pinned at y = parent.height - 38px), member grid ("This collection is
-//                     empty" once collection-loaded with no members), then the "Missing
-//                     From This Collection" row; the page scrolls to the focused row (kb-y, as on the
-//                     artist page). ⛔ (only with seerr-can-manage-blocklist) opens a
-//                     ConfirmDialog: it blocklists the whole TMDB collection.
+//   CollectionScreen  BoxSet detail (Enter on a BoxSet in Collections): the picture behind everything
+//                     (PageBackdrop), PageHeader with ♥/✓/⛔ and the whole story, member grid ("This
+//                     collection is empty" once collection-loaded with no members; its sides are
+//                     AppState.page-edge), then the "Missing From This Collection" row; the page
+//                     scrolls to the focused row (kb-y, as on the artist page). ⛔ (only with
+//                     seerr-can-manage-blocklist) opens a ConfirmDialog: it blocklists the whole TMDB
+//                     collection.
 //                     Focus: collection-focused (card), collection-back-focused, the button row,
 //                     collection-missing-focused >= 0 (Down from the grid's last row). Enter on a
 //                     card → open-detail; C → context menu; Back → close.
@@ -17,9 +15,10 @@ import { Theme } from "theme.slint";
 import { AppState } from "app_state.slint";
 import {
     StackPage,
-    FjordButton,
+    PageBackdrop,
+    PageHeader,
+    BackButton,
     MediaCard,
-    PosterBlock,
     IconCircleButton,
     ConfirmDialog,
 } from "widgets.slint";
@@ -33,7 +32,7 @@ export component CollectionScreen inherits StackPage {
         AppState.collection-btn-focused = n;
     }
 
-    property <length> card-w: AppState.grid-card-w(root.width - 2 * AppState.card-edge, AppState.page-cols);
+    property <length> card-w: AppState.grid-card-w(root.width - 2 * AppState.page-edge, AppState.page-cols);
     property <length> card-h: AppState.poster-h(card-w);
     // Keyboard scroll: the page follows the focused card's row or the Missing row (the header → the
     // top), from the laid-out positions, as on the artist page. root.height, not fl.height (SLINT.md).
@@ -44,6 +43,14 @@ export component CollectionScreen inherits StackPage {
         ? AppState.scroll-to(root.height, missing-anchor.y, coll-content.preferred-height, coll-content.preferred-height)
         : AppState.scroll-to(root.height, card-y, card-y + card-h, coll-content.preferred-height);
     changed kb-y => { fl.content-y = kb-y; }
+
+    PageBackdrop {
+        width: parent.width;
+        height: parent.height;
+        picture: AppState.collection-backdrop;
+        has-picture: AppState.collection-has-backdrop;
+        band-h: header.height + fl.content-y;
+    }
 
     fl := Flickable {
         width: parent.width;
@@ -56,121 +63,46 @@ export component CollectionScreen inherits StackPage {
         }
 
         coll-content := VerticalLayout {
+            padding-bottom: 40px;
 
-            // ── Header: backdrop + title block ────────────────────────────────
-            Rectangle {
-                background: (AppState.video-behind-ui && AppState.has-background-player) ? transparent : Theme.bg;
+            header := PageHeader {
+                page-width: root.width;
+                poster: AppState.collection-poster;
+                has-poster: AppState.collection-has-poster;
+                title: AppState.collection-title;
+                meta: AppState.collection-items.length > 0 ? AppState.plural(AppState.collection-items.length, "item", "items") : "";
+                // All of it: the keys don't stop at a collection's story.
+                story: AppState.collection-overview;
+                story-collapsible: false;
 
-                if AppState.collection-has-backdrop: Image {
-                    x: 0;
-                    y: 0;
-                    width: parent.width;
-                    height: parent.height;
-                    image-fit: cover;
-                    source: AppState.collection-backdrop;
+                IconCircleButton {
+                    size: header.button-h;
+                    icon: "❤";
+                    active: AppState.collection-is-favorite;
+                    kbd-focused: AppState.collection-btn-focused == 0;
+                    clicked => { root.focus-btn(0); AppState.toggle-collection-fav(); }
                 }
-                if AppState.collection-has-backdrop: Rectangle {
-                    x: 0;
-                    y: 0;
-                    width: parent.width;
-                    height: parent.height;
-                    background: @linear-gradient(180deg, Theme.hero-fade-top 0%, Theme.hero-fade-bottom 100%);
+
+                IconCircleButton {
+                    size: header.button-h;
+                    icon: "✓";
+                    active: AppState.collection-has-played;
+                    kbd-focused: AppState.collection-btn-focused == 1;
+                    clicked => { root.focus-btn(1); AppState.toggle-collection-played(); }
                 }
 
-                VerticalLayout {
-                    HorizontalLayout {
-                        padding-left: Theme.sp-2xl;
-                        padding-right: Theme.sp-2xl;
-                        padding-top: 68px;
-                        padding-bottom: 24px;
-                        spacing: Theme.sp-xl;
-                        alignment: start;
-
-                        if AppState.collection-has-poster: PosterBlock {
-                            source: AppState.collection-poster;
-                            has-image: true;
-                        }
-
-                        // Plain Rectangle fixed at 240px (PosterBlock's height): title/item count/overview at the
-                        // top, the ♥/✓ row pinned at `y: parent.height - 38px` (IconCircleButton is 38px) — neither
-                        // depends on the other's size (same fix as detail.slint).
-                        Rectangle {
-                            height: 240px;
-                            // Width from root.width (horizontal-stretch doesn't work on a plain Rectangle; parent.width
-                            // is a binding loop — see detail.slint): minus the padding (48+48), PosterBlock (160) and the
-                            // spacing (32).
-                            width: root.width - 48px - 48px - 160px - 32px;
-
-                            VerticalLayout {
-                                x: 0;
-                                y: 0;
-                                width: parent.width;
-                                spacing: Theme.sp-md;
-                                alignment: start;
-
-                                Text {
-                                    text: AppState.collection-title;
-                                    color: AppState.collection-has-backdrop ? Theme.dark-text : Theme.text;
-                                    font-size: Theme.fs-3xl;
-                                    font-weight: 700;
-                                    wrap: word-wrap;
-                                }
-
-                                if AppState.collection-items.length > 0: Text {
-                                    text: AppState.plural(AppState.collection-items.length, "item", "items");
-                                    color: AppState.collection-has-backdrop ? Theme.text-soft : Theme.text-muted;
-                                    font-size: Theme.fs-base * AppState.text-scale;
-                                }
-
-                                if AppState.collection-overview != "": Text {
-                                    text: AppState.collection-overview;
-                                    color: AppState.collection-has-backdrop ? Theme.text-soft : Theme.text-muted;
-                                    font-size: Theme.fs-md * AppState.text-scale;
-                                    wrap: word-wrap;
-                                    max-width: 620px;
-                                }
-                            }
-
-                            HorizontalLayout {
-                                x: 0;
-                                y: parent.height - 38px;
-                                spacing: Theme.sp-md;
-                                alignment: start;
-                                IconCircleButton {
-                                    on-dark: AppState.collection-has-backdrop;
-                                    icon: "❤";
-                                    active: AppState.collection-is-favorite;
-                                    kbd-focused: AppState.collection-btn-focused == 0;
-                                    clicked => { root.focus-btn(0); AppState.toggle-collection-fav(); }
-                                }
-
-                                IconCircleButton {
-                                    on-dark: AppState.collection-has-backdrop;
-                                    icon: "✓";
-                                    active: AppState.collection-has-played;
-                                    kbd-focused: AppState.collection-btn-focused == 1;
-                                    clicked => { root.focus-btn(1); AppState.toggle-collection-played(); }
-                                }
-                                // Blocklist the whole TMDB collection — no `active` state (no single "is it blocklisted"
-                                // flag), and it asks first: it blocklists every part of the franchise, globally.
-                                if AppState.seerr-can-manage-blocklist: IconCircleButton {
-                                    icon: "⛔";
-                                    kbd-focused: AppState.collection-btn-focused == 2;
-                                    clicked => {
-                                        AppState.collection-btn-focused = 2;
-                                        AppState.collection-blocklist-confirm-focused = 0;
-                                        AppState.collection-blocklist-confirm-open = true;
-                                    }
-                                }
-                            }
-                        }
+                // Blocklist the whole TMDB collection — no `active` state (no single "is it blocklisted"
+                // flag), and it asks first: it blocklists every part of the franchise, globally.
+                if AppState.seerr-can-manage-blocklist: IconCircleButton {
+                    size: header.button-h;
+                    icon: "⛔";
+                    kbd-focused: AppState.collection-btn-focused == 2;
+                    clicked => {
+                        AppState.collection-btn-focused = 2;
+                        AppState.collection-blocklist-confirm-focused = 0;
+                        AppState.collection-blocklist-confirm-open = true;
                     }
                 }
-            }
-
-            Rectangle {
-                height: 1px;
-                background: Theme.border;
             }
 
             // ── Member grid ───────────────────────────────────────────────────
@@ -180,6 +112,8 @@ export component CollectionScreen inherits StackPage {
 
                 VerticalLayout {
                     padding: AppState.card-edge;
+                    padding-left: AppState.page-edge;
+                    padding-right: AppState.page-edge;
                     spacing: AppState.grid-gap;
 
                     for row-idx in (AppState.collection-items.length + AppState.page-cols - 1) / AppState.page-cols: HorizontalLayout {
@@ -247,16 +181,6 @@ export component CollectionScreen inherits StackPage {
             if AppState.collection-missing.length > 0: VerticalLayout {
                 padding-left: Theme.sp-2xl;
                 padding-right: Theme.sp-2xl;
-                padding-bottom: 40px;
-
-                Rectangle {
-                    height: 1px;
-                    background: Theme.border;
-                }
-
-                Rectangle {
-                    height: 12px;
-                }
 
                 SectionRow {
                     bleed: Theme.sp-2xl;
@@ -271,13 +195,9 @@ export component CollectionScreen inherits StackPage {
         }
     }
 
-    // Floating Back button — same position as detail.slint, overlaid on the backdrop
-    FjordButton {
-        on-dark: AppState.collection-has-backdrop;
-        x: 16px;
-        y: 16px;
-        text: "← Back";
-        width: 88px * AppState.text-scale;
+    BackButton {
+        x: Theme.sp-2xl;
+        y: 16px + fl.content-y;
         kbd-focused: AppState.collection-back-focused;
         clicked => { AppState.show-collection = false; }
     }

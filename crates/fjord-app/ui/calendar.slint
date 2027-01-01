@@ -17,6 +17,7 @@ import {
     FocusHalo,
     FocusGlow,
     FjordButton,
+    BackButton,
     PressPulse,
     LoadingSpinner,
 } from "widgets.slint";
@@ -277,11 +278,9 @@ export component CalendarScreen inherits StackPage {
         ? AppState.calendar-rows[AppState.calendar-row].cell : AppState.calendar-cursor;
 
     // ── Top row ─────────────────────────────────────────────────────────────
-    if !root.in-sidebar: FjordButton {
+    if !root.in-sidebar: BackButton {
         x: 16px;
         y: 16px;
-        text: "← Back";
-        width: 88px * AppState.text-scale;
         kbd-focused: root.has-keys && AppState.calendar-zone == 0 && AppState.calendar-button == 0;
         clicked => { AppState.calendar-press(0); }
     }

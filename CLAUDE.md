@@ -219,7 +219,8 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
   a focusable picture zooms with `transform-scale-x/-y: AppState.zoom(focused)` (+ `z`), and whatever scrolls it keeps
   `AppState.zoom-pad(size)` of room on every side, or anchors edge items inward (`MediaCard.zoom-anchor-x/-y`) and keeps
   the glow's `AppState.card-edge` — which is also the sidebar screens' one left edge (titles, bars, rows, grids; never
-  `Theme.sp` there). On an item page a `SectionRow` gets `bleed:` = the page's side padding. A name right below a zooming
+  `Theme.sp` there). On an item page a `SectionRow` gets `bleed:` = the page's side padding, a grid's sides are
+  `AppState.page-edge` (the pictures then start where the page's text does). A name right below a zooming
   photo keeps `zoom-grow(size)` of distance. The card grids fill their width: columns `grid-cols(room)` (`library-cols` beside the
   sidebar, `page-cols` on item pages), cards `grid-card-w` × `poster-h` (music, `is-cover(type)`: a square cover with its title below, `card-w + cover-caption`)
   — give the `MediaCard` both —, `grid-h` / `grid-row-y`.
@@ -277,9 +278,8 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
   general tokens (`bg`, `surface*`, `text*`, `border*`, `row-*`, `accent`) switch; a new dark colour needs a value for
   both dark looks. `text-bright`/`text-soft` (white) only over pictures, video or accent fills — on a plain surface use
   `text*`.
-  What lies on a poster or a page's backdrop is on dark ground in every theme: use `dark-text*`/
-  `dark-surface*`, and on a page that can be without a backdrop `X-has-backdrop ? Theme.dark-text : Theme.text`,
-  `on-dark:`/`on-picture:` with the same condition.
+  What lies on a poster is on dark ground in every theme: use `dark-text*`/`dark-surface*`. An item page's picture is
+  veiled in the page's own ground (`PageBackdrop`, light in the light theme): the page uses the ordinary tokens.
   What stays dark in the light theme (player, Now Playing, toasts) uses the `dark-*` tokens and `on-dark: true` on its
   `FocusGlow`/`FocusHalo`/`FjordButton`/`IconCircleButton` (and `AppState.focus-color-on-dark`).
 
@@ -306,6 +306,10 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
   Every handler that opens, plays, queues or changes an item asks `ma_library::uri(&id)` first and hands those over —
   such an id never goes to Jellyfin. Where one is from ("Local", "Spotify") is said by `ma_library/origin.rs` only.
   Requests go through `ma_library::ask` (its answer is dropped when another account is in use by then).
+- An item page is a `PageBackdrop`, a `PageHeader` (poster, title, lines, buttons as its children, story) and a
+  `BackButton` at `y: 16px + fl.content-y` (page_parts.slint, buttons.slint). One accent button a page, the main one, which
+  the page opens on (`detail::main_button`, `series::main_button`); the others are `quiet: true`. Every "← Back" is a
+  `BackButton`. Episodes are `MediaCard.wide` cards (`AppState.wide-card-w/-h`).
 - A page that loads before it shows starts with `page_open::begin` (before it sets any of its fields; it also shows the
   overlay — never `set_app_content_loading(true)` by hand), shows only if `page_open::wanted(ticket)`, and ends a failure
   with `page_open::failed` (false = cancelled: no toast).

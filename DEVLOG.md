@@ -24137,3 +24137,33 @@ Asked for: the highlight as a band at the top and as the background at once. Sto
   the text is alone), as `both` has a band's height and no picture of its own.
 - The light theme uses the page background as the veil, as the Background style does.
 - Looked at in rendered pictures: night blue, gray and light, 1080p and 1280x720 with huge text, with a music cover. Not live-tested.
+
+### New item pages (2027-01-01, branch `release-0.6.0`)
+
+Asked for after the dashboards' "Band and background": the same for the pages of films, shows, seasons, collections and requests, with a
+bigger header. Five pages had five headers of their own, each with a 160 × 240 poster, a fixed-height title column and a picture that
+ended under the header.
+
+- `PictureVeil` (page_parts.slint) is the veil `HeroBackdrop` had, now shared. `PageBackdrop` puts it over a page's picture: fixed behind
+  the page, its clear part as high as the header and going up with it as the page scrolls. Not while a video plays behind the pages.
+  The veil is the page's own ground (light in the light theme), so the pages lost all their `X-has-backdrop ? dark : normal` pairs.
+  Measured in the rendered pictures, the gray lines beside the title keep at least 3.9:1 against the brightest spots behind them.
+- `PageHeader`: poster (13% of the page, 130 to 200 px), title, label, tagline, year and rating, genres and studio, the page's buttons as
+  `@children`, a note, the story. A spacer above the buttons lets them and the story end where the poster does. Everything is as
+  wide as `text-w` says, computed from the page's width, never from the layout it's in (binding loop).
+- The story (`StoryText`) shows three lines; OK or a click shows all of it. `StorylineSection` is left for albums and artists.
+- One accent button a page. `detail-buttons` begins with Resume when there's a position, and the page opens on `main_button`; when Resume
+  comes or goes while the page is open, the focus stays on the main button.
+- The show page's Next Up row is now its Play button (`series-play-label`, `series-play-note`; slot 5). Its page opens at the next
+  episode's season with that episode marked, so the next episode has to be known before the page shows: `spawn_main` asks for it
+  together with the seasons and waits at most 3 s (`NEXT_UP_WAIT`); later, the button comes by itself. It's asked for again after a
+  stop, after a mark from the menu, and for every change of that episode on the server, not only when it was watched.
+- Episodes are `MediaCard.wide`: the still at 290 px (times the card size), title and length below like a cover's. The stills were fetched at
+  280 px already, enough at the HTPC's scale of 1.
+- The left edge: a row's first picture sat 3 px right of its title (the card's gutter for the ring), the collection's and artist's grids
+  20 px left of it. `SectionRow` with `bleed` and `page-edge` put them all at the text's edge. On the dashboards nothing changed.
+- Back sat above the page; with the smaller margins a page that scrolled 30 px put the poster under it. It now moves with the page. A mouse
+  has to scroll up for it; Escape works everywhere.
+- Every other "← Back" is the same quiet `BackButton` now, and the album page got the large title, lost its gray band, and its tracks
+  have the page's margins.
+- Looked at in rendered pictures: every page, night blue and light, 1080p and 1280x720 with huge text. Not live-tested.

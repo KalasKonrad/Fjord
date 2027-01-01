@@ -30,7 +30,7 @@
 //                    refresh. UserDataChanged: patch played/favorite/progress in place; immediate
 //                    removal (played → every dynamic row; position 0 → Continue Watching only;
 //                    unfavorited → Favorites); invalidate item_detail_cache; refresh the open
-//                    film/episode page and a finished episode's show page (Next Up); wake the delta
+//                    film/episode page and the show page's Play button (next_up_changed); wake the delta
 //                    refresh for a home_refresh_reason; a watched watchlisted item leaves the Seerr watchlist — except a Continuing
 //                    series (see maybe_spawn_delta_refresh). KeepAlive.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -948,8 +948,7 @@ async fn run_session(
                             info!("ws: UserDataChanged item id={id} — Home is fetched: {reason}");
                             needs_refresh = true;
                         }
-                        let finished_next_up = u.played
-                            && g.get_series_next_up_id().as_str() == id
+                        let next_up_changed = g.get_series_next_up_id().as_str() == id
                             && (g.get_show_series() || g.get_playback_from_series());
                         update_user_data_in_all_models(
                             &w,
@@ -978,8 +977,9 @@ async fn run_session(
                                 rt2.clone(),
                             );
                         }
-                        // The show page's Next Up was finished: what comes after it.
-                        if finished_next_up {
+                        // The show page's next episode was watched, or a part of it: what its Play
+                        // button plays now, and from where.
+                        if next_up_changed {
                             crate::series::refresh_series_next_up(
                                 g.get_series_id().to_string(),
                                 Arc::clone(&client2),

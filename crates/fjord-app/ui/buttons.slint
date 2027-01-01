@@ -4,7 +4,10 @@
 //   FjordButton        accent / danger push button; kbd-focused ring; optional icon-left/-right (IconText,
 //                      so the label keeps the chosen text font); both buttons take FocusGlow's `on-dark`
 //                      (dark fills and text in the player/Now Playing)
-//                      label-width (icon + text): for a button sized by its label
+//                      label-width (icon + text): for a button sized by its label; `quiet`: a plain
+//                      fill, for every button that isn't the page's main one
+//   BackButton         the quiet "← Back" at a screen's top left (every screen has this one); an item
+//                      page moves it along with its content
 //   IconCircleButton   circle button with a symbol (`size`, 38px default; the glyph scales), accent when
 //                      active; also Now Playing's transport row
 //   TabButton          tab pill (Bonfire admin, Dashboard rows editor); ring only on the active tab
@@ -53,15 +56,20 @@ export component FjordButton inherits FocusGlow {
     out property <length> label-width: label.preferred-width;
     in property <bool> enabled:     true;
     in property <bool> danger:      false;
+    // A button beside the page's main one: no accent fill (♥ and ✓ look the same way).
+    in property <bool> quiet:       false;
     in property <bool> kbd-focused: false;
     callback clicked;
+    property <color> ink: !root.enabled ? (root.on-dark ? Theme.dark-text-subtle : Theme.text-subtle)
+        : !root.quiet ? Theme.text-bright : root.on-dark ? Theme.dark-text : Theme.text;
 
     height: 38px;
     radius: Theme.radius;
     ring-width: root.in-bar ? AppState.bar-glow-ring-width(kbd-focused, ta.pressed || pulse.pulsing)
         : AppState.glow-ring-width(kbd-focused, ta.pressed || pulse.pulsing);
     glowing: kbd-focused;
-    fill: !enabled ? (root.on-dark ? Theme.dark-surface-raised : Theme.surface-raised)
+    fill: !enabled || (root.quiet && !ta.has-hover) ? (root.on-dark ? Theme.dark-surface-raised : Theme.surface-raised)
+        : root.quiet ? (root.on-dark ? Theme.dark-surface-overlay : Theme.surface-overlay)
         : ta.has-hover ? (danger ? Theme.error-hover : Theme.accent-hover)
         : (danger ? Theme.error : Theme.accent);
     pulse := PressPulse {
@@ -79,22 +87,29 @@ export component FjordButton inherits FocusGlow {
         spacing: Theme.sp-sm;
         if root.icon-left != "": IconText {
             icon: root.icon-left;
-            tint: root.enabled ? Theme.text-bright : (root.on-dark ? Theme.dark-text-subtle : Theme.text-subtle);
+            tint: root.ink;
             size: Theme.fs-base * AppState.text-scale;
         }
         if root.text != "": Text {
             text: root.text;
-            color: root.enabled ? Theme.text-bright : (root.on-dark ? Theme.dark-text-subtle : Theme.text-subtle);
+            color: root.ink;
             font-size: Theme.fs-base * AppState.text-scale;
             font-weight: 600;
             vertical-alignment: center;
         }
         if root.icon-right != "": IconText {
             icon: root.icon-right;
-            tint: root.enabled ? Theme.text-bright : (root.on-dark ? Theme.dark-text-subtle : Theme.text-subtle);
+            tint: root.ink;
             size: Theme.fs-base * AppState.text-scale;
         }
     }
+}
+
+// The way back at a page's top left: for the mouse; the remote has its own key for it.
+export component BackButton inherits FjordButton {
+    text: "← Back";
+    quiet: true;
+    width: 88px * AppState.text-scale;
 }
 
 // Tab switcher pill (Bonfire admin, Dashboard rows editor): accent fill when active; the focus ring

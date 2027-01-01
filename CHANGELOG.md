@@ -87,6 +87,19 @@ are bumped together as one step, not separately.
   over. For Jellyfin's queue and for Music Assistant's.
 
 ### Improved
+- **New pages for films, shows, seasons and collections.** The picture fills the
+  whole page, clear at the top right and darkened behind the rows, with a bigger
+  poster and title, and the story right below the buttons. Pages of titles to
+  request look the same way.
+- **A show's page starts with Play**: "Continue S2:E4", with how much is left and
+  when it ends. The page opens at the season you're in, at that episode. The
+  button takes the place of the "Next Up" row.
+- **Episodes have wide pictures** with number, title, and length or what's left.
+- On a film's or episode's page, **Resume is the first button** when there's
+  something to resume, with "Play from Start" beside it.
+- One bright button a page: the others, and every ← Back, are quieter. Everything
+  on a page starts at the same left edge. The pages of albums, playlists, artists
+  and people have the same large title, without the dividing lines.
 - **Searching your libraries is more forgiving.** The words can be in any order and
   come from the title, the artist and the album together ("song artist"),
   accents, signs and small slips don't matter ("dejavu", "acdc", a letter wrong

@@ -1,6 +1,6 @@
 // ── fjord-app · album.slint ───────────────────────────────────────────────────
-//   AlbumScreen  MusicAlbum detail: floating ← Back at x/y 16 (like the Artist page; no top bar —
-//                the title is in the header), cover art + metadata + tracklist
+//   AlbumScreen  an album's or playlist's page: Back, cover art + metadata + buttons, the story, the
+//                track list (its own scroll area; the header stays)
 //                album-focused-track: int (focused track index)
 //                album-back-focused: bool (Back button has focus)
 //                album-btn-focused: int (-1=none, 0=▶ Play All, 1=⇌ Shuffle, 2=♥, 3=bio)
@@ -23,6 +23,7 @@ import {
     StackPage,
     TrackRow,
     FjordButton,
+    BackButton,
     IconCircleButton,
     StorylineSection,
 } from "widgets.slint";
@@ -43,8 +44,8 @@ export component AlbumScreen inherits StackPage {
     // 70px of room at the top for the floating Back (16 + 38 + 16 — where every page has it), the
     // 200px cover, 20px under it.
     property <length> header-h: 290px;
-    // 130px = StorylineSection collapsed (44px header + 66px preview + 20px padding)
-    property <length> bio-h: AppState.album-overview != "" ? 130px : 0px;
+    // StorylineSection collapsed: its 44px header, four lines, 20px of padding.
+    property <length> bio-h: AppState.album-overview != "" ? 64px + 66px * AppState.text-scale : 0px;
 
     // Total scrollable height: the last track's precomputed row-y-px (includes every disc header
     // above it, see TrackItem in theme.slint) plus its row height.
@@ -87,12 +88,13 @@ export component AlbumScreen inherits StackPage {
             // ── Header: cover art + metadata + buttons ────────────────────────
             Rectangle {
                 height: header-h;
-                background: (AppState.video-behind-ui && AppState.has-background-player) ? transparent : Theme.surface;
 
                 HorizontalLayout {
                     padding: Theme.sp-lg;
+                    padding-left: Theme.sp-2xl;
+                    padding-right: Theme.sp-2xl;
                     padding-top: 70px;
-                    spacing: Theme.sp-lg;
+                    spacing: Theme.sp-xl;
 
                     // Album cover art (square)
                     Rectangle {
@@ -121,15 +123,13 @@ export component AlbumScreen inherits StackPage {
 
                     // Metadata + buttons
                     VerticalLayout {
-                        alignment: start;
                         spacing: Theme.sp-sm;
                         vertical-stretch: 1;
-                        padding-top: Theme.sp-sm;
 
                         Text {
                             text: AppState.album-title;
                             color: Theme.text;
-                            font-size: Theme.fs-2xl * AppState.text-scale;
+                            font-size: Theme.fs-5xl;
                             font-weight: 700;
                             overflow: elide;
                         }
@@ -165,6 +165,7 @@ export component AlbumScreen inherits StackPage {
                             }
 
                             FjordButton {
+                                quiet: true;
                                 icon-left: "⇌";
                                 text: "Shuffle";
                                 height: 38px;
@@ -193,12 +194,7 @@ export component AlbumScreen inherits StackPage {
 
             // ── Track list ────────────────────────────────────────────────────
             Rectangle {
-                height: 1px;
-                background: Theme.border;
-            }
-
-            Rectangle {
-                height: list-area-h - 1px;
+                height: list-area-h;
 
                 track-fl := Flickable {
                     width: parent.width;
@@ -213,9 +209,9 @@ export component AlbumScreen inherits StackPage {
                     // Positioned by each row's precomputed row-y-px, not a VerticalLayout: rows differ in height
                     // once a disc header is involved (album.rs does the math).
                     for trk[i] in AppState.album-tracks: TrackRow {
-                        x: 0px;
+                        x: Theme.sp-xl;
                         y: trk.row-y-px * 1px;
-                        width: parent.width;
+                        width: root.width - 2 * Theme.sp-xl;
                         height: track-h;
                         sep-h: sep-h;
                         track: trk;
@@ -247,12 +243,9 @@ export component AlbumScreen inherits StackPage {
         }
     }
 
-    // Floating Back, like the Artist page's (the title is in the header next to the cover).
-    FjordButton {
-        x: 16px;
+    BackButton {
+        x: Theme.sp-2xl;
         y: 16px;
-        text: "← Back";
-        width: 88px * AppState.text-scale;
         kbd-focused: AppState.album-back-focused;
         clicked => {
             AppState.close-album();

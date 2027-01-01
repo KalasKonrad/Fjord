@@ -1,23 +1,21 @@
 // ── fjord-app · season.slint ──────────────────────────────────────────────────
-//   SeasonScreen  scrollable page: backdrop · poster/title/meta/overview · episode SectionRow
-//                 (reuses AppState.series-episode-cards, already loaded for the selected season;
-//                 season-focused-ep tracks its own focus) · CastRow (season-specific people).
+//   SeasonScreen  a season's page: the picture behind everything (PageBackdrop), PageHeader (♥, ✓),
+//                 the episodes as wide cards (reuses AppState.series-episode-cards, already loaded
+//                 for the selected season; season-focused-ep tracks its own focus), CastRow
+//                 (season-specific people).
 //                 Keyboard scroll: kb-y on fl shows the focused section whole (AppState.scroll-to,
 //                 from ep-anchor / cast-anchor), the top while a header button is focused.
-//                 Over the backdrop: light text and on-dark buttons in every theme
-//                 (season-has-backdrop picks). Title column: a plain Rectangle fixed at the poster's 195px, width from
-//                 root.width (not parent.width — binding loop), ♥/✓ pinned at
-//                 y = parent.height - 38px.
 //   Mouse = keys     focus-btn(n): ♥/✓ clicks focus the button (cast focus off)
 // ─────────────────────────────────────────────────────────────────────────────
 import { Theme, CardItem } from "theme.slint";
 import { AppState } from "app_state.slint";
 import {
     StackPage,
-    FjordButton,
+    PageBackdrop,
+    PageHeader,
+    BackButton,
     IconCircleButton,
     CastRow,
-    StorylineSection,
 } from "widgets.slint";
 import { SectionRow } from "home.slint";
 
@@ -26,6 +24,14 @@ export component SeasonScreen inherits StackPage {
     function focus-btn(n: int) {
         AppState.season-focused-btn = n;
         AppState.season-cast-focused = -1;
+    }
+
+    PageBackdrop {
+        width: parent.width;
+        height: parent.height;
+        picture: AppState.season-backdrop;
+        has-picture: AppState.season-has-backdrop;
+        band-h: header.height + fl.content-y;
     }
 
     fl := Flickable {
@@ -50,110 +56,36 @@ export component SeasonScreen inherits StackPage {
 
         content := VerticalLayout {
 
-            // ── Header: backdrop fills behind poster+title block ─────────────
-            Rectangle {
-                background: (AppState.video-behind-ui && AppState.has-background-player) ? transparent : Theme.bg;
-
-                if AppState.season-has-backdrop: Image {
-                    x: 0;
-                    y: 0;
-                    width: parent.width;
-                    height: parent.height;
-                    image-fit: cover;
-                    source: AppState.season-backdrop;
-                }
-                if AppState.season-has-backdrop: Rectangle {
-                    x: 0;
-                    y: 0;
-                    width: parent.width;
-                    height: parent.height;
-                    background: @linear-gradient(180deg, Theme.hero-fade-top 0%, Theme.hero-fade-bottom 100%);
+            header := PageHeader {
+                page-width: root.width;
+                poster: AppState.season-poster;
+                has-poster: AppState.season-has-poster;
+                has-played: AppState.season-has-played;
+                title: AppState.season-title;
+                label: AppState.series-title;
+                meta: AppState.season-meta;
+                story: AppState.season-overview;
+                story-expanded: AppState.season-overview-expanded;
+                story-focused: AppState.season-focused-btn == 3;
+                story-clicked => {
+                    root.focus-btn(3);
+                    AppState.season-overview-expanded = !AppState.season-overview-expanded;
                 }
 
-                VerticalLayout {
-                    HorizontalLayout {
-                        padding-left: Theme.sp-2xl;
-                        padding-right: Theme.sp-2xl;
-                        padding-top: 68px;
-                        padding-bottom: Theme.sp-lg;
-                        spacing: 28px;
-                        alignment: start;
+                IconCircleButton {
+                    size: header.button-h;
+                    icon: "❤";
+                    active: AppState.season-is-favorite;
+                    kbd-focused: AppState.season-focused-btn == 1;
+                    clicked => { root.focus-btn(1); AppState.toggle-season-fav(); }
+                }
 
-                        if AppState.season-has-poster: Rectangle {
-                            width: 130px;
-                            height: 195px;
-                            border-radius: Theme.radius;
-                            clip: true;
-                            Image {
-                                source: AppState.season-poster;
-                                width: parent.width;
-                                height: parent.height;
-                                image-fit: cover;
-                            }
-                        }
-
-                        // Plain Rectangle fixed at 195px (this screen's 130×195 poster, not PosterBlock's 240):
-                        // title/meta at the top, the ♥/✓ row pinned at `y: parent.height - 38px` (IconCircleButton
-                        // is 38px) — neither depends on the other's size (same fix as detail.slint).
-                    Rectangle {
-                            height: 195px;
-                        // Width from root.width (see detail.slint): minus the padding (48+48), the 130px poster and
-                        // this screen's 28px spacing.
-                        width: root.width - 48px - 48px - 130px - 28px;
-
-                            VerticalLayout {
-                                x: 0;
-                                y: 0;
-                                width: parent.width;
-                                spacing: Theme.sp-sm;
-                                alignment: start;
-
-                                Text {
-                                    text: AppState.season-title;
-                                    color: AppState.season-has-backdrop ? Theme.dark-text : Theme.text;
-                                    font-size: Theme.fs-3xl;
-                                    font-weight: 700;
-                                    wrap: no-wrap;
-                                    overflow: elide;
-                                }
-
-                                if AppState.season-meta != "": Text {
-                                    text: AppState.season-meta;
-                                    color: AppState.season-has-backdrop ? Theme.text-bright : Theme.text-muted;
-                                    font-size: Theme.fs-md * AppState.text-scale;
-                                }
-                            }
-
-                            HorizontalLayout {
-                                x: 0;
-                                y: parent.height - 38px;
-                                spacing: Theme.sp-md;
-                                alignment: start;
-                                IconCircleButton {
-                                    on-dark: AppState.season-has-backdrop;
-                                    icon: "❤";
-                                    active: AppState.season-is-favorite;
-                                    kbd-focused: AppState.season-focused-btn == 1;
-                                    clicked => { root.focus-btn(1); AppState.toggle-season-fav(); }
-                                }
-
-                                IconCircleButton {
-                                    on-dark: AppState.season-has-backdrop;
-                                    icon: "✓";
-                                    active: AppState.season-has-played;
-                                    kbd-focused: AppState.season-focused-btn == 2;
-                                    clicked => { root.focus-btn(2); AppState.toggle-season-played(); }
-                                }
-                            }
-                        }
-                    }
-
-                    if AppState.season-overview != "": StorylineSection {
-                        text: AppState.season-overview;
-                        on-picture: AppState.season-has-backdrop;
-                        expanded <=> AppState.season-overview-expanded;
-                        kbd-focused: AppState.season-focused-btn == 3;
-                    }
+                IconCircleButton {
+                    size: header.button-h;
+                    icon: "✓";
+                    active: AppState.season-has-played;
+                    kbd-focused: AppState.season-focused-btn == 2;
+                    clicked => { root.focus-btn(2); AppState.toggle-season-played(); }
                 }
             }
 
@@ -181,6 +113,9 @@ export component SeasonScreen inherits StackPage {
                 SectionRow {
                     bleed: Theme.sp-2xl;
                     section-title: "Episodes";
+                    wide: true;
+                    card-w: AppState.wide-card-w;
+                    card-h: AppState.wide-card-h;
                     items: AppState.series-episode-cards;
                     section-focused: AppState.season-cast-focused < 0
                         && AppState.season-focused-btn < 0;
@@ -201,17 +136,8 @@ export component SeasonScreen inherits StackPage {
             if AppState.season-cast.length > 0: VerticalLayout {
                 padding-left: Theme.sp-2xl;
                 padding-right: Theme.sp-2xl;
-                padding-top: Theme.sp-xs;
+                padding-top: Theme.sp-sm;
                 padding-bottom: 40px;
-
-                Rectangle {
-                    height: 1px;
-                    background: Theme.border;
-                }
-
-                Rectangle {
-                    height: 12px;
-                }
 
                 CastRow {
                     cast: AppState.season-cast;
@@ -224,12 +150,9 @@ export component SeasonScreen inherits StackPage {
         }
     }
 
-    FjordButton {
-        on-dark: AppState.season-has-backdrop;
-        x: 16px;
-        y: 16px;
-        text: "← Back";
-        width: 88px * AppState.text-scale;
+    BackButton {
+        x: Theme.sp-2xl;
+        y: 16px + fl.content-y;
         kbd-focused: AppState.season-focused-btn == 0;
         clicked => { AppState.close-season-detail(); }
     }

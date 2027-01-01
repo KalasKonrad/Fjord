@@ -26,6 +26,7 @@ import { AppState } from "app_state.slint";
 import {
     FocusGlow,
     FjordButton,
+    BackButton,
     PressPulse,
     LoadingSpinner,
 } from "widgets.slint";
@@ -266,9 +267,7 @@ export component AccountPickerScreen inherits Rectangle {
     // start. Like profile_picker.slint's "cancel" variant: closes the picker and keeps the
     // current session; refocus() hands keys back to `fs` (the keyboard path in keys.rs does the
     // same).
-    if AppState.account-picker-cancelable: FjordButton {
-        text: "← Back";
-        width: 110px * AppState.text-scale;
+    if AppState.account-picker-cancelable: BackButton {
         x: 16px;
         y: 16px;
         kbd-focused: AppState.account-picker-back-focused;

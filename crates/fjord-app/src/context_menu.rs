@@ -1,8 +1,8 @@
 // ── fjord-app · context_menu.rs ──────────────────────────────────────────────
 //   Model patchers (every CardItem model must be listed in card_models):
 //   card_models / patch_card_everywhere  the one list of those models; change an item's card in each
-//   update_card_in_all_models       patch has-played / is-favorite everywhere (incl. series next-up
-//                                   cards, season tabs and the album-tracks TrackItem model);
+//   update_card_in_all_models       patch has-played / is-favorite everywhere (incl. the season
+//                                   tabs and the album-tracks TrackItem model);
 //                                   update_user_data_in_all_models: the poster's progress bar too
 //   patch_watchlist_on_jellyfin_models  in-library watchlist star by Jellyfin id (exact value, so
 //                                   external removals clear it); from discover_toggle_watchlist and
@@ -10,7 +10,6 @@
 //   remove_item_from_all_models     drop a deleted id from every model (WS ItemsRemoved,
 //                                   purge_deleted_item); clamps library/series/season focus
 //   remove_from_dynamic_rows        Next Up/Continue Watching/Not Watched, by item id or series id
-//                                   (not series-next-up-cards — refresh_series_next_up does those)
 //   remove_from_continue_watching   Continue Watching only, by item id (position 0, not played)
 //   remove_from_favorites           the three favorite rows (WS IsFavorite=false)
 //   reanchor_focus                  an item's new index by id after a model change
@@ -96,7 +95,6 @@ fn card_models(g: &AppState) -> Vec<ModelRc<CardItem>> {
         g.get_all_series(),
         g.get_library_display(),
         g.get_series_episode_cards(),
-        g.get_series_next_up_cards(),
         g.get_collection_items(),
         g.get_detail_similar(),
         g.get_detail_collection(),
@@ -184,15 +182,6 @@ pub(crate) fn update_user_data_in_all_models(
             }
         }
     }
-    // The show page's Next Up keeps its episode's state beside the card, for its menu.
-    if g.get_series_next_up_id().as_str() == id {
-        if let Some(p) = played {
-            g.set_series_next_up_has_played(p);
-        }
-        if let Some(pct) = resume_pct {
-            g.set_series_next_up_resume_pct(pct);
-        }
-    }
     patch_card_everywhere(&g, id, |c| {
         if let Some(p) = played {
             c.has_played = p;
@@ -274,7 +263,6 @@ pub(crate) fn remove_item_from_all_models(w: &MainWindow, id: &str) {
     g.set_all_playlists(filter(g.get_all_playlists()));
     g.set_library_display(filter(g.get_library_display()));
     g.set_series_episode_cards(filter(g.get_series_episode_cards()));
-    g.set_series_next_up_cards(filter(g.get_series_next_up_cards()));
 
     if lib_focus_hit {
         let len = g.get_library_display().row_count() as i32;
@@ -316,10 +304,6 @@ pub(crate) fn remove_from_dynamic_rows(w: &MainWindow, id: &str) {
     g.set_not_watched_movies(filter(g.get_not_watched_movies()));
     g.set_not_watched_tv(filter(g.get_not_watched_tv()));
     g.set_unwatched_collections(filter(g.get_unwatched_collections()));
-    // Do NOT touch series_next_up_cards here — leave the old card visible while
-    // refresh_series_next_up fetches the replacement. update_card_in_all_models already
-    // applied the ✓ badge. refresh_series_next_up will either replace the card or clear
-    // the row (and redirect focus) once the server response arrives.
 }
 
 /// Take an item out of Continue Watching: its position is 0 and it isn't played. Only there: an
@@ -715,12 +699,12 @@ pub(crate) fn wire_context_menu(
                             update_card_in_all_models(&w, &id2, Some(new_played), None);
                             if new_played {
                                 // Remove from curated rows (Next Up, Continue Watching, Not
-                                // Watched, series-next-up-cards). Matches card.id==id
+                                // Watched). Matches card.id==id
                                 // (episode/movie) and card.series_id==id (all episodes when a whole
                                 // series is marked played).
                                 remove_from_dynamic_rows(&w, &id2);
                             }
-                            // Refresh the series Next Up row on any played-state change
+                            // Refresh the show page's Play button on any played-state change
                             // (mark-played OR unplayed) so the new first-unwatched episode appears
                             // immediately.
                             if !sid2.is_empty() {
@@ -1013,7 +997,6 @@ fn find_title_in_models(g: &AppState, id: &str) -> Option<String> {
         .or_else(|| find(g.get_not_watched_tv()))
         .or_else(|| find(g.get_library_display()))
         .or_else(|| find(g.get_series_episode_cards()))
-        .or_else(|| find(g.get_series_next_up_cards()))
         .or_else(|| find(g.get_collection_items()))
         .or_else(|| find(g.get_detail_similar()))
         .or_else(|| find(g.get_detail_collection()))

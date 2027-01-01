@@ -14,13 +14,14 @@
 //   open_detail         routes by item_type ("Series" → open_series_screen); resets UI state;
 //                       loading overlay only on an item_detail_cache miss; page shown after
 //                       spawn_main; spawns the DetailCtx tasks
-//   existing_detail_buttons / fix_trailer_focus  the header buttons Left/Right step through (Play,
-//                       Resume, Series →, Trailer when "ok", ♥, ✓) — read from AppState.detail-buttons,
+//   existing_detail_buttons / fix_trailer_focus  the header buttons Left/Right step through (Resume,
+//                       Play, Series →, Trailer when "ok", ♥, ✓) — read from AppState.detail-buttons,
 //                       the list detail.slint mounts them by; a focused button that went away
-//                       moves to the one before it (keys::settle)
+//                       moves to the one before it (keys::settle). main_button: Resume when there's
+//                       a position, else Play — the page opens on it
 //   refresh_open_page   runs refresh_user_data when the Detail page is open: after a stop report
 //                       (do_stop_playback and the natural end), and from ws.rs when the item
-//                       changed on the server
+//                       changed on the server; an open series page's Play button too
 //   DetailUserData      the page's progress (resume point/label/bar, end time, played, favorite) from
 //                       an item's detail — one place for open_detail and refresh_user_data
 //   refresh_user_data   (refresh_open_page) resume position/label/progress, end time, played,
@@ -293,7 +294,6 @@ impl DetailCtx {
                 meta_parts.push(rt_str.clone());
             }
             let meta = meta_parts.join(" • ");
-            // ends_str is shown below the action buttons, not in the meta chip row
 
             let genres = detail.genres.join(", ");
             let overview =
@@ -672,6 +672,7 @@ pub(crate) fn open_detail(
         g.set_detail_loading(true);
         g.set_detail_has_backdrop(false);
         g.set_detail_has_poster(false);
+        g.set_detail_can_resume(false); // the last page's: apply() moves the focus to Resume
         g.set_detail_focused_btn(0);
         g.set_detail_trailer_state("".into());
         g.set_detail_trailer_url("".into());
@@ -728,10 +729,15 @@ pub(crate) fn open_detail(
 // ── Keyboard dispatch ─────────────────────────────────────────────────────────
 
 /// The header buttons Left/Right step through, in on-screen order (detail-focused-btn ids):
-/// 0 Play, 1 Resume, 2 Series →, 6 Trailer (only when "ok" — greyed isn't a stop), 3 ♥,
+/// 1 Resume, 0 Play, 2 Series →, 6 Trailer (only when "ok" — greyed isn't a stop), 3 ♥,
 /// 4 ✓ — AppState.detail-buttons, built from the conditions detail.slint mounts them by.
 fn existing_detail_buttons(g: &AppState) -> Vec<i32> {
     crate::keys::stops(&g.get_detail_buttons())
+}
+
+/// The page's main button: Resume where there's a position, else Play.
+pub(crate) fn main_button(g: &AppState) -> i32 {
+    existing_detail_buttons(g).first().copied().unwrap_or(0)
 }
 
 /// The focused header button stopped being a D-pad stop (the Trailer checking again / none, Resume
@@ -743,10 +749,10 @@ pub(crate) fn fix_trailer_focus(g: &AppState) {
     ));
 }
 
-/// refresh_user_data for the Detail page if it's open: after a playback's stop report — a stop
-/// (do_stop_playback) or the end of the file (on_natural_end) — and when the item changed on the
-/// server, or may have while the WebSocket was away (ws.rs). From any thread; the page check runs
-/// on the UI thread.
+/// refresh_user_data for the Detail page if it's open, and the show page's Play button if that one
+/// is: after a playback's stop report — a stop (do_stop_playback) or the end of the file
+/// (on_natural_end) — and when the item changed on the server, or may have while the WebSocket was
+/// away (ws.rs). From any thread; the page check runs on the UI thread.
 pub(crate) fn refresh_open_page(
     client: Arc<fjord_api::JellyfinClient>,
     state: Arc<Mutex<FjordState>>,
@@ -757,6 +763,15 @@ pub(crate) fn refresh_open_page(
         let Some(w) = ww.upgrade() else { return };
         let g = AppState::get(&w);
         let detail_id = g.get_detail_id().to_string();
+        let series_id = g.get_series_id().to_string();
+        if g.get_show_series() && !series_id.is_empty() {
+            crate::series::refresh_series_next_up(
+                series_id,
+                Arc::clone(&client),
+                ww.clone(),
+                rt.clone(),
+            );
+        }
         if g.get_show_detail() && !detail_id.is_empty() {
             rt.spawn(refresh_user_data(client, state, ww, detail_id));
         }
@@ -836,6 +851,8 @@ impl DetailUserData {
     }
 
     fn apply(&self, g: &AppState) {
+        // The focus stays on the main button when Resume comes or goes.
+        let on_main = g.get_detail_focused_btn() == main_button(g);
         g.set_detail_resume_secs(self.resume_secs as f32);
         g.set_detail_can_resume(self.resume_secs > 0.0);
         g.set_detail_resume_label(fmt_resume_label(self.resume_secs).into());
@@ -843,6 +860,9 @@ impl DetailUserData {
         g.set_detail_ends_at(self.ends_at.as_str().into());
         g.set_detail_has_played(self.played);
         g.set_detail_is_favorite(self.favorite);
+        if on_main {
+            g.set_detail_focused_btn(main_button(g));
+        }
     }
 }
 
@@ -883,8 +903,8 @@ pub(crate) fn handle_key(action: &crate::keys::Action, g: &AppState) -> bool {
                             return false;
                         } // Back button — let focus_bar_on_up handle it
                         5 => {
-                            g.set_detail_focused_btn(0);
-                        } // Overview → Play
+                            g.set_detail_focused_btn(main_button(g));
+                        } // the story → Resume / Play
                         _ => {
                             g.set_detail_focused_btn(-1);
                         }
@@ -941,8 +961,8 @@ pub(crate) fn handle_key(action: &crate::keys::Action, g: &AppState) -> bool {
             let old_row = row;
             match row {
                 0 if g.get_detail_focused_btn() == -1 => {
-                    // Back focused — return to Play button
-                    g.set_detail_focused_btn(0);
+                    // Back focused — return to the main button
+                    g.set_detail_focused_btn(main_button(g));
                 }
                 0 if g.get_detail_focused_btn() == 5 => {
                     // Overview focused → proceed to content below (btn stays 5 so Up from cast
@@ -1028,10 +1048,8 @@ pub(crate) fn handle_key(action: &crate::keys::Action, g: &AppState) -> bool {
                     // Back sits top-left); Right from it → the first button. 5=Overview: Up/Down.
                     let cur = g.get_detail_focused_btn();
                     if cur < 0 {
-                        if dir > 0
-                            && let Some(&first) = existing_detail_buttons(g).first()
-                        {
-                            g.set_detail_focused_btn(first);
+                        if dir > 0 {
+                            g.set_detail_focused_btn(main_button(g));
                         }
                         return true;
                     }
@@ -1463,20 +1481,20 @@ mod tests {
         assert_eq!(existing_detail_buttons(&g), vec![0, 3, 4]);
         g.set_detail_can_resume(true);
         g.set_detail_series_id("s".into());
-        assert_eq!(existing_detail_buttons(&g), vec![0, 1, 2, 3, 4]);
+        assert_eq!(existing_detail_buttons(&g), vec![1, 0, 2, 3, 4]);
         // A trailer being checked is shown greyed (with yt-dlp) but isn't a stop; "ok" is.
         g.set_yt_dlp_available(true);
         g.set_detail_trailer_state("checking".into());
         assert!(g.get_detail_btn_trailer_shown() && !g.get_detail_btn_trailer_stop());
-        assert_eq!(existing_detail_buttons(&g), vec![0, 1, 2, 3, 4]);
+        assert_eq!(existing_detail_buttons(&g), vec![1, 0, 2, 3, 4]);
         g.set_detail_trailer_state("ok".into());
-        assert_eq!(existing_detail_buttons(&g), vec![0, 1, 2, 6, 3, 4]);
+        assert_eq!(existing_detail_buttons(&g), vec![1, 0, 2, 6, 3, 4]);
         // Focus on the Trailer when it stops being a stop → the button before it.
         g.set_detail_focused_btn(6);
         g.set_detail_trailer_state("none".into());
         fix_trailer_focus(&g);
         assert_eq!(g.get_detail_focused_btn(), 2);
-        // Resume gone after watching to the end → Play, the button before it; a stop stays put.
+        // Resume gone after watching to the end → Play, the main button then; a stop stays put.
         g.set_detail_focused_btn(1);
         g.set_detail_can_resume(false);
         fix_trailer_focus(&g);

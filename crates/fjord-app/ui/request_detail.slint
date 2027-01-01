@@ -1,15 +1,12 @@
 // ── fjord-app · request_detail.slint ─────────────────────────────────────────
 //   MetaRow                file-local label/value line for the Details panel (StatRow is sized
-//                          for the stats overlay); light text over a backdrop
-//   RequestDetailScreen    Seerr movie/TV detail, the shared detail-screen shape: full-bleed
-//                          backdrop + gradient (light text and on-dark buttons over it in every
-//                          theme: request-detail-has-backdrop picks), floating "← Back", PosterBlock (with request-
-//                          status badge), title column, Details panel (status/dates/language/
-//                          countries/network/streaming — display only, no keyboard zone),
-//                          StorylineSection, Cast & Crew (CastRow, TMDB photos). Mounted by a
-//                          FadeGate in main.slint. Title column: a plain Rectangle fixed at
-//                          PosterBlock's 240px, width from root.width (not parent.width — binding
-//                          loop), button row pinned at a fixed y.
+//                          for the stats overlay)
+//   RequestDetailScreen    Seerr movie/TV detail, like the library's pages: the picture behind
+//                          everything (PageBackdrop), PageHeader (the poster with the request's
+//                          status, the buttons, the story), beside it the Details panel (status/dates/
+//                          language/countries/network/streaming — display only, no keyboard zone, on
+//                          a see-through ground of its own), Cast & Crew (CastRow, TMDB photos).
+//                          Mounted by a FadeGate in main.slint.
 //                          Button row slots (request-detail-btn-focused, gaps allowed — mounted by
 //                          AppState.request-detail-btn-*, the request-detail-buttons list
 //                          discover/keys.rs walks): 0 Request (a tier still
@@ -18,7 +15,7 @@
 //                          request-detail-trailer-state == "ok"), 2 ⋮ More (a request exists),
 //                          3 Watchlist ★/☆ (always), 4 Blocklist.
 //                          Keyboard: opens on the button row; Up reaches Back; request-detail-
-//                          zone 0 = buttons, 1 = storyline, 2 = cast (AppState.request-detail-zones;
+//                          zone 0 = buttons, 1 = the story, 2 = cast (AppState.request-detail-zones;
 //                          handle_key_request_detail); the page scrolls to show the cast row
 //                          whole (kb-y, AppState.scroll-to). Mouse clicks sync zone/back-focused.
 //   RequestOptionsOverlay  modal from the Request button or the Discover context menu's
@@ -34,12 +31,12 @@ import {
     StackPage,
     FocusHalo,
     FocusGlow,
+    PageBackdrop,
+    PageHeader,
+    BackButton,
     FjordButton,
-    PosterBlock,
-    MetaLine,
     PressPulse,
     CastRow,
-    StorylineSection,
 } from "widgets.slint";
 
 // One label/value line in the Details panel below — file-local, not
@@ -55,7 +52,7 @@ component MetaRow inherits HorizontalLayout {
     spacing: 16px;
     Text {
         text: root.label;
-        color: AppState.request-detail-has-backdrop ? Theme.dark-text-muted : Theme.text-muted;
+        color: Theme.text-muted;
         font-size: Theme.fs-base * AppState.text-scale;
         font-weight: 600;
         width: 160px * AppState.text-scale;
@@ -65,7 +62,7 @@ component MetaRow inherits HorizontalLayout {
 
     Text {
         text: root.value;
-        color: AppState.request-detail-has-backdrop ? Theme.dark-text : Theme.text;
+        color: Theme.text;
         font-size: Theme.fs-base * AppState.text-scale;
         wrap: word-wrap;
         horizontal-stretch: 1;
@@ -88,6 +85,15 @@ export component RequestDetailScreen inherits StackPage {
         || AppState.request-detail-production-countries != ""
         || AppState.request-detail-network != ""
         || AppState.request-detail-providers.length > 0;
+    property <length> details-w: root.has-details ? 420px + Theme.sp-2xl : 0px;
+
+    PageBackdrop {
+        width: parent.width;
+        height: parent.height;
+        picture: AppState.request-detail-backdrop;
+        has-picture: AppState.request-detail-has-backdrop;
+        band-h: header.height + fl.content-y;
+    }
 
     fl := Flickable {
         width: parent.width;
@@ -107,105 +113,42 @@ export component RequestDetailScreen inherits StackPage {
 
         content := VerticalLayout {
 
-            // ── Header: backdrop image fills entire poster+text block ─────────
-            // Same full-bleed-Image + gradient-overlay pattern as DetailPage/
-            // SeasonScreen/CollectionScreen (see file header comment) —
-            // deliberately NOT BackdropHero, which put the backdrop in its
-            // own separate 300px band above plain background content.
-            Rectangle {
-                background: (AppState.video-behind-ui && AppState.has-background-player) ? transparent : Theme.bg;
+            HorizontalLayout {
+                alignment: start;
 
-                if AppState.request-detail-has-backdrop: Image {
-                    x: 0;
-                    y: 0;
-                    width: parent.width;
-                    height: parent.height;
-                    image-fit: cover;
-                    source: AppState.request-detail-backdrop;
-                }
-                if AppState.request-detail-has-backdrop: Rectangle {
-                    x: 0;
-                    y: 0;
-                    width: parent.width;
-                    height: parent.height;
-                    background: @linear-gradient(180deg, Theme.hero-fade-top 0%, Theme.hero-fade-bottom 100%);
-                }
+                // The request status prefers the 4K label when both tiers have one (as pick_primary_request
+                // does); "4K" in front only for 4K, like the cards' pill.
+                header := PageHeader {
+                    page-width: root.width - root.details-w;
+                    poster: AppState.request-detail-poster;
+                    has-poster: AppState.request-detail-has-poster;
+                    request-status: AppState.request-detail-status-4k != "" ? "4K " + AppState.request-detail-status-4k
+                        : AppState.request-detail-status;
+                    title: AppState.request-detail-title;
+                    meta: AppState.request-detail-meta;
+                    rating-label: AppState.request-detail-rating;
+                    story: AppState.request-detail-zone-overview ? AppState.request-detail-overview : "";
+                    story-expanded: AppState.request-detail-overview-expanded;
+                    story-focused: AppState.request-detail-zone == 1 && !AppState.request-detail-back-focused;
+                    story-clicked => {
+                        AppState.request-detail-zone = 1;
+                        AppState.request-detail-back-focused = false;
+                        AppState.request-detail-overview-expanded = !AppState.request-detail-overview-expanded;
+                    }
 
-                VerticalLayout {
-                    HorizontalLayout {
-                        padding-left: Theme.sp-2xl;
-                        padding-right: Theme.sp-2xl;
-                        padding-top: 68px;
-                        padding-bottom: 24px;
-                        spacing: Theme.sp-xl;
-                        alignment: start;
+                    // Request opens the Request Options modal (quality/tags/seasons, see RequestOptionsOverlay)
+                    // rather than submitting directly. 2K and 4K are tracked independently (see submit_request):
+                    // Request stays while EITHER tier is still unrequested, and each requested tier gets its own
+                    // pill — both can show at once. A Flickable: up to 5 elements can be wider than a narrow
+                    // window; the mouse wheel reaches them (no keyboard auto-scroll — variable widths).
+                    Flickable {
+                        width: header.text-w;
+                        height: header.button-h;
+                        content-width: req-hbox.preferred-width;
 
-                        // request-status: prefers the 4K label when both tiers
-                    // have one (matching pick_primary_request's own tiebreak
-                    // in discover.rs, for consistency), tier-prefixed only
-                    // for 4K — mirrors MediaCard's own availability-pill
-                    // wording convention exactly.
-                    PosterBlock {
-                            source: AppState.request-detail-poster;
-                            has-image: AppState.request-detail-has-poster;
-                            request-status: AppState.request-detail-status-4k != "" ? "4K " + AppState.request-detail-status-4k
-                                : AppState.request-detail-status;
-                        }
-
-                        // A plain Rectangle fixed at 240px (PosterBlock's height): title/meta at the top, req-row
-                        // pinned at `parent.height - 38px` (FjordButton is 38px) — neither depends on the other's
-                        // size, so the buttons sit at a fixed y (same fix as detail.slint).
-                    Rectangle {
-                            height: 240px;
-                        // Width computed from root.width (horizontal-stretch doesn't work on a plain Rectangle;
-                        // parent.width is a binding loop): minus the layout's padding (48+48), PosterBlock (160) and
-                        // spacing (32), and with has-details also the Details column (32 + 420).
-                        width: root.width - 48px - 48px - 160px - 32px - (has-details ? 452px : 0px);
-
-                            VerticalLayout {
-                                x: 0;
-                                y: 0;
-                                width: parent.width;
-                                spacing: Theme.sp-sm;
-                                alignment: start;
-
-                                Text {
-                                    text: AppState.request-detail-title;
-                                    color: AppState.request-detail-has-backdrop ? Theme.dark-text : Theme.text;
-                                    font-size: Theme.fs-3xl;
-                                    font-weight: 700;
-                                    wrap: word-wrap;
-                                }
-
-                                MetaLine {
-                                    on-picture: AppState.request-detail-has-backdrop;
-                                    meta: AppState.request-detail-meta;
-                                    rating-label: AppState.request-detail-rating;
-                                }
-                            }
-
-                            // ── Status / Request / Trailer / More buttons ─────────
-                            // Request opens the Request Options modal (quality/tags/seasons, see RequestOptionsOverlay)
-                            // rather than submitting directly. Trailer is independent of request status.
-                            //
-                            // 2K and 4K are tracked independently (see submit_request): Request stays while EITHER tier
-                            // is still unrequested, and each requested tier gets its own pill — both can show at once.
-                            // A Flickable, not a bare HorizontalLayout: up to 5 elements (~500 px) overflow a narrow
-                            // window; mouse-wheel scroll reaches them (no keyboard auto-scroll — variable widths).
-                        req-row := Flickable {
-                                x: 0;
-                                y: parent.height - 38px;
-                                width: parent.width;
-                                height: 38px;
-                                content-width: req-hbox.preferred-width;
-                                animate content-x {
-                                    duration: 150ms * AppState.settings-scroll-speed;
-                                    easing: ease-out-expo;
-                                }
-
-                                req-hbox := HorizontalLayout {
-                                    alignment: start;
-                                    spacing: Theme.sp-md;
+                        req-hbox := HorizontalLayout {
+                            alignment: start;
+                            spacing: Theme.sp-md;
                             // FjordButton has no internal horizontal padding
                             // (see widgets.slint) — every other call site sets
                             // an explicit width (Play: 110px) for exactly this
@@ -214,57 +157,58 @@ export component RequestDetailScreen inherits StackPage {
                             // longer "Requesting…" label too, so the button
                             // doesn't resize when a request starts.
                             if AppState.request-detail-btn-request: FjordButton {
-                                        on-dark: AppState.request-detail-has-backdrop;
-                                        text: AppState.request-detail-requesting ? "Requesting…" : "Request";
-                                        enabled: !AppState.request-detail-requesting;
-                                        width: 130px * AppState.text-scale;
-                                        kbd-focused: !AppState.request-detail-back-focused && AppState.request-detail-zone == 0 && AppState.request-detail-btn-focused == 0;
+                                height: header.button-h;
+                                text: AppState.request-detail-requesting ? "Requesting…" : "Request";
+                                enabled: !AppState.request-detail-requesting;
+                                width: 130px * AppState.text-scale;
+                                kbd-focused: !AppState.request-detail-back-focused && AppState.request-detail-zone == 0 && AppState.request-detail-btn-focused == 0;
                                 // Mouse clicks sync the keyboard focus state too (else Left/Right/Enter act on stale
                                 // focus).
                                 clicked => {
-                                            AppState.request-detail-zone = 0;
-                                            AppState.request-detail-back-focused = false;
-                                            AppState.request-detail-btn-focused = 0;
-                                            AppState.open-request-options();
-                                        }
-                                    }
-                                    if AppState.request-detail-status != "": Rectangle {
-                                        height: 32px;
-                                        width: status2k-txt.preferred-width + 20px;
-                                        border-radius: Theme.radius;
-                                        background: AppState.request-detail-status == "Available" ? Theme.accent
-                                            : AppState.request-detail-status == "Blocklisted" ? Theme.error
-                                            : Theme.dark-surface-overlay;
-                                        status2k-txt := Text {
-                                            text: "2K " + AppState.request-detail-status;
-                                            color: Theme.text-bright;
-                                            font-size: Theme.fs-md * AppState.text-scale;
-                                            font-weight: 700;
-                                            horizontal-alignment: center;
-                                            vertical-alignment: center;
-                                        }
-                                    }
-                                    if AppState.request-detail-status-4k != "": Rectangle {
-                                        height: 32px;
-                                        width: status4k-txt.preferred-width + 20px;
-                                        border-radius: Theme.radius;
-                                        background: AppState.request-detail-status-4k == "Available" ? Theme.accent
-                                            : AppState.request-detail-status-4k == "Blocklisted" ? Theme.error
-                                            : Theme.dark-surface-overlay;
-                                        status4k-txt := Text {
-                                            text: "4K " + AppState.request-detail-status-4k;
-                                            color: Theme.text-bright;
-                                            font-size: Theme.fs-md * AppState.text-scale;
-                                            font-weight: 700;
-                                            horizontal-alignment: center;
-                                            vertical-alignment: center;
-                                        }
-                                    }
+                                    AppState.request-detail-zone = 0;
+                                    AppState.request-detail-back-focused = false;
+                                    AppState.request-detail-btn-focused = 0;
+                                    AppState.open-request-options();
+                                }
+                            }
+                            if AppState.request-detail-status != "": Rectangle {
+                                height: header.button-h;
+                                width: status2k-txt.preferred-width + 20px;
+                                border-radius: Theme.radius;
+                                background: AppState.request-detail-status == "Available" ? Theme.accent
+                                    : AppState.request-detail-status == "Blocklisted" ? Theme.error
+                                    : Theme.dark-surface-overlay;
+                                status2k-txt := Text {
+                                    text: "2K " + AppState.request-detail-status;
+                                    color: Theme.text-bright;
+                                    font-size: Theme.fs-md * AppState.text-scale;
+                                    font-weight: 700;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            if AppState.request-detail-status-4k != "": Rectangle {
+                                height: header.button-h;
+                                width: status4k-txt.preferred-width + 20px;
+                                border-radius: Theme.radius;
+                                background: AppState.request-detail-status-4k == "Available" ? Theme.accent
+                                    : AppState.request-detail-status-4k == "Blocklisted" ? Theme.error
+                                    : Theme.dark-surface-overlay;
+                                status4k-txt := Text {
+                                    text: "4K " + AppState.request-detail-status-4k;
+                                    color: Theme.text-bright;
+                                    font-size: Theme.fs-md * AppState.text-scale;
+                                    font-weight: 700;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
                             // Watch Trailer: shown once the title has loaded if yt-dlp is installed; greyed while the
                             // background check runs ("Checking…") or when no listed trailer plays ("No trailer") — see
                             // discover::start_trailer_check. Only "ok" is pressable and a D-pad stop.
                             if AppState.request-detail-btn-trailer-shown: FjordButton {
-                                        on-dark: AppState.request-detail-has-backdrop;
+                                quiet: true;
+                                height: header.button-h;
                                 // icon-left/text as separate properties, not one
                                 // combined string — Noto Sans Symbols2 (every
                                 // icon glyph's pinned font) has zero Latin-
@@ -272,76 +216,91 @@ export component RequestDetailScreen inherits StackPage {
                                 // `text` would leave the word falling through
                                 // to an uncontrolled system font.
                                 enabled: AppState.request-detail-btn-trailer-stop;
-                                        icon-left: AppState.request-detail-trailer-state == "ok" ? "▶" : "";
-                                        text: AppState.request-detail-trailer-state == "ok" ? "Trailer"
-                                            : AppState.request-detail-trailer-state == "checking" ? "Checking…"
-                                            : "No trailer";
-                                        width: 130px * AppState.text-scale;
-                                        kbd-focused: !AppState.request-detail-back-focused && AppState.request-detail-zone == 0 && AppState.request-detail-btn-focused == 1;
-                                        clicked => {
-                                            AppState.request-detail-zone = 0;
-                                            AppState.request-detail-back-focused = false;
-                                            AppState.request-detail-btn-focused = 1;
-                                            AppState.play-trailer();
-                                        }
-                                    }
+                                icon-left: AppState.request-detail-trailer-state == "ok" ? "▶" : "";
+                                text: AppState.request-detail-trailer-state == "ok" ? "Trailer"
+                                    : AppState.request-detail-trailer-state == "checking" ? "Checking…"
+                                    : "No trailer";
+                                width: 130px * AppState.text-scale;
+                                kbd-focused: !AppState.request-detail-back-focused && AppState.request-detail-zone == 0 && AppState.request-detail-btn-focused == 1;
+                                clicked => {
+                                    AppState.request-detail-zone = 0;
+                                    AppState.request-detail-back-focused = false;
+                                    AppState.request-detail-btn-focused = 1;
+                                    AppState.play-trailer();
+                                }
+                            }
                             // ⋮ More: the Discover context menu (View Request/Edit/Cancel/Approve/Decline, gated by
                             // mine/admin/pending) sourced from request-detail-request-id/-pending/-mine. Only once a
                             // request exists. "☰" because ⋮ is only in the Math fallback font.
                             if AppState.request-detail-btn-more: FjordButton {
-                                        on-dark: AppState.request-detail-has-backdrop;
-                                        icon-left: "☰";
-                                        text: "";
-                                        width: 44px * AppState.text-scale;
-                                        kbd-focused: !AppState.request-detail-back-focused && AppState.request-detail-zone == 0 && AppState.request-detail-btn-focused == 2;
-                                        clicked => {
-                                            AppState.request-detail-zone = 0;
-                                            AppState.request-detail-back-focused = false;
-                                            AppState.request-detail-btn-focused = 2;
-                                            AppState.open-discover-menu-from-detail();
-                                        }
-                                    }
+                                quiet: true;
+                                height: header.button-h;
+                                icon-left: "☰";
+                                text: "";
+                                width: max(header.button-h, 44px * AppState.text-scale);
+                                kbd-focused: !AppState.request-detail-back-focused && AppState.request-detail-zone == 0 && AppState.request-detail-btn-focused == 2;
+                                clicked => {
+                                    AppState.request-detail-zone = 0;
+                                    AppState.request-detail-back-focused = false;
+                                    AppState.request-detail-btn-focused = 2;
+                                    AppState.open-discover-menu-from-detail();
+                                }
+                            }
                             // Watchlist (slot 3): always visible, icon-only 44px like ⋮ More to keep the row narrow;
                             // "☆"/"★" (Noto Sans Symbols2).
                             FjordButton {
-                                        on-dark: AppState.request-detail-has-backdrop;
-                                        icon-left: AppState.request-detail-on-watchlist ? "★" : "☆";
-                                        text: "";
-                                        width: 44px * AppState.text-scale;
-                                        kbd-focused: !AppState.request-detail-back-focused && AppState.request-detail-zone == 0 && AppState.request-detail-btn-focused == 3;
-                                        clicked => {
-                                            AppState.request-detail-zone = 0;
-                                            AppState.request-detail-back-focused = false;
-                                            AppState.request-detail-btn-focused = 3;
-                                            AppState.request-detail-toggle-watchlist();
-                                        }
-                                    }
+                                quiet: true;
+                                height: header.button-h;
+                                icon-left: AppState.request-detail-on-watchlist ? "★" : "☆";
+                                text: "";
+                                width: max(header.button-h, 44px * AppState.text-scale);
+                                kbd-focused: !AppState.request-detail-back-focused && AppState.request-detail-zone == 0 && AppState.request-detail-btn-focused == 3;
+                                clicked => {
+                                    AppState.request-detail-zone = 0;
+                                    AppState.request-detail-back-focused = false;
+                                    AppState.request-detail-btn-focused = 3;
+                                    AppState.request-detail-toggle-watchlist();
+                                }
+                            }
                             // Blocklist (slot 4): icon-only 44px; seerr-can-manage-blocklist and the item untouched or
                             // already blocklisted (same rule as the Discover context menu's row 7). "⛔"/"✕" (Noto
                             // Sans Symbols2).
                             if AppState.request-detail-btn-blocklist: FjordButton {
-                                        on-dark: AppState.request-detail-has-backdrop;
-                                        icon-left: AppState.request-detail-availability == "blocklisted" ? "✕" : "⛔";
-                                        text: "";
-                                        width: 44px * AppState.text-scale;
-                                        kbd-focused: !AppState.request-detail-back-focused && AppState.request-detail-zone == 0 && AppState.request-detail-btn-focused == 4;
-                                        clicked => {
-                                            AppState.request-detail-zone = 0;
-                                            AppState.request-detail-back-focused = false;
-                                            AppState.request-detail-btn-focused = 4;
-                                            AppState.request-detail-toggle-blocklist();
-                                        }
-                                    }
+                                quiet: true;
+                                height: header.button-h;
+                                icon-left: AppState.request-detail-availability == "blocklisted" ? "✕" : "⛔";
+                                text: "";
+                                width: max(header.button-h, 44px * AppState.text-scale);
+                                kbd-focused: !AppState.request-detail-back-focused && AppState.request-detail-zone == 0 && AppState.request-detail-btn-focused == 4;
+                                clicked => {
+                                    AppState.request-detail-zone = 0;
+                                    AppState.request-detail-back-focused = false;
+                                    AppState.request-detail-btn-focused = 4;
+                                    AppState.request-detail-toggle-blocklist();
                                 }
                             }
                         }
+                    }
+                }
 
-                        // ── Details (status/dates/language/countries/network/streaming), in the backdrop's empty
-                        // right side. A fixed 420px width, not horizontal-stretch: it contains a nested Flickable,
-                        // and a stretch-derived width risks the "Recursion detected" crash (SLINT.md).
-                    if has-details: VerticalLayout {
-                            width: 420px;
-                            spacing: 0px;
+                // Status, dates, language, countries, network, streaming: for reading only, the keys don't stop
+                // here. On a panel of its own, the picture is clear on this side. A fixed width: it contains a
+                // Flickable, and a stretch-derived width risks the "Recursion detected" crash (SLINT.md).
+                if has-details: VerticalLayout {
+                    width: root.details-w;
+                    padding-top: 74px;
+                    padding-right: Theme.sp-2xl;
+                    alignment: start;
+
+                    Rectangle {
+                        height: details.preferred-height;
+                        border-radius: Theme.radius-lg;
+                        background: Theme.surface.transparentize(0.15);
+
+                        details := VerticalLayout {
+                            width: root.details-w - Theme.sp-2xl;
+                            height: self.preferred-height;
+                            padding: Theme.sp;
                             alignment: start;
 
                             if AppState.request-detail-production-status != "":
@@ -381,7 +340,7 @@ export component RequestDetailScreen inherits StackPage {
 
                                 Text {
                                     text: "Currently Streaming On";
-                                    color: AppState.request-detail-has-backdrop ? Theme.dark-text-muted : Theme.text-muted;
+                                    color: Theme.text-muted;
                                     font-size: Theme.fs-base * AppState.text-scale;
                                     font-weight: 600;
                                 }
@@ -432,17 +391,6 @@ export component RequestDetailScreen inherits StackPage {
                             }
                         }
                     }
-
-                    if AppState.request-detail-zone-overview: StorylineSection {
-                        text: AppState.request-detail-overview;
-                        on-picture: AppState.request-detail-has-backdrop;
-                        expanded <=> AppState.request-detail-overview-expanded;
-                        kbd-focused: AppState.request-detail-zone == 1 && !AppState.request-detail-back-focused;
-                        clicked-header() => {
-                            AppState.request-detail-zone = 1;
-                            AppState.request-detail-back-focused = false;
-                        }
-                    }
                 }
             }
 
@@ -455,16 +403,8 @@ export component RequestDetailScreen inherits StackPage {
             if has-cast: VerticalLayout {
                 padding-left: Theme.sp-2xl;
                 padding-right: Theme.sp-2xl;
-                padding-bottom: 24px;
-
-                Rectangle {
-                    height: 1px;
-                    background: Theme.border;
-                }
-
-                Rectangle {
-                    height: 12px;
-                }
+                padding-top: Theme.sp-sm;
+                padding-bottom: Theme.sp-sm;
 
                 CastRow {
                     cast: AppState.request-detail-cast;
@@ -484,12 +424,9 @@ export component RequestDetailScreen inherits StackPage {
         }
     }
 
-    FjordButton {
-        on-dark: AppState.request-detail-has-backdrop;
-        x: 16px;
-        y: 16px;
-        text: "← Back";
-        width: 88px * AppState.text-scale;
+    BackButton {
+        x: Theme.sp-2xl;
+        y: 16px + fl.content-y;
         kbd-focused: AppState.request-detail-back-focused;
         clicked => { AppState.show-request-detail = false; }
     }

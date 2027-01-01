@@ -2,10 +2,11 @@
 //   The shared widgets, re-exported from their files so screens import them from here:
 //   focus.slint            PressPulse, FocusGlow, FocusHalo, FieldFocusWrap
 //   fades.slint            StackPage, FadeInTrigger, FadeGate
-//   buttons.slint          FjordButton, TabButton, IconCircleButton, ConfirmDialog
+//   buttons.slint          FjordButton, BackButton, TabButton, IconCircleButton, ConfirmDialog
 //   keyboards.slint        VirtualKeyboard, QwertyKeyboard
 //   cards.slint            MediaCard, TrackRow, SongRow, BrowseItem
-//   page_parts.slint       PosterBlock, MetaLine, CastRow, StorylineSection
+//   page_parts.slint       PictureVeil, PageBackdrop, PageHeader, PosterBlock, MetaLine, CastRow,
+//                          StorylineSection
 //   settings_widgets.slint ToggleSwitch, SectionHeader, SectionIntro, SettingsDropdown, SettingsRow
 //   player_bars.slint      VideoSpot, MiniPlayerBar, MusicPlayerBar, QueuePanel, LyricsView, VolumeOverlay, StatRow
 //   chrome.slint           NavItem, SidebarProfileMenu, ToastNotification, KeyHintPill, LoadingSpinner
@@ -14,6 +15,7 @@ export { PressPulse, FocusGlow, FocusHalo, FieldFocusWrap } from "focus.slint";
 export { StackPage, FadeInTrigger, FadeGate } from "fades.slint";
 export {
     FjordButton,
+    BackButton,
     TabButton,
     IconCircleButton,
     ConfirmDialog,
@@ -21,6 +23,9 @@ export {
 export { VirtualKeyboard, QwertyKeyboard } from "keyboards.slint";
 export { MediaCard, TrackRow, SongRow, BrowseItem } from "cards.slint";
 export {
+    PictureVeil,
+    PageBackdrop,
+    PageHeader,
     PosterBlock,
     MetaLine,
     CastRow,

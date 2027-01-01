@@ -567,9 +567,7 @@ mod tests {
                 &[
                     ("buttons", |g| g.set_series_focused_btn(1)),
                     ("episodes", |g| g.set_series_focused_btn(-1)),
-                    ("next up", |g| g.set_series_next_up_focused(true)),
                     ("seasons", |g| {
-                        g.set_series_next_up_focused(false);
                         g.set_series_in_season_row(true);
                     }),
                     ("missing seasons", |g| {
@@ -666,7 +664,6 @@ mod tests {
         g.set_detail_collection(cards());
         g.set_detail_similar(cards());
         g.set_detail_recommended(cards());
-        g.set_series_next_up_cards(cards());
         g.set_series_seasons(ModelRc::new(VecModel::from(vec![SeasonEntry::default()])));
         g.set_series_episode_cards(cards());
         g.set_series_similar(cards());

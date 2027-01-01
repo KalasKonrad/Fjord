@@ -33,6 +33,7 @@ import { AppState } from "app_state.slint";
 import {
     FocusHalo,
     FjordButton,
+    BackButton,
     ToggleSwitch,
     QwertyKeyboard,
     FieldFocusWrap,
@@ -423,11 +424,9 @@ export component LoginScreen inherits Rectangle {
         }
     }
 
-    if AppState.login-append-mode: FjordButton {
+    if AppState.login-append-mode: BackButton {
         // Just "Back": it always undoes this Add Account attempt and returns to wherever it was
         // opened from, so naming a destination could only drift out of date.
-        text: "← Back";
-        width: 110px * AppState.text-scale;
         x: 16px;
         y: 16px;
         // Zone 5, 2026-08-21 — see this file's own header doc comment.

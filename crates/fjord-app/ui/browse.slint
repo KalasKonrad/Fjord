@@ -11,6 +11,7 @@ import { AppState } from "app_state.slint";
 import {
     FocusHalo,
     FjordButton,
+    BackButton,
     BrowseItem,
     QwertyKeyboard,
 } from "widgets.slint";
@@ -32,9 +33,7 @@ export component BrowseScreen inherits Rectangle {
                 padding-right: Theme.sp;
                 spacing: Theme.sp-sm;
 
-                FjordButton {
-                    text: "← Back";
-                    width: 88px * AppState.text-scale;
+                BackButton {
                     clicked => { AppState.browse-close(); }
                 }
 

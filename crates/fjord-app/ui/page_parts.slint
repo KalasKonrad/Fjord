@@ -1,17 +1,83 @@
 // ── fjord-app · page_parts.slint ─────────────────────────────────────────────
+//   PictureVeil        what lies over a picture that fills a page: clear at the top right (`band-h`
+//                      high), dark towards the text on the left and behind everything below (the
+//                      light theme: the page's own light ground). Also the dashboards' "both"
+//   PageBackdrop       an item page's picture behind the whole page; the clear part goes up with the
+//                      page as it scrolls. Not while a video plays behind the pages (that's the picture)
+//   PageHeader         an item page's top: poster, title, the lines under it, the page's own buttons
+//                      (@children), a note under them, the story. In the page's normal text colours
 //   PosterBlock        160×240 poster with badges (played, progress, unplayed count, request status)
-//   MetaLine           year · runtime · rating + optional ★ community rating; `on-picture` (a
-//                      dimmed backdrop) → soft grey in the light theme
+//   MetaLine           year · runtime · rating + optional ★ community rating
+//   StoryText          the story in PageHeader: three lines, all of it after OK or a click (▼/▲ at its
+//                      end when there is more)
 //   CastRow            scrollable cast row (portrait, name, role); content-x follows focused-idx;
 //                      zoom room around the photos (AppState.zoom-pad; sideways it scrolls through the
 //                      page's side padding) and between photo and name (zoom-grow), focused photo zooms
 //                      and glows (a FocusGlow holder around the clipped photo)
-//   StorylineSection   collapsible overview; clicked-header() lets RequestDetailScreen sync its zone;
-//                      `on-picture` as MetaLine's (light text and ring in the light theme too)
+//   StorylineSection   collapsible overview under its own heading (the album and artist pages)
 // ─────────────────────────────────────────────────────────────────────────────
 import { Theme, CastMember } from "theme.slint";
 import { AppState } from "app_state.slint";
 import { FocusGlow, FocusHalo, PressPulse } from "focus.slint";
+
+// ── A page's picture ──────────────────────────────────────────────────────────
+
+export component PictureVeil inherits Rectangle {
+    in property <length> band-h;
+    // Where the text's side ends and where the picture is clear, of the width.
+    in property <float> text-side: 0.18;
+    in property <float> clear-side: 0.65;
+    property <color> clear: Theme.light ? Theme.bg.transparentize(1) : Theme.hero-fade-bottom.transparentize(1);
+    property <color> veil: Theme.light ? Theme.bg.transparentize(0.1) : Theme.hero-fade-bottom;
+
+    // No edge where the band ends: its veil is there as dark as the one below it.
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: root.band-h;
+        background: @linear-gradient(180deg, root.clear 0%, root.clear 35%, root.veil 100%);
+    }
+
+    Rectangle {
+        x: 0;
+        y: root.band-h;
+        width: parent.width;
+        height: parent.height - self.y;
+        background: root.veil;
+    }
+
+    // The text's side, all the way down.
+    Rectangle {
+        background: @linear-gradient(90deg, root.veil 0%, root.veil root.text-side * 100%, root.clear root.clear-side * 100%);
+    }
+}
+
+export component PageBackdrop inherits Rectangle {
+    in property <image> picture;
+    in property <bool> has-picture;
+    // The header's bottom edge on the screen: it goes up as the page scrolls.
+    in property <length> band-h;
+    clip: true;
+
+    if root.has-picture && !(AppState.video-behind-ui && AppState.has-background-player): Rectangle {
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.picture;
+            image-fit: cover;
+            vertical-alignment: top;
+        }
+
+        PictureVeil {
+            width: parent.width;
+            height: parent.height;
+            band-h: max(0px, root.band-h);
+            text-side: 0.3;
+            clear-side: 0.75;
+        }
+    }
+}
 
 // ── Detail page shared atoms ──────────────────────────────────────────────────
 
@@ -108,20 +174,19 @@ export component PosterBlock inherits Rectangle {
 export component MetaLine inherits HorizontalLayout {
     in property <string> meta;
     in property <string> rating-label;
-    // Over a dimmed backdrop: the light theme's muted grey would be dark on dark.
-    in property <bool> on-picture: false;
+    in property <length> font: Theme.fs-base;
     spacing: 16px;
     alignment: start;
     Text {
         text: root.meta;
-        color: root.on-picture && Theme.light ? Theme.text-soft : Theme.text-muted;
-        font-size: Theme.fs-base * AppState.text-scale;
+        color: Theme.text-muted;
+        font-size: root.font * AppState.text-scale;
     }
 
     if root.rating-label != "": Text {
         text: root.rating-label;
         color: Theme.rating-gold;
-        font-size: Theme.fs-base * AppState.text-scale;
+        font-size: root.font * AppState.text-scale;
     }
 }
 
@@ -262,25 +327,20 @@ export component StorylineSection inherits VerticalLayout {
     in property <string> text;
     in-out property <bool> expanded:    false;
     in property <bool> kbd-focused: false;
-    // Over a dimmed backdrop: light text and the dark palette in the light theme too.
-    in property <bool> on-picture: false;
-    // Fires on every header click, alongside toggling `expanded`, so RequestDetailScreen
-    // can move its keyboard zone (request-detail-zone) to where the mouse clicked —
-    // otherwise the next Enter could activate the wrong element. Other callers ignore it.
-    callback clicked-header();
+    // Four lines.
+    property <length> preview-h: 66px * AppState.text-scale;
 
     hdr := Rectangle {
         height: 44px;
-        background: !ta.has-hover ? transparent : root.on-picture ? Theme.dark-surface : Theme.surface;
+        background: ta.has-hover ? Theme.surface : transparent;
         border-width: AppState.ring-width(root.kbd-focused, ta.pressed || story-pulse.pulsing);
-        border-color: root.on-picture ? AppState.focus-color-on-dark : AppState.focus-color;
+        border-color: AppState.focus-color;
         border-radius: Theme.radius;
         animate border-width {
             duration: 90ms * AppState.settings-animation-speed;
             easing: ease-out-expo;
         }
         FocusHalo {
-            on-dark: root.on-picture;
             glowing: root.kbd-focused;
             radius: Theme.radius;
         }
@@ -301,7 +361,7 @@ export component StorylineSection inherits VerticalLayout {
             alignment: start;
             Text {
                 text: "Overview";
-                color: root.on-picture ? Theme.dark-text : Theme.text;
+                color: Theme.text;
                 font-size: Theme.fs-base * AppState.text-scale;
                 font-weight: 600;
                 vertical-alignment: center;
@@ -310,14 +370,14 @@ export component StorylineSection inherits VerticalLayout {
             Text {
                 text: expanded ? "▼" : "▶";
                 font-family: "Noto Sans Symbols 2";
-                color: root.on-picture ? Theme.dark-text-muted : Theme.text-muted;
+                color: Theme.text-muted;
                 font-size: Theme.fs-md * AppState.text-scale;
                 vertical-alignment: center;
             }
         }
 
         ta := TouchArea {
-            clicked => { expanded = !expanded; root.clicked-header(); }
+            clicked => { expanded = !expanded; }
         }
     }
 
@@ -326,13 +386,13 @@ export component StorylineSection inherits VerticalLayout {
         padding-right: Theme.sp-2xl;
         padding-bottom: Theme.sp-lg;
 
-        // Single clipping Rectangle whose height animates between collapsed (66px)
+        // Single clipping Rectangle whose height animates between collapsed (four lines)
         // and fully expanded (txt.preferred-height).  preferred-height is the text's
         // natural wrapped height at the given width — it doesn't feed into any layout
         // cycle because it reads the text content, not any allocated dimension.
         Rectangle {
             clip: true;
-            height: root.expanded ? max(txt.preferred-height, 66px) : 66px;
+            height: root.expanded ? max(txt.preferred-height, root.preview-h) : root.preview-h;
             animate height {
                 duration: 200ms * AppState.settings-animation-speed;
                 easing: ease-in-out;
@@ -342,11 +402,222 @@ export component StorylineSection inherits VerticalLayout {
                 x: 0;
                 y: 0;
                 text: root.text;
-                // Soft grey on the dark page and over a backdrop, the text colour on the light page.
-                color: Theme.light && !root.on-picture ? Theme.text : Theme.text-soft;
+                // Soft grey on the dark page, the text colour on the light page.
+                color: Theme.light ? Theme.text : Theme.text-soft;
                 font-size: Theme.fs-base * AppState.text-scale;
                 wrap: word-wrap;
                 width: min(root.width - 96px, 640px);
+            }
+        }
+    }
+}
+
+// ── An item page's top ────────────────────────────────────────────────────────
+
+// The story: three lines of it, everything once expanded.
+export component StoryText inherits Rectangle {
+    in property <string> text;
+    in property <bool> collapsible: true;
+    in property <bool> expanded;
+    in property <bool> kbd-focused;
+    callback clicked();
+    property <length> font: Theme.fs-lg * AppState.text-scale;
+    property <length> three: lines.preferred-height;
+    property <bool> more: root.collapsible && txt.preferred-height > root.three + 1px;
+    // The ring goes around the text with room on every side; the text stays on the page's line.
+    property <length> room: Theme.sp-sm;
+
+    height: root.collapsible && !root.expanded ? min(root.three, txt.preferred-height) : txt.preferred-height;
+    animate height {
+        duration: 200ms * AppState.settings-animation-speed;
+        easing: ease-in-out;
+    }
+
+    lines := Text {
+        visible: false;
+        text: "A\nA\nA";
+        font-size: root.font;
+    }
+
+    Rectangle {
+        x: -root.room;
+        y: -root.room / 2;
+        width: root.width + 2 * root.room;
+        height: root.height + root.room;
+        border-radius: Theme.radius;
+        background: root.collapsible && ta.has-hover ? Theme.row-hover : transparent;
+        border-width: AppState.ring-width(root.kbd-focused, ta.pressed || pulse.pulsing);
+        border-color: AppState.focus-color;
+        animate border-width {
+            duration: 90ms * AppState.settings-animation-speed;
+            easing: ease-out-expo;
+        }
+        FocusHalo {
+            glowing: root.kbd-focused;
+            radius: Theme.radius;
+        }
+
+        pulse := PressPulse {
+            trigger: AppState.kb-activate-pulse;
+            active: root.kbd-focused;
+        }
+
+        ta := TouchArea {
+            enabled: root.collapsible;
+            mouse-cursor: root.more ? MouseCursor.pointer : MouseCursor.default;
+            clicked => { root.clicked(); }
+        }
+    }
+
+    txt := Text {
+        x: 0;
+        y: 0;
+        width: root.width - 24px * AppState.text-scale;
+        height: root.height;
+        text: root.text;
+        color: Theme.light ? Theme.text : Theme.text-soft;
+        font-size: root.font;
+        wrap: word-wrap;
+        overflow: elide;
+    }
+
+    if root.more: Text {
+        x: parent.width - self.width;
+        y: parent.height - self.height;
+        text: root.expanded ? "▲" : "▼";
+        font-family: "Noto Sans Symbols 2";
+        color: Theme.text-muted;
+        font-size: Theme.fs-base * AppState.text-scale;
+    }
+}
+
+export component PageHeader inherits HorizontalLayout {
+    // The page's width (or what's left of it beside something else): everything in here is as wide as
+    // this says, never as wide as the layout it's in (a binding loop, SLINT.md).
+    in property <length> page-width;
+    in property <image> poster;
+    in property <bool> has-poster;
+    in property <bool> has-played;
+    in property <float> resume-pct;
+    in property <int> unplayed-count;
+    in property <string> request-status;
+    in property <string> title;
+    // What it belongs to (an episode's series), in the accent colour.
+    in property <string> label;
+    in property <string> tagline;
+    in property <string> meta;
+    in property <string> rating-label;
+    // Genres and studio.
+    in property <string> genres;
+    in property <string> studio;
+    // Under the buttons: what the first one plays, and until when.
+    in property <string> note;
+    in property <string> story;
+    in property <bool> story-collapsible: true;
+    in property <bool> story-expanded;
+    in property <bool> story-focused;
+    callback story-clicked();
+
+    // For the buttons and for what stands beside the header.
+    out property <length> button-h: 44px;
+    out property <length> text-w: root.page-width - 2 * Theme.sp-2xl - (root.has-poster ? root.poster-w + Theme.sp-xl : 0px);
+    // 200 × 300 from a 1540px page on; smaller windows keep room for the text and the rows.
+    property <length> poster-w: clamp(root.page-width * 0.13, 130px, 200px);
+    property <string> facts: root.genres + (root.genres != "" && root.studio != "" ? "  ·  " : "") + root.studio;
+
+    width: root.page-width;
+    padding-left: Theme.sp-2xl;
+    padding-right: Theme.sp-2xl;
+    // Below the Back button.
+    padding-top: 74px;
+    padding-bottom: Theme.sp-lg;
+    spacing: Theme.sp-xl;
+    alignment: start;
+
+    if root.has-poster: VerticalLayout {
+        alignment: start;
+        PosterBlock {
+            width: root.poster-w;
+            height: root.poster-w * 1.5;
+            source: root.poster;
+            has-image: true;
+            has-played: root.has-played;
+            resume-pct: root.resume-pct;
+            unplayed-count: root.unplayed-count;
+            request-status: root.request-status;
+        }
+    }
+
+    VerticalLayout {
+        width: root.text-w;
+        spacing: Theme.sp-sm;
+
+        Text {
+            text: root.title;
+            color: Theme.text;
+            font-size: Theme.fs-5xl;
+            font-weight: 700;
+            wrap: word-wrap;
+            max-lines: 2;
+            overflow: elide;
+        }
+
+        if root.label != "": Text {
+            text: root.label;
+            color: Theme.accent;
+            font-size: Theme.fs-lg * AppState.text-scale;
+            font-weight: 600;
+            overflow: elide;
+        }
+
+        if root.tagline != "": Text {
+            text: root.tagline;
+            color: Theme.text;
+            font-size: Theme.fs-lg * AppState.text-scale;
+            font-italic: true;
+            overflow: elide;
+        }
+
+        if root.meta != "" || root.rating-label != "": MetaLine {
+            meta: root.meta;
+            rating-label: root.rating-label;
+            font: Theme.fs-lg;
+        }
+
+        if root.facts != "": Text {
+            text: root.facts;
+            color: Theme.text-muted;
+            font-size: Theme.fs-base * AppState.text-scale;
+            overflow: elide;
+        }
+
+        // The buttons and the story end where the poster does.
+        Rectangle {
+            vertical-stretch: 1;
+        }
+
+        HorizontalLayout {
+            spacing: Theme.sp-md;
+            alignment: start;
+            @children
+        }
+
+        if root.note != "": Text {
+            text: root.note;
+            color: Theme.text-muted;
+            font-size: Theme.fs-base * AppState.text-scale;
+            overflow: elide;
+        }
+
+        if root.story != "": HorizontalLayout {
+            alignment: start;
+            StoryText {
+                width: min(root.text-w, 900px * AppState.text-scale);
+                text: root.story;
+                collapsible: root.story-collapsible;
+                expanded: root.story-expanded;
+                kbd-focused: root.story-focused;
+                clicked => { root.story-clicked(); }
             }
         }
     }

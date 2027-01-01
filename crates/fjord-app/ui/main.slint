@@ -143,7 +143,7 @@ export component MainWindow inherits Window {
 
     function sync-layout() {
         AppState.library-cols = AppState.grid-cols(self.width - Theme.sidebar-width - AppState.card-edge - AppState.grid-letters);
-        AppState.page-cols = AppState.grid-cols(self.width - 2 * AppState.card-edge);
+        AppState.page-cols = AppState.grid-cols(self.width - 2 * AppState.page-edge);
         AppState.dash-cw = self.dash-card-w();
         AppState.dash-ch = self.dash-card-h();
     }

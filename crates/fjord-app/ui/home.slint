@@ -3,7 +3,9 @@
 //                         above/below the cards and behind the last one; the first card zooms from its
 //                         left edge). Title and first card start at AppState.card-edge; the scroll area
 //                         reaches the row's own edges, and `bleed` past them (a page's side padding), so
-//                         no glow ends at a card's edge. Music's cards are as wide as their square cover
+//                         no glow ends at a card's edge. With `bleed` the title and the pictures start
+//                         at the page's text edge (AppState.page-edge). `wide`: episodes (MediaCard.wide,
+//                         pass AppState.wide-card-w/-h); no title = no title row. Music's cards are as wide as their square cover
 //                         (`covers`: by the row's first card). item-context-full(CardItem) and
 //                         card-focused(int) callbacks for Discover-style rows (whole card for the
 //                         Discover menu; clicked index syncs keyboard focus)
@@ -42,7 +44,7 @@ import { HeroBand, HeroBackdrop } from "hero.slint";
 import {
     FocusHalo,
     FocusGlow,
-    FjordButton,
+    BackButton,
     MediaCard,
     SongRow,
     LoadingSpinner,
@@ -76,6 +78,9 @@ export component SectionRow inherits Rectangle {
     // (item pages: sp-2xl). The cards then scroll through the page's margin, up to its edge.
     in property <length> bleed: 0px;
 
+    // Episodes: wide pictures with the title below (MediaCard.wide) — pass AppState.wide-card-w/-h too.
+    in property <bool> wide: false;
+
     // A row of music has square covers as high as the other rows' cards, title included.
     property <bool> covers: root.items.length > 0 && AppState.is-cover(root.items[0].item-type);
     property <length> cell-w: root.covers ? root.card-h - AppState.cover-caption : root.card-w;
@@ -85,10 +90,11 @@ export component SectionRow inherits Rectangle {
     // The title and the first card start at `side`; `lead` is the same line inside the scroll area,
     // which begins further left (a glow must not end at the card's edge). The last card keeps its
     // zoom room behind it.
-    property <length> side: root.bleed > 0px ? Theme.sp : AppState.card-edge;
-    property <length> lead: root.side + root.bleed;
+    property <length> side: root.bleed > 0px ? 0px : AppState.card-edge;
+    property <length> lead: root.bleed > 0px ? root.bleed - 3px : root.side;
     property <length> trail: max(root.lead, AppState.zoom-pad(root.cell-w) + Theme.sp-sm);
-    height: AppState.row-h(card-h);
+    // Without a title (the episodes under their season's tab): only the cards and the padding.
+    height: root.section-title != "" ? AppState.row-h(card-h) : card-h + 2 * Theme.sp + 2 * root.zoom-y;
 
     VerticalLayout {
         padding: Theme.sp;
@@ -96,7 +102,7 @@ export component SectionRow inherits Rectangle {
         padding-right: 0px;
         spacing: Theme.sp-sm;
 
-        HorizontalLayout {
+        if root.section-title != "": HorizontalLayout {
             padding-left: root.side;
             padding-right: root.side;
             spacing: Theme.sp-sm;
@@ -152,6 +158,7 @@ export component SectionRow inherits Rectangle {
                     for itm[i] in items: MediaCard {
                         width: root.cell-w;
                         height: root.card-h;
+                        wide: root.wide;
                         zoom-anchor-x: i == 0 ? 0 : 0.5;
                         item: itm;
                         focused: root.section-focused && i == root.focused-card;
@@ -237,9 +244,7 @@ export component LibraryGrid inherits Rectangle {
                 padding-right: Theme.sp;
                 spacing: Theme.sp-sm;
                 alignment: start;
-                FjordButton {
-                    text: "← Back";
-                    width: 88px * AppState.text-scale;
+                BackButton {
                     kbd-focused: AppState.library-back-focused;
                     // Back to the grid's Library entry in the sidebar (the grid stays, as on Back).
                     clicked => {

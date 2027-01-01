@@ -11,6 +11,7 @@
 //                      Music (AppState.is-cover): a square cover, an artist's round, with title (two
 //                      lines) and subtitle below it; ring and glow go around the picture; a pill says
 //                      which service something is from (CardItem.source)
+//                      `wide` (an episode): its 16:9 picture, title and length below it
 //   SongRow            one song of the library's Songs list: title, artist, album, source, ♥, length
 //   TrackRow           one track of a track list (album/playlist page, the artist page's Tracks):
 //                      number, title (+ artist if not the page's), format/quality, duration, ♥, ✕
@@ -32,7 +33,11 @@ export component MediaCard inherits Rectangle {
     // poster with them on it. Its cell is AppState.cover-caption higher than it's wide.
     property <bool> is-cover: AppState.is-cover(root.item.item-type);
     property <bool> round: root.item.item-type == "MusicArtist";
-    property <length> picture-h: root.height - (root.is-cover ? AppState.cover-caption : 0px);
+    // An episode among its season's: its own 16:9 picture, with the title below it like a cover's
+    // (AppState.wide-card-w/-h).
+    in property <bool> wide: false;
+    property <bool> captioned: root.is-cover || root.wide;
+    property <length> picture-h: root.height - (root.captioned ? AppState.cover-caption : 0px);
     property <length> picture-radius: root.round ? root.width / 2 : Theme.radius;
     // From the picture's edges to a badge: on a round one far enough in to stay whole.
     property <length> badge-in: root.round
@@ -117,14 +122,14 @@ export component MediaCard inherits Rectangle {
             // here would feed its size back into this component's own layout (the recursion note
             // above). The scrim starts 18px above the title and darkens towards the bottom.
             Rectangle {
-                visible: !root.is-cover;
+                visible: !root.captioned;
                 y: title-text.y - 18px;
                 height: parent.height - self.y;
                 background: Theme.card-title-fade;
             }
 
             title-text := Text {
-                visible: !root.is-cover;
+                visible: !root.captioned;
                 x: 6px;
                 width: parent.width - 12px;
                 height: self.preferred-height;
@@ -146,7 +151,7 @@ export component MediaCard inherits Rectangle {
                 width: parent.width - 12px;
                 height: item.subtitle != "" ? self.preferred-height : 0px;
                 y: parent.height - 7px - self.height;
-                visible: item.subtitle != "" && !root.is-cover;
+                visible: item.subtitle != "" && !root.captioned;
                 text: item.subtitle;
                 color: Theme.dark-text-muted;
                 font-size: Theme.fs-2xs * AppState.text-scale;
@@ -328,7 +333,7 @@ export component MediaCard inherits Rectangle {
 
         // A cover's title (two lines, then "…") and subtitle. Its height is fixed, or it would take
         // part in this layout's measuring (see above).
-        if root.is-cover: Rectangle {
+        if root.captioned: Rectangle {
             height: AppState.cover-caption;
             cover-title := Text {
                 x: 2px;

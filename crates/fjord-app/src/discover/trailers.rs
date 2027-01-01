@@ -113,7 +113,7 @@ impl TrailerScreen {
             match self {
                 Self::RequestDetail => fix_detail_btn_focus(g),
                 Self::Detail => crate::detail::fix_trailer_focus(g),
-                Self::Series => crate::series::fix_trailer_focus(g),
+                Self::Series => crate::series::fix_button_focus(g),
             }
         }
     }

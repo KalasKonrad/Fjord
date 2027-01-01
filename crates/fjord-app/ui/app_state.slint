@@ -88,7 +88,8 @@
 //                         play-detail-trailer, detail-btn-* + detail-buttons ([ZoneSlot], the header
 //                         buttons' one list — detail.slint mounts by it, detail.rs walks it), …
 //   Series / season       series-id, seasons, episode-cards, poster, backdrop, tagline, studio, is-favorite,
-//                         meta/genres/rating-label, next-up card, cast, similar, series-recommended,
+//                         meta/genres/rating-label, has-next-up/-next-up-id + play-label/-note (the Play button),
+//                         cast, similar, series-recommended,
 //                         series-missing-seasons (+ -focused), series-trailer-state/-url +
 //                         play-series-trailer, series-btn-trailer-* + series-buttons (the header's one
 //                         list, like detail-buttons); show-season, season-id/title/overview/meta,
@@ -169,8 +170,9 @@
 //                         zoom(focused) for focused pictures; the room for it: zoom-pad(size) + row-h(card-h),
 //                         zoom-grow(size) (photo above its name), card-edge (the sidebar screens' left
 //                         edge, the grids' sides)
-//   Grids and pages       grid-gap, grid-cols(room) / grid-card-w(room, cols) / poster-h(width), grid-letters,
+//   Grids and pages       page-edge (the item pages' cards: their pictures at the text's edge), grid-gap, grid-cols(room) / grid-card-w(room, cols) / poster-h(width), grid-letters,
 //                         is-cover(type) + cover-caption (music's square covers, title below),
+//                         wide-card-w/-h (episodes),
 //                         grid-h(count, cols, card-h), grid-row-y(row, card-h) for the four card
 //                         grids; scroll-to(view, top, bottom, content): content-y showing a section whole
 //   Dashboard hero        settings-dashboard-hero ("off"/"band"/"background"/"both", or "each": then
@@ -1324,13 +1326,14 @@ export global AppState {
     // The header buttons, each condition once: detail.slint mounts them by these, detail.rs's keys
     // walk detail-buttons (on-screen order). The Trailer is shown greyed while checking / when none
     // plays (hidden without yt-dlp unless a trailer file on the server is "ok") and a stop only "ok".
+    // The first one is the page's main button: Resume where there's a position, else Play.
     out property <bool> detail-btn-resume: detail-can-resume;
     out property <bool> detail-btn-series: detail-series-id != "";
     out property <bool> detail-btn-trailer-shown: detail-trailer-state != "" && (yt-dlp-available || detail-trailer-state == "ok");
     out property <bool> detail-btn-trailer-stop: detail-trailer-state == "ok";
     out property <[ZoneSlot]> detail-buttons: [
-        { id: 0, stop: true },
         { id: 1, stop: detail-btn-resume },
+        { id: 0, stop: true },
         { id: 2, stop: detail-btn-series },
         { id: 6, stop: detail-btn-trailer-stop },
         { id: 3, stop: true },
@@ -1380,14 +1383,11 @@ export global AppState {
     in-out property <int> series-season-idx:        0;
     in-out property <int> series-focused-ep:        0;
     in-out property <bool> series-in-season-row:     false;
-    // Next Up (single next unwatched episode for this series)
-    in-out property <bool> series-next-up-focused:   false;  // true when keyboard focus is on the Next Up row
+    // The next episode to watch: what the page's Play button plays (series.rs NextUp).
     in-out property <bool> series-has-next-up:       false;
-    in-out property <string> series-next-up-id:            "";
-    in-out property <string> series-next-up-section-title: "Next Up";  // "Next Up" or "Next Up  ·  Ends HH:MM"
-    in-out property <float> series-next-up-resume-pct: 0;
-    in-out property <bool> series-next-up-has-played: false;
-    in-out property <[CardItem]> series-next-up-cards:     [];
+    in-out property <string> series-next-up-id:      "";
+    in-out property <string> series-play-label:      "";  // "Continue S2:E4" / "Play S1:E1"
+    in-out property <string> series-play-note:       "";  // "Its title  ·  18 min left  ·  Ends 22:41"
     // Cast & Crew
     in-out property <[CastMember]> series-cast:              [];
     in-out property <int> series-cast-focused:      -1;
@@ -1405,18 +1405,20 @@ export global AppState {
     // Fired on Confirm/click for a focused missing-season card — wired in
     // main.rs (needs state/rt, unavailable to keys.rs::handle_key directly).
     callback series-missing-season-activate(int);
-    // Header button focus: -1=not focused, 0=Back, 1=♥ fav, 2=✓ Watched, 3=Overview, 4=Trailer
+    // Header button focus: -1=not focused, 0=Back, 1=♥ fav, 2=✓ Watched, 3=Overview, 4=Trailer, 5=Play
     in-out property <int> series-focused-btn:        -1;
     // Trailer button, same as detail-trailer-state/-url.
     in-out property <string> series-trailer-state: "";
     in-out property <string> series-trailer-url:   "";
     callback play-series-trailer();
-    // The header buttons, each condition once (like detail-buttons): series.slint mounts the Trailer
-    // by these, series.rs's keys walk series-buttons (on-screen order: Back, Trailer, ♥, ✓).
+    // The header buttons, each condition once (like detail-buttons): series.slint mounts Play and the
+    // Trailer by these, series.rs's keys walk series-buttons (on-screen order: Back, Play, Trailer, ♥, ✓).
+    out property <bool> series-btn-play: series-has-next-up;
     out property <bool> series-btn-trailer-shown: series-trailer-state != "" && (yt-dlp-available || series-trailer-state == "ok");
     out property <bool> series-btn-trailer-stop: series-trailer-state == "ok";
     out property <[ZoneSlot]> series-buttons: [
         { id: 0, stop: true },
+        { id: 5, stop: series-btn-play },
         { id: 4, stop: series-btn-trailer-stop },
         { id: 1, stop: true },
         { id: 2, stop: true },
@@ -2246,6 +2248,9 @@ export global AppState {
     // The grids keep it on all four sides.
     out property <length> card-edge: max(Theme.sp,
         ceil((glow-reach * focus-scale - (focus-line-width > 0px ? 0px : 3px)) / 1px) * 1px);
+    // The item pages' left edge for cards (rows, grids): their pictures, 3px inside the card, start
+    // where the page's text does (sp-2xl).
+    out property <length> page-edge: Theme.sp-2xl - 3px;
     // The poster grids (library, Discover results: library-cols; artist albums, collection: page-cols):
     // as many cards of about card-min-w as fit in `room`, widened to fill it; the height of `count`
     // cards, and the top of a row.
@@ -2270,6 +2275,10 @@ export global AppState {
             || item-type == "Radio"
     }
     out property <length> cover-caption: 54px * text-scale;
+    // An episode's card (MediaCard.wide): its 16:9 picture (3px gutter on every side) with its title
+    // below, as high as the posters' rows at the normal sizes.
+    out property <length> wide-card-w: 290px * card-scale;
+    out property <length> wide-card-h: round((wide-card-w - 6px) * 9 / 16 / 1px) * 1px + 6px + cover-caption;
     public pure function grid-h(count: int, cols: int, card-h: length) -> length {
         floor((count + cols - 1) / cols) * (card-h + grid-gap) - grid-gap + 2 * card-edge
     }

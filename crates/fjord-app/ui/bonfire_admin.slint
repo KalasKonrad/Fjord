@@ -14,7 +14,7 @@ import { AppState } from "app_state.slint";
 import {
     FocusHalo,
     FocusGlow,
-    FjordButton,
+    BackButton,
     PressPulse,
     LoadingSpinner,
     ConfirmDialog,
@@ -33,11 +33,9 @@ export component BonfireAdminScreen inherits Rectangle {
         height: root.header-h;
         background: Theme.surface;
 
-        FjordButton {
+        BackButton {
             x: 16px;
             y: 16px;
-            text: "← Back";
-            width: 88px * AppState.text-scale;
             kbd-focused: AppState.bonfire-admin-back-focused;
             clicked => { AppState.show-bonfire-admin = false; }
         }

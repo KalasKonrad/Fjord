@@ -17,7 +17,7 @@ import { AppState } from "app_state.slint";
 import {
     StackPage,
     FocusHalo,
-    FjordButton,
+    BackButton,
     PressPulse,
     LoadingSpinner,
 } from "widgets.slint";
@@ -33,11 +33,9 @@ export component BlocklistScreen inherits StackPage {
         height: 64px;
         background: Theme.surface;
 
-        FjordButton {
+        BackButton {
             x: 16px;
             y: 16px;
-            text: "← Back";
-            width: 88px * AppState.text-scale;
             kbd-focused: AppState.blocklist-back-focused;
             clicked => { AppState.show-blocklist = false; }
         }

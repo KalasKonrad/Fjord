@@ -1,14 +1,17 @@
 // ── fjord-app · series.rs ────────────────────────────────────────────────────
-//   ep_to_card              MediaItem (Episode) → CardItem (title "S01E02 · Title")
+//   ep_to_card              MediaItem (Episode) → CardItem: "4. Title", below it time_left ("42m",
+//                           "18m left")
+//   NextUp                  the episode the page's Play button plays (from_episode → apply / clear);
+//                           start_season: the season the page opens at — that episode's (unit-tested)
 //   spawn_episode_thumb_loading  parallel episode thumbnail fetch → series-episode-cards
 //   SeriesCtx               shared context for the background fetches; cached_detail = a
 //                           screen-open cache hit (spawn_main only)
-//     spawn_main    detail (no network on a cache hit) + poster + seasons in parallel (seasons and
-//                   first-season episodes never cached — stale-fetch guards); backdrop, first
-//                   episodes, cast portraits; one commit shows the page fully loaded (and starts
+//     spawn_main    detail (no network on a cache hit) + poster + seasons + the next episode in
+//                   parallel (seasons and episodes never cached — stale-fetch guards; the next
+//                   episode may take NEXT_UP_WAIT, then it comes later); backdrop, the episodes of
+//                   its season, cast portraits; one commit shows the page fully loaded (and starts
 //                   the Trailer check), then episode thumbnails. Guarded by series_open_id,
 //                   session_current and page_open::wanted (a cancelled open)
-//     spawn_next_up next unwatched episode (always fresh) → series-has-next-up + thumb
 //     spawn_similar similar series (similar_items_cache) → series-similar row
 //   spawn_recommended       "Recommended": Seerr/TMDB recommendations not in the library
 //   spawn_missing_seasons   "Missing Seasons": TMDB seasons (not 0/Specials) missing locally, any
@@ -17,13 +20,15 @@
 //   activate_missing_season Confirm/click on a missing-season card: Request Options pre-checked
 //                           with every unrequested missing season, or RequestDetailScreen when one
 //                           already covers it; called from discover/wire.rs (needs state/rt)
-//   refresh_series_next_up  re-fetch Next Up after an episode is marked played (focus untouched)
+//   refresh_series_next_up  the next episode again, after one was watched or its progress changed
+//                           (the focus stays where it is)
 //   open_series_screen      reset AppState, check item_detail_cache (loading overlay only on a
 //                           miss), claim series_open_id, spawn the tasks (show-series waits for
 //                           spawn_main)
-//   existing_series_buttons / fix_trailer_focus  header buttons Left/Right step through (Back,
+//   existing_series_buttons / fix_button_focus  header buttons Left/Right step through (Back, Play,
 //                           Trailer when "ok", ♥, ✓) — read from AppState.series-buttons, the list
-//                           series.slint mounts them by
+//                           series.slint mounts them by; main_button: Play when there is one;
+//                           focus_header / focus_content: Up from the tabs, Down from the buttons
 //   handle_key              rows top to bottom: season tabs/episodes → missing seasons → cast →
 //                           similar → recommended; C on a season tab opens its context menu
 //   wire_series             callbacks moved from main() (0.5.0 step 3): series drill-down
@@ -50,30 +55,19 @@ use crate::{CardItem, CastMember, MainWindow, SeasonEntry};
 // ── ep_to_card ────────────────────────────────────────────────────────────────
 
 pub(crate) fn ep_to_card(ep: &MediaItem) -> CardItem {
-    // Inside a series screen the show is known — title row is the episode name,
-    // subtitle row the Jellyfin-style episode number.
-    let s = ep.parent_index_number.unwrap_or(0);
-    let e = ep.index_number.unwrap_or(0);
-    let sub = if s > 0 || e > 0 {
-        format!("S{}:E{}", s, e)
-    } else {
-        String::new()
+    // On the show's page, under its season: the number and the name, and how long it is.
+    let title = match ep.index_number {
+        Some(n) if n > 0 => format!("{n}. {}", ep.name),
+        _ => ep.name.clone(),
     };
-    let resume_pct = if let Some(ticks) = ep.run_time_ticks {
-        if ticks > 0 {
-            (ep.user_data.playback_position_ticks as f32 / ticks as f32).clamp(0.0, 1.0)
-        } else {
-            0.0
-        }
-    } else {
-        0.0
-    };
+    let sub = time_left(ep);
+    let resume_pct = ep.resume_pct();
     let series_id = ep.series_id.clone().unwrap_or_default();
     CardItem {
         id: ep.id.as_str().into(),
         series_id: series_id.as_str().into(),
         item_type: "Episode".into(),
-        title: ep.name.as_str().into(),
+        title: title.as_str().into(),
         subtitle: sub.as_str().into(),
         year: ep.production_year.unwrap_or(0) as i32,
         has_played: ep.user_data.played,
@@ -92,6 +86,99 @@ pub(crate) fn ep_to_card(ep: &MediaItem) -> CardItem {
         on_watchlist: false,
         ..Default::default()
     }
+}
+
+/// An episode's length, or what's left of one that was begun: "42m", "18m left" ("" = not known).
+fn time_left(ep: &MediaItem) -> String {
+    let Some(left) = ep.resume_position_secs() else {
+        return ep.runtime_string().unwrap_or_default();
+    };
+    let total = ep.run_time_ticks.unwrap_or(0) as f64 / 10_000_000.0;
+    if total <= left {
+        return String::new();
+    }
+    let minutes = ((total - left) / 60.0).ceil() as u32;
+    match minutes / 60 {
+        0 => format!("{minutes}m left"),
+        h => format!("{h}h {}m left", minutes % 60),
+    }
+}
+
+// ── The next episode to watch ─────────────────────────────────────────────────
+
+/// The show page's Play button: the episode it plays and its words.
+struct NextUp {
+    id: String,
+    /// "Continue S2:E4" with a position, else "Play S2:E4".
+    label: String,
+    /// "Its title  ·  18m left  ·  Ends 22:41".
+    note: String,
+}
+
+impl NextUp {
+    fn from_episode(ep: &MediaItem) -> Self {
+        let position = ep.resume_position_secs();
+        let verb = if position.is_some() {
+            "Continue"
+        } else {
+            "Play"
+        };
+        let (s, e) = (
+            ep.parent_index_number.unwrap_or(0),
+            ep.index_number.unwrap_or(0),
+        );
+        let label = if s > 0 || e > 0 {
+            format!("{verb} S{s}:E{e}")
+        } else {
+            verb.to_string()
+        };
+        let runtime = ep.run_time_ticks.unwrap_or(0) as f64 / 10_000_000.0;
+        let ends = crate::playback::fmt_ends_at(runtime - position.unwrap_or(0.0));
+        let ends = if ends.is_empty() {
+            String::new()
+        } else {
+            format!("Ends {ends}")
+        };
+        let parts = [ep.name.trim().to_string(), time_left(ep), ends];
+        let parts: Vec<String> = parts.into_iter().filter(|p| !p.is_empty()).collect();
+        Self {
+            id: ep.id.clone(),
+            label,
+            note: parts.join("  ·  "),
+        }
+    }
+
+    fn apply(&self, g: &AppState) {
+        g.set_series_next_up_id(self.id.as_str().into());
+        g.set_series_play_label(self.label.as_str().into());
+        g.set_series_play_note(self.note.as_str().into());
+        g.set_series_has_next_up(true);
+    }
+
+    /// Nothing left to watch: no Play button, and a focus that was on it moves on.
+    fn clear(g: &AppState) {
+        g.set_series_has_next_up(false);
+        g.set_series_next_up_id("".into());
+        g.set_series_play_label("".into());
+        g.set_series_play_note("".into());
+        fix_button_focus(g);
+    }
+}
+
+/// The season a show's page opens at: the next episode's, else the first that isn't the specials.
+fn start_season(seasons: &[MediaItem], next: Option<&MediaItem>) -> usize {
+    next.and_then(|ep| {
+        seasons
+            .iter()
+            .position(|s| ep.season_id.as_deref() == Some(s.id.as_str()))
+            .or_else(|| {
+                seasons.iter().position(|s| {
+                    s.index_number.is_some() && s.index_number == ep.parent_index_number
+                })
+            })
+    })
+    .or_else(|| seasons.iter().position(|s| s.index_number != Some(0)))
+    .unwrap_or(0)
 }
 
 // ── spawn_episode_thumb_loading ───────────────────────────────────────────────
@@ -143,6 +230,9 @@ pub(crate) fn spawn_episode_thumb_loading(
 
 // ── SeriesCtx ─────────────────────────────────────────────────────────────────
 
+/// How long a show's page waits for its next episode before it opens without.
+const NEXT_UP_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
 struct SeriesCtx {
     id: String,
     client: Arc<JellyfinClient>,
@@ -175,11 +265,29 @@ impl SeriesCtx {
                 }
                 client.get_item_detail(&id).await
             };
-            let (detail_res, poster_bytes, seasons_res) = tokio::join!(
+            // The next episode decides the season the page opens at. Not waited for long: a slow
+            // answer comes in later, as after a change (refresh_series_next_up).
+            let next_up_fut = async {
+                if revalidate {
+                    return Ok(None);
+                }
+                let ask = client.get_next_up_for_series(&id);
+                match tokio::time::timeout(NEXT_UP_WAIT, ask).await {
+                    Ok(answer) => answer,
+                    Err(_) => Err(anyhow::anyhow!("no answer in {NEXT_UP_WAIT:?}")),
+                }
+            };
+            let (detail_res, poster_bytes, seasons_res, next_up_res) = tokio::join!(
                 detail_fut,
                 fetch_poster_cached(&client, &id),
                 client.get_seasons(&id),
+                next_up_fut,
             );
+            let next_up_late = next_up_res.is_err();
+            let next_up = next_up_res.unwrap_or_else(|e| {
+                warn!("get_next_up_for_series {id}: {e:#}");
+                None
+            });
             // Per-user data must not land in a new session's cache after a mid-fetch sign-out or
             // switch (the original open and a revalidate alike).
             if let Ok(d) = &detail_res {
@@ -234,7 +342,7 @@ impl SeriesCtx {
 
             // Skipped on revalidate (like the set_series_episode_cards write below): the cache-hit
             // path shows the screen at once, so the user may switch seasons while this runs, and
-            // writing season 0's episodes would clobber that choice (series_open_id only guards a
+            // writing the first season's episodes would clobber that choice (series_open_id only guards a
             // different series; series_season_generation is on_series_select_season's guard).
             let season_ids: Vec<String> = seasons.iter().map(|s| s.id.clone()).collect();
             if !revalidate {
@@ -246,7 +354,8 @@ impl SeriesCtx {
                 s.series_season_ids = season_ids;
             }
 
-            let first_season_id = seasons.first().map(|s| s.id.clone());
+            let season_idx = start_season(&seasons, next_up.as_ref());
+            let first_season_id = seasons.get(season_idx).map(|s| s.id.clone());
             let first_eps = if !revalidate {
                 if let Some(ref fid) = first_season_id {
                     client
@@ -262,7 +371,16 @@ impl SeriesCtx {
             } else {
                 vec![]
             };
-            debug!("series {} season 0 — {} episode(s)", id, first_eps.len());
+            debug!(
+                "series {id} opens at season #{season_idx} — {} episode(s), next up: {}",
+                first_eps.len(),
+                next_up.as_ref().map_or("-", |ep| ep.id.as_str())
+            );
+            let next_ep = next_up
+                .as_ref()
+                .and_then(|n| first_eps.iter().position(|e| e.id == n.id))
+                .unwrap_or(0);
+            let next_up = next_up.as_ref().map(NextUp::from_episode);
             if !revalidate {
                 let mut s = state.lock().unwrap();
                 if s.series_open_id != id {
@@ -489,8 +607,14 @@ impl SeriesCtx {
                 // Skipped on revalidate: the user may have since tabbed to a
                 // different season (season.rs owns that via its own
                 // series_episode_cache lookup) — overwriting the visible
-                // episode row here would snap it back to season 0 under them.
+                // episode row here would snap it back to the first season under them.
                 if !revalidate {
+                    g.set_series_season_idx(season_idx as i32);
+                    g.set_series_focused_ep(next_ep as i32);
+                    if let Some(next) = &next_up {
+                        next.apply(&g);
+                        g.set_series_focused_btn(5);
+                    }
                     let ep_cards: Vec<CardItem> = eps_for_cards.iter().map(ep_to_card).collect();
                     g.set_series_episode_cards(ModelRc::new(VecModel::from(ep_cards)));
                     g.set_series_loading(false);
@@ -547,119 +671,24 @@ impl SeriesCtx {
             });
 
             if !revalidate {
+                if next_up_late {
+                    refresh_series_next_up(
+                        id.clone(),
+                        Arc::clone(&client),
+                        ww_ep.clone(),
+                        rth.clone(),
+                    );
+                }
                 spawn_episode_thumb_loading(client, first_eps, id, ww_ep, rth);
             }
-        });
-    }
-
-    fn spawn_next_up(&self) {
-        let id = self.id.clone();
-        let client = Arc::clone(&self.client);
-        let ww = self.ww.clone();
-        self.rt.spawn(async move {
-            let ep = match client.get_next_up_for_series(&id).await {
-                Ok(Some(ep)) => ep,
-                Ok(None) => return,
-                Err(e) => {
-                    warn!("get_next_up_for_series {}: {:#}", id, e);
-                    return;
-                }
-            };
-            let thumb_bytes = fetch_poster_cached(&client, &ep.id).await;
-            let ep_id = ep.id.clone();
-            let ep_title = ep.name.clone();
-            let ep_sub = {
-                let s = ep.parent_index_number.unwrap_or(0);
-                let e = ep.index_number.unwrap_or(0);
-                if s > 0 || e > 0 {
-                    format!("S{}:E{}", s, e)
-                } else {
-                    String::new()
-                }
-            };
-            let runtime_secs = ep.run_time_ticks.unwrap_or(0) as f64 / 10_000_000.0;
-            let resume_secs = ep.user_data.playback_position_ticks as f64 / 10_000_000.0;
-            let remaining = if resume_secs > 0.0 {
-                runtime_secs - resume_secs
-            } else {
-                runtime_secs
-            };
-            let ends_at = crate::playback::fmt_ends_at(remaining);
-            let section_title: slint::SharedString = if ends_at.is_empty() {
-                "Next Up".into()
-            } else {
-                format!("Next Up  ·  Ends {}", ends_at).as_str().into()
-            };
-            let resume_pct = if runtime_secs > 0.0 {
-                (resume_secs / runtime_secs).clamp(0.0, 1.0) as f32
-            } else {
-                0.0
-            };
-            let has_played = ep.user_data.played;
-            // Decode poster outside the closure (SharedPixelBuffer is Send; Image::from_rgba8 is
-            // not).
-            let thumb_buf = thumb_bytes.as_deref().and_then(decode_poster_buffer);
-            let has_thumb = thumb_buf.is_some();
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(w) = ww.upgrade() else { return };
-                if AppState::get(&w).get_series_id().as_str() != id {
-                    return;
-                }
-                let g = AppState::get(&w);
-                g.set_series_has_next_up(true);
-                // Steal focus to Next Up only if user hasn't navigated away from default state.
-                // series_focused_btn >= 0 means user is already on Back/♥/✓ — don't yank focus.
-                if !g.get_series_in_season_row()
-                    && !g.get_series_next_up_focused()
-                    && g.get_series_cast_focused() < 0
-                    && g.get_series_similar_focused() < 0
-                    && g.get_series_focused_btn() < 0
-                {
-                    g.set_series_next_up_focused(true);
-                }
-                g.set_series_next_up_id(ep_id.as_str().into());
-                g.set_series_next_up_section_title(section_title);
-                g.set_series_next_up_resume_pct(resume_pct);
-                g.set_series_next_up_has_played(has_played);
-                // Build the CardItem here on the UI thread (Image::from_rgba8 requires it).
-                // Passing an inline struct literal to SectionRow's `in property <[CardItem]>`
-                // triggers Slint's recursion detector during component init — always use a model.
-                let poster = thumb_buf.map(slint::Image::from_rgba8).unwrap_or_default();
-                let card = CardItem {
-                    id: ep_id.as_str().into(),
-                    series_id: id.as_str().into(),
-                    item_type: "Episode".into(),
-                    title: ep_title.as_str().into(),
-                    subtitle: ep_sub.as_str().into(),
-                    year: 0,
-                    has_played,
-                    is_favorite: ep.user_data.is_favorite,
-                    resume_pct,
-                    has_poster: has_thumb,
-                    poster,
-                    unplayed_count: 0,
-                    availability: "".into(),
-                    requested_4k: false,
-                    other_tier_available: false,
-                    other_tier_requested: false,
-                    request_id: "".into(),
-                    request_pending: false,
-                    request_mine: false,
-                    on_watchlist: false,
-                    ..Default::default()
-                };
-                g.set_series_next_up_cards(ModelRc::new(VecModel::from(vec![card])));
-            });
         });
     }
 }
 
 // ── refresh_series_next_up ────────────────────────────────────────────────────
 
-/// Re-fetch the Next Up episode for a series after any played-state change.
-/// Leaves the old card visible until the response arrives (no disappear-reappear flash).
-/// On Ok(None) (series fully watched): clears the row and redirects focus to season tabs.
-/// Same logic as SeriesCtx::spawn_next_up but does NOT steal keyboard focus.
+/// The show page's Play button again, after an episode's state changed (or when it was late). The old
+/// one stays until the answer is there; nothing left to watch takes it away.
 pub(crate) fn refresh_series_next_up(
     series_id: String,
     client: Arc<fjord_api::JellyfinClient>,
@@ -667,102 +696,23 @@ pub(crate) fn refresh_series_next_up(
     rt: tokio::runtime::Handle,
 ) {
     rt.spawn(async move {
-        let ep = match client.get_next_up_for_series(&series_id).await {
-            Ok(Some(ep)) => ep,
-            Ok(None) => {
-                // Series fully watched — clear the row now that we have confirmation.
-                let _ = slint::invoke_from_event_loop(move || {
-                    let Some(w) = ww.upgrade() else { return };
-                    if AppState::get(&w).get_series_id().as_str() != series_id {
-                        return;
-                    }
-                    let g = AppState::get(&w);
-                    let was_focused = g.get_series_next_up_focused();
-                    g.set_series_has_next_up(false);
-                    g.set_series_next_up_focused(false);
-                    g.set_series_next_up_cards(slint::ModelRc::new(
-                        slint::VecModel::<CardItem>::default(),
-                    ));
-                    if was_focused {
-                        g.set_series_in_season_row(true);
-                    }
-                });
-                return;
-            }
+        let next = match client.get_next_up_for_series(&series_id).await {
+            Ok(ep) => ep.as_ref().map(NextUp::from_episode),
             Err(e) => {
                 warn!("refresh_series_next_up {}: {:#}", series_id, e);
                 return;
             }
         };
-        let thumb_bytes = fetch_poster_cached(&client, &ep.id).await;
-        let ep_id = ep.id.clone();
-        let ep_title = ep.name.clone();
-        let ep_sub = {
-            let s = ep.parent_index_number.unwrap_or(0);
-            let e = ep.index_number.unwrap_or(0);
-            if s > 0 || e > 0 {
-                format!("S{}:E{}", s, e)
-            } else {
-                String::new()
-            }
-        };
-        let runtime_secs = ep.run_time_ticks.unwrap_or(0) as f64 / 10_000_000.0;
-        let resume_secs = ep.user_data.playback_position_ticks as f64 / 10_000_000.0;
-        let remaining = if resume_secs > 0.0 {
-            runtime_secs - resume_secs
-        } else {
-            runtime_secs
-        };
-        let ends_at = crate::playback::fmt_ends_at(remaining);
-        let section_title: slint::SharedString = if ends_at.is_empty() {
-            "Next Up".into()
-        } else {
-            format!("Next Up  ·  Ends {}", ends_at).as_str().into()
-        };
-        let resume_pct = if runtime_secs > 0.0 {
-            (resume_secs / runtime_secs).clamp(0.0, 1.0) as f32
-        } else {
-            0.0
-        };
-        let has_played = ep.user_data.played;
-        let thumb_buf = thumb_bytes.as_deref().and_then(decode_poster_buffer);
-        let has_thumb = thumb_buf.is_some();
         let _ = slint::invoke_from_event_loop(move || {
             let Some(w) = ww.upgrade() else { return };
-            if AppState::get(&w).get_series_id().as_str() != series_id {
+            let g = AppState::get(&w);
+            if g.get_series_id().as_str() != series_id {
                 return;
             }
-            let g = AppState::get(&w);
-            let poster = thumb_buf.map(slint::Image::from_rgba8).unwrap_or_default();
-            let card = CardItem {
-                id: ep_id.as_str().into(),
-                series_id: series_id.as_str().into(),
-                item_type: "Episode".into(),
-                title: ep_title.as_str().into(),
-                subtitle: ep_sub.as_str().into(),
-                year: 0,
-                has_played,
-                is_favorite: ep.user_data.is_favorite,
-                resume_pct,
-                has_poster: has_thumb,
-                poster,
-                unplayed_count: 0,
-                availability: "".into(),
-                requested_4k: false,
-                other_tier_available: false,
-                other_tier_requested: false,
-                request_id: "".into(),
-                request_pending: false,
-                request_mine: false,
-                on_watchlist: false,
-                ..Default::default()
-            };
-            g.set_series_next_up_section_title(section_title);
-            g.set_series_next_up_id(ep_id.as_str().into());
-            g.set_series_next_up_resume_pct(resume_pct);
-            g.set_series_next_up_has_played(has_played);
-            g.set_series_next_up_cards(ModelRc::new(VecModel::from(vec![card])));
-            g.set_series_has_next_up(true);
+            match next {
+                Some(next) => next.apply(&g),
+                None => NextUp::clear(&g),
+            }
         });
     });
 }
@@ -884,8 +834,7 @@ pub(crate) fn open_series_screen(
         ticket = page_open::begin(&g, StackScreen::Series, cached_detail.is_none());
         g.set_series_id(id.as_str().into());
         g.set_series_loading(true);
-        g.set_series_in_season_row(false); // default: episode row (Next Up steals focus when it loads)
-        g.set_series_next_up_focused(false);
+        g.set_series_in_season_row(false); // the Play button once it's known, else the episodes
         g.set_series_season_idx(0);
         g.set_series_focused_ep(0);
         g.set_series_seasons(ModelRc::new(VecModel::<SeasonEntry>::default()));
@@ -912,12 +861,7 @@ pub(crate) fn open_series_screen(
         g.set_series_trailer_state("".into());
         g.set_series_trailer_url("".into());
         g.set_series_overview_expanded(false);
-        g.set_series_has_next_up(false);
-        g.set_series_next_up_id("".into());
-        g.set_series_next_up_section_title("Next Up".into());
-        g.set_series_next_up_resume_pct(0.0);
-        g.set_series_next_up_has_played(false);
-        g.set_series_next_up_cards(ModelRc::new(VecModel::<CardItem>::default()));
+        NextUp::clear(&g);
         if let Some(ref item) = basic {
             g.set_series_title(item.name.as_str().into());
             g.set_series_overview(
@@ -954,17 +898,6 @@ pub(crate) fn open_series_screen(
         };
         ctx_revalidate.spawn_main();
     }
-    let ctx_nu = SeriesCtx {
-        id: id.clone(),
-        client: client.clone(),
-        ww: ww.clone(),
-        rt: rt_handle.clone(),
-        state: Arc::clone(&state),
-        cached_detail: None,
-        revalidate: false,
-        ticket,
-    };
-    ctx_nu.spawn_next_up();
     let ctx_si = SeriesCtx {
         id: id.clone(),
         client: client.clone(),
@@ -1293,17 +1226,40 @@ pub(crate) fn activate_missing_season(
 // ── Keyboard dispatch ─────────────────────────────────────────────────────────
 
 /// The header buttons Left/Right step through, in on-screen order (series-focused-btn ids):
-/// 0 Back, 4 Trailer (only when "ok" — greyed isn't a stop), 1 ♥, 2 ✓ — AppState.series-buttons,
-/// built from the conditions series.slint mounts them by.
+/// 0 Back, 5 Play, 4 Trailer (only when "ok" — greyed isn't a stop), 1 ♥, 2 ✓ —
+/// AppState.series-buttons, built from the conditions series.slint mounts them by.
 fn existing_series_buttons(g: &crate::AppState) -> Vec<i32> {
     crate::keys::stops(&g.get_series_buttons())
 }
 
-/// The Trailer button stopped being a D-pad stop (checking again / none): focus ♥ instead.
-pub(crate) fn fix_trailer_focus(g: &crate::AppState) {
-    if g.get_series_focused_btn() == 4 {
-        g.set_series_focused_btn(1);
+/// The first button beside Back: Play, or what's first without it.
+fn main_button(g: &crate::AppState) -> i32 {
+    existing_series_buttons(g).get(1).copied().unwrap_or(1)
+}
+
+/// The focused button went away (the Trailer checking again or none, Play with nothing left to
+/// watch): the main one takes the focus.
+pub(crate) fn fix_button_focus(g: &crate::AppState) {
+    let focused = g.get_series_focused_btn();
+    if (focused == 4 || focused == 5) && !existing_series_buttons(g).contains(&focused) {
+        g.set_series_focused_btn(main_button(g));
     }
+}
+
+/// From the header down: the season tabs.
+fn focus_content(g: &crate::AppState) {
+    g.set_series_focused_btn(-1);
+    g.set_series_in_season_row(true);
+}
+
+/// From the season tabs up: the story, or the main button.
+fn focus_header(g: &crate::AppState) {
+    g.set_series_in_season_row(false);
+    g.set_series_focused_btn(if g.get_series_overview().is_empty() {
+        main_button(g)
+    } else {
+        3
+    });
 }
 
 pub(crate) fn handle_key(action: &crate::keys::Action, g: &crate::AppState) -> bool {
@@ -1313,23 +1269,18 @@ pub(crate) fn handle_key(action: &crate::keys::Action, g: &crate::AppState) -> b
         g.set_series_similar_focused(-1);
         g.set_series_recommended_focused(-1);
         g.set_series_missing_seasons_focused(-1);
-        g.set_series_next_up_focused(false);
         g.set_series_focused_btn(-1);
         g.set_series_overview_expanded(false);
         g.invoke_close_series();
         return true;
     }
 
-    // ── Header buttons (Back / Trailer / ♥ / ✓ Watched) ──────────────────────
+    // ── Header buttons (Back / Play / Trailer / ♥ / ✓ Watched) ───────────────
     if g.get_series_focused_btn() == 0 {
-        // Back button: Down → ♥ fav; Right → the first header button; Enter → close
+        // Back button: Down and Right → the main button; Enter → close
         return match action {
-            Action::Down => {
-                g.set_series_focused_btn(1);
-                true
-            }
-            Action::Right => {
-                g.set_series_focused_btn(existing_series_buttons(g)[1]);
+            Action::Down | Action::Right => {
+                g.set_series_focused_btn(main_button(g));
                 true
             }
             Action::Confirm => {
@@ -1349,7 +1300,7 @@ pub(crate) fn handle_key(action: &crate::keys::Action, g: &crate::AppState) -> b
         };
     }
     if g.get_series_focused_btn() >= 1 {
-        // Trailer (4), ♥ (1), ✓ Watched (2): Left/Right step (Left from the first → Back);
+        // Play (5), Trailer (4), ♥ (1), ✓ Watched (2): Left/Right step (Left from the first → Back);
         // Up → Back button; Down → content. Overview (3): Up/Down only.
         return match action {
             Action::Left | Action::Right => {
@@ -1364,37 +1315,16 @@ pub(crate) fn handle_key(action: &crate::keys::Action, g: &crate::AppState) -> b
                 true
             }
             Action::Up => {
-                let b = g.get_series_focused_btn();
-                if b == 3 {
-                    g.set_series_focused_btn(1);
-                }
-                // Overview → ♥ fav
-                else {
-                    g.set_series_focused_btn(0);
-                } // ♥/✓ → Back
+                // The story → the main button; the buttons → Back.
+                let story = g.get_series_focused_btn() == 3;
+                g.set_series_focused_btn(if story { main_button(g) } else { 0 });
                 true
             }
             Action::Down => {
-                let b = g.get_series_focused_btn();
-                if b == 3 {
-                    // Overview → content
-                    g.set_series_focused_btn(-1);
-                    if g.get_series_has_next_up() {
-                        g.set_series_next_up_focused(true);
-                    } else {
-                        g.set_series_in_season_row(true);
-                    }
-                } else if !g.get_series_overview().is_empty() {
-                    // ♥/✓ → Overview first
+                if g.get_series_focused_btn() != 3 && !g.get_series_overview().is_empty() {
                     g.set_series_focused_btn(3);
                 } else {
-                    // No overview → straight to content
-                    g.set_series_focused_btn(-1);
-                    if g.get_series_has_next_up() {
-                        g.set_series_next_up_focused(true);
-                    } else {
-                        g.set_series_in_season_row(true);
-                    }
+                    focus_content(g);
                 }
                 true
             }
@@ -1404,55 +1334,11 @@ pub(crate) fn handle_key(action: &crate::keys::Action, g: &crate::AppState) -> b
                     2 => g.invoke_toggle_series_played(),
                     3 => g.set_series_overview_expanded(!g.get_series_overview_expanded()),
                     4 if g.get_series_btn_trailer_stop() => g.invoke_play_series_trailer(),
+                    5 if g.get_series_btn_play() => {
+                        g.invoke_play_series_episode(g.get_series_next_up_id());
+                    }
                     _ => {}
                 }
-                true
-            }
-            Action::Fullscreen => {
-                g.invoke_toggle_fullscreen();
-                true
-            }
-            Action::Quit => {
-                g.invoke_quit();
-                true
-            }
-            _ => false,
-        };
-    }
-
-    // ── Next Up row ───────────────────────────────────────────────────────────
-    if g.get_series_next_up_focused() {
-        return match action {
-            Action::Down => {
-                g.set_series_next_up_focused(false);
-                g.set_series_in_season_row(true);
-                true
-            }
-            Action::Up => {
-                g.set_series_next_up_focused(false);
-                if !g.get_series_overview().is_empty() {
-                    g.set_series_focused_btn(3); // → Overview
-                } else {
-                    g.set_series_focused_btn(1); // → ♥ fav
-                }
-                true
-            }
-            Action::Confirm => {
-                g.invoke_play_series_episode(g.get_series_next_up_id());
-                true
-            }
-            Action::OpenContextMenu => {
-                if let Some(card) = g.get_series_next_up_cards().row_data(0) {
-                    g.set_context_menu_title(card.title.clone());
-                }
-                g.invoke_open_context_menu(
-                    g.get_series_next_up_id(),
-                    g.get_series_next_up_has_played(),
-                    false,
-                    g.get_series_next_up_resume_pct(),
-                    "Episode".into(),
-                    g.get_series_id(),
-                );
                 true
             }
             Action::Fullscreen => {
@@ -1489,14 +1375,7 @@ pub(crate) fn handle_key(action: &crate::keys::Action, g: &crate::AppState) -> b
                 true
             }
             Action::Up => {
-                g.set_series_in_season_row(false);
-                if g.get_series_has_next_up() {
-                    g.set_series_next_up_focused(true);
-                } else if !g.get_series_overview().is_empty() {
-                    g.set_series_focused_btn(3); // → Overview
-                } else {
-                    g.set_series_focused_btn(1); // → ♥ fav
-                }
+                focus_header(g);
                 true
             }
             Action::Down => {
@@ -2199,15 +2078,88 @@ mod tests {
         let w = crate::MainWindow::new().unwrap();
         let g = crate::AppState::get(&w);
         assert_eq!(existing_series_buttons(&g), vec![0, 1, 2]);
+        assert_eq!(main_button(&g), 1);
         g.set_yt_dlp_available(true);
         g.set_series_trailer_state("checking".into());
         assert!(g.get_series_btn_trailer_shown());
         assert_eq!(existing_series_buttons(&g), vec![0, 1, 2]);
         g.set_series_trailer_state("ok".into());
         assert_eq!(existing_series_buttons(&g), vec![0, 4, 1, 2]);
+        NextUp::from_episode(&episode("e1", 2, 4, 0)).apply(&g);
+        assert_eq!(existing_series_buttons(&g), vec![0, 5, 4, 1, 2]);
+        // The focused button goes away: the main one has the focus then.
+        g.set_series_focused_btn(4);
+        g.set_series_trailer_state("none".into());
+        fix_button_focus(&g);
+        assert_eq!(g.get_series_focused_btn(), 5);
+        NextUp::clear(&g);
+        assert_eq!(g.get_series_focused_btn(), 1);
+        g.set_series_trailer_state("ok".into());
         // No yt-dlp: a YouTube trailer can't play — hidden; a server file ("ok") still shows.
         g.set_yt_dlp_available(false);
         g.set_series_trailer_state("none".into());
         assert!(!g.get_series_btn_trailer_shown());
+    }
+
+    fn item(json: serde_json::Value) -> MediaItem {
+        serde_json::from_value(json).unwrap()
+    }
+
+    /// A 40-minute episode, `watched` minutes into it.
+    fn episode(id: &str, season: u32, number: u32, watched: i64) -> MediaItem {
+        item(serde_json::json!({
+            "Id": id, "Name": "Its name", "Type": "Episode",
+            "ParentIndexNumber": season, "IndexNumber": number, "SeasonId": format!("s{season}"),
+            "RunTimeTicks": 40 * 600_000_000_i64,
+            "UserData": { "PlaybackPositionTicks": watched * 600_000_000 },
+        }))
+    }
+
+    #[test]
+    fn the_play_button_says_what_it_plays() {
+        let new = NextUp::from_episode(&episode("e", 1, 1, 0));
+        assert_eq!(new.label, "Play S1:E1");
+        assert!(
+            new.note.starts_with("Its name  ·  40m  ·  Ends "),
+            "{}",
+            new.note
+        );
+        let begun = NextUp::from_episode(&episode("e", 2, 4, 22));
+        assert_eq!(begun.label, "Continue S2:E4");
+        assert!(begun.note.contains("  ·  18m left  ·  "), "{}", begun.note);
+        // Neither numbers nor a length.
+        let bare = item(serde_json::json!({ "Id": "e", "Name": "A special", "Type": "Episode" }));
+        let bare = NextUp::from_episode(&bare);
+        assert_eq!(
+            (bare.label.as_str(), bare.note.as_str()),
+            ("Play", "A special")
+        );
+    }
+
+    #[test]
+    fn an_episode_card_has_its_number_and_length() {
+        let card = ep_to_card(&episode("e", 2, 4, 0));
+        assert_eq!(
+            (card.title.as_str(), card.subtitle.as_str()),
+            ("4. Its name", "40m")
+        );
+        assert_eq!(ep_to_card(&episode("e", 2, 4, 10)).subtitle, "30m left");
+    }
+
+    #[test]
+    fn a_show_opens_at_the_season_of_its_next_episode() {
+        let season = |id: &str, n: u32| {
+            item(serde_json::json!({ "Id": id, "Name": "", "Type": "Season", "IndexNumber": n }))
+        };
+        let seasons = [season("s0", 0), season("s1", 1), season("s2", 2)];
+        assert_eq!(start_season(&seasons, Some(&episode("e", 2, 1, 0))), 2);
+        // By its number when the ids don't match.
+        let mut other = episode("e", 2, 1, 0);
+        other.season_id = None;
+        assert_eq!(start_season(&seasons, Some(&other)), 2);
+        // Nothing left to watch, or nothing known: the first season, not the specials.
+        assert_eq!(start_season(&seasons, None), 1);
+        assert_eq!(start_season(&seasons[..1], None), 0);
+        assert_eq!(start_season(&[], None), 0);
     }
 }

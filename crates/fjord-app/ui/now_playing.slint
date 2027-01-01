@@ -22,6 +22,7 @@ import { AppState } from "app_state.slint";
 import {
     FocusGlow,
     FjordButton,
+    BackButton,
     IconCircleButton,
     PressPulse,
 } from "widgets.slint";
@@ -82,12 +83,10 @@ export component NowPlayingScreen inherits Rectangle {
         Rectangle {
             height: root.bar-h;
             background: root.blur-on ? Theme.osd-panel : Theme.dark-surface;
-            FjordButton {
+            BackButton {
                 on-dark: true;
                 x: 16px;
                 y: 16px;
-                text: "← Back";
-                width: 88px * AppState.text-scale;
                 kbd-focused: AppState.now-playing-back-focused;
                 clicked => {
                     AppState.show-now-playing = false;

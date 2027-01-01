@@ -27,6 +27,7 @@ import { AppState } from "app_state.slint";
 import {
     FocusGlow,
     FjordButton,
+    BackButton,
     VirtualKeyboard,
     PressPulse,
     LoadingSpinner,
@@ -282,11 +283,9 @@ export component ProfilePickerScreen inherits Rectangle {
             AppState.profile-picker-back-to-accounts();
         }
     }
-    if AppState.profile-picker-back-mode == "cancel": FjordButton {
+    if AppState.profile-picker-back-mode == "cancel": BackButton {
         // No destination named: it closes the picker and keeps the current session (same as
         // login.slint's "← Back").
-        text: "← Back";
-        width: 110px * AppState.text-scale;
         x: 16px;
         y: 16px;
         kbd-focused: AppState.profile-picker-back-focused;

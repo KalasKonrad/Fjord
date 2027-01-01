@@ -12,7 +12,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { Theme, CardItem } from "theme.slint";
 import { AppState } from "app_state.slint";
-import { StackPage, FjordButton } from "widgets.slint";
+import { StackPage, BackButton } from "widgets.slint";
 import { SectionRow } from "home.slint";
 
 export component PersonScreen inherits StackPage {
@@ -38,7 +38,7 @@ export component PersonScreen inherits StackPage {
         content := VerticalLayout {
             padding-left: Theme.sp-2xl;
             padding-right: Theme.sp-2xl;
-            padding-top: 72px;
+            padding-top: 74px;
             padding-bottom: 40px;
 
             // ── Header: portrait + name + bio ─────────────────────────────────
@@ -69,7 +69,7 @@ export component PersonScreen inherits StackPage {
                     Text {
                         text: AppState.person-name;
                         color: Theme.text;
-                        font-size: Theme.fs-3xl;
+                        font-size: Theme.fs-5xl;
                         font-weight: 700;
                         wrap: word-wrap;
                     }
@@ -84,7 +84,7 @@ export component PersonScreen inherits StackPage {
             }
 
             Rectangle {
-                height: 32px;
+                height: Theme.sp-lg;
             }
 
             // ── Filmography anchor ─────────────────────────────────────────────
@@ -96,15 +96,6 @@ export component PersonScreen inherits StackPage {
             if AppState.person-filmography.length > 0: VerticalLayout {
                 padding-left: 0px;
                 padding-right: 0px;
-
-                Rectangle {
-                    height: 1px;
-                    background: Theme.border;
-                }
-
-                Rectangle {
-                    height: 12px;
-                }
 
                 SectionRow {
                     bleed: Theme.sp-2xl;
@@ -122,13 +113,7 @@ export component PersonScreen inherits StackPage {
             // ── No filmography: said once it's known (not while loading, not after a failed fetch, not
             // for a TMDB-only person — person-loaded) ─────────────────────────────
             if AppState.person-loaded && AppState.person-filmography.length == 0: VerticalLayout {
-                Rectangle {
-                    height: 1px;
-                    background: Theme.border;
-                }
-
                 HorizontalLayout {
-                    padding: Theme.sp;
                     Text {
                         text: "None of their titles are in your library";
                         color: Theme.text-muted;
@@ -147,15 +132,6 @@ export component PersonScreen inherits StackPage {
                 padding-left: 0px;
                 padding-right: 0px;
 
-                Rectangle {
-                    height: 1px;
-                    background: Theme.border;
-                }
-
-                Rectangle {
-                    height: 12px;
-                }
-
                 SectionRow {
                     bleed: Theme.sp-2xl;
                     section-title: "Other Work";
@@ -169,11 +145,9 @@ export component PersonScreen inherits StackPage {
         }
     }
 
-    FjordButton {
-        x: 16px;
-        y: 16px;
-        text: "← Back";
-        width: 88px * AppState.text-scale;
+    BackButton {
+        x: Theme.sp-2xl;
+        y: 16px + fl.content-y;
         kbd-focused: !AppState.person-in-film-row && !AppState.person-in-other-work-row;
         clicked => { AppState.close-person(); }
     }
