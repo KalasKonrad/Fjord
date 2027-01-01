@@ -8,8 +8,10 @@
 //                              Kept in FjordState.calendar_titles for TITLE_KEEP, so a rebuild after
 //                              a watchlist or request change asks only for what's new
 //   episode_dates              a season's episodes → one date each, the ones of one day together
-//   candidates                 whose dates count: watchlist ∪ known requests ∪ the library's shows
-//                              that still run; why_here says which ("Requested" …)
+//   open_requests              what's requested and not there yet, asked at every build (Discover's
+//                              Requested row fills discover_known_requests only on its first visit)
+//   candidates                 whose dates count: watchlist ∪ requests ∪ the library's shows that
+//                              still run; why_here says which ("Requested" …)
 //   entries_of                 candidates + their dates → CalendarEntry, soonest first (on a day films
 //                              and season starts first), from PAST_DAYS back (the calendar shows
 //                              those, the rows only what's to come)
@@ -200,8 +202,33 @@ struct Candidate {
     in_library: bool,
 }
 
-/// The watchlist, the requests Fjord knows of, and every show in the library that still runs.
-fn candidates(s: &FjordState) -> Vec<Candidate> {
+type Key = (&'static str, String);
+
+/// How many of the newest requests are asked for, per type.
+const REQUESTS: u32 = 100;
+
+/// Everybody's requests that aren't in the library yet; none when Seerr doesn't say.
+async fn open_requests(client: &fjord_seerr::SeerrClient) -> std::collections::HashSet<Key> {
+    match client.requested_not_available(REQUESTS).await {
+        Ok((films, shows)) => {
+            let keys = |list: Vec<fjord_seerr::MediaRequest>, item_type: &'static str| {
+                list.into_iter()
+                    .filter_map(|r| r.media?.tmdb_id)
+                    .map(move |id| (item_type, id.to_string()))
+            };
+            keys(films, "DiscoverMovie")
+                .chain(keys(shows, "DiscoverTv"))
+                .collect()
+        }
+        Err(e) => {
+            warn!("calendar: the requests: {e:#}");
+            Default::default()
+        }
+    }
+}
+
+/// The watchlist, the requests, and every show in the library that still runs.
+fn candidates(s: &FjordState, requests: &std::collections::HashSet<Key>) -> Vec<Candidate> {
     fn tmdb(items: &[fjord_api::models::MediaItem]) -> impl Iterator<Item = &String> {
         items.iter().filter_map(|i| i.provider_ids.get("Tmdb"))
     }
@@ -212,17 +239,18 @@ fn candidates(s: &FjordState) -> Vec<Candidate> {
         .iter()
         .filter(|i| i.status.as_deref() == Some("Continuing"))
         .filter_map(|i| Some(("DiscoverTv", i.provider_ids.get("Tmdb")?.clone())));
-    let keys: std::collections::BTreeSet<(&'static str, String)> = s
+    let keys: std::collections::BTreeSet<Key> = s
         .discover_watchlist_ids
         .iter()
         .chain(s.discover_known_requests.keys())
+        .chain(requests)
         .cloned()
         .chain(running)
         .collect();
     keys.into_iter()
         .map(|key| Candidate {
             on_watchlist: s.discover_watchlist_ids.contains(&key),
-            requested: s.discover_known_requests.contains_key(&key),
+            requested: requests.contains(&key) || s.discover_known_requests.contains_key(&key),
             in_library: if key.0 == "DiscoverTv" {
                 shows.contains(&key.1)
             } else {
@@ -310,13 +338,11 @@ pub(crate) async fn build_calendar_entries(state: Arc<Mutex<FjordState>>, ww: We
     // One after the other: two at a time (Discover's first visit starts two) would ask for the same.
     static BUILDING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let building = BUILDING.lock().await;
-    let (client, candidates) = {
-        let s = state.lock().unwrap();
-        let Some(client) = s.seerr_client.clone() else {
-            return;
-        };
-        (client, candidates(&s))
+    let Some(client) = state.lock().unwrap().seerr_client.clone() else {
+        return;
     };
+    let requests = open_requests(&client).await;
+    let candidates = candidates(&state.lock().unwrap(), &requests);
     let missing: Vec<(&'static str, i64)> = {
         let s = state.lock().unwrap();
         candidates
@@ -615,9 +641,16 @@ mod tests {
                 .insert(("DiscoverMovie", (100 + i).to_string()));
         }
         s.discover_watchlist_ids.insert(("DiscoverTv", "11".into()));
-        let found = candidates(&s);
-        // Everything on the watchlist, whatever its length, and the library's running show.
-        assert_eq!(found.len(), 32);
+        let requests = std::collections::HashSet::from([("DiscoverTv", "12".to_string())]);
+        let found = candidates(&s, &requests);
+        // Everything on the watchlist, whatever its length, the library's running show and what's
+        // requested.
+        assert_eq!(found.len(), 33);
+        assert!(
+            found
+                .iter()
+                .any(|c| c.id == "12" && c.requested && !c.in_library)
+        );
         assert!(
             found
                 .iter()

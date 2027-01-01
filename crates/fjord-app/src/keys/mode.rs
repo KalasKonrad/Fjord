@@ -292,6 +292,10 @@ mod tests {
         assert_eq!(g.get_music_bar_focused(), 1);
         g.set_show_queue_panel(false);
         assert!(g.invoke_bar_focused(1));
+        // The calendar doesn't: Down at the end of its list leads into the bar.
+        g.set_show_calendar(true);
+        assert!(g.invoke_bar_focused(1));
+        g.set_show_calendar(false);
 
         // Mini player (background video), same rule.
         g.set_is_audio_playing(false);

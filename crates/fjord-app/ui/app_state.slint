@@ -811,13 +811,13 @@ export global AppState {
     in-out property <int> float-card-focused: -1;  // -1=not focused, 0=Resume, 1=Stop; floating mini-player
     // The bottom bars have the keys (keys/global.rs reads these, the bars draw their focus from
     // them): the music bar's / the mini-player card's remembered button, unless an overlay that
-    // takes their keys is up (the player, a menu, Now Playing, the queue, the request/calendar/
+    // takes their keys is up (the player, a menu, Now Playing, the queue, the request and
     // blocklist pages, Bonfire Admin) — it stays remembered for when that closes. While one has
     // them, bar-focus hides everything else's focus (ring, glow, zoom — the AppState helpers), so
     // the card or row you came from doesn't look selected; Up returns to it.
     property <bool> bar-overlay: is-playing || show-context-menu || show-queue-panel
         || (show-now-playing && is-audio-playing) || show-request-detail || show-request-options
-        || show-calendar || show-blocklist || show-bonfire-admin;
+        || show-blocklist || show-bonfire-admin;
     out property <bool> music-bar-active: music-bar-focused >= 0 && is-audio-playing && !bar-overlay;
     out property <bool> float-card-active: float-card-focused >= 0 && has-background-player && !bar-overlay;
     out property <bool> bar-focus: music-bar-active || float-card-active;

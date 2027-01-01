@@ -24102,3 +24102,11 @@ server's data.
 Found while looking at the calendar: the rows' titles were the first 20 of the watchlist's `HashSet`, so with 27 on the list seven
 were missing, other ones at every start and after every change. The rows now go by Seerr's entry number, the highest first (it gives
 them oldest first, page by page), up to 60. Each title is still a request of its own, six at a time: 27 of them took 1.6 s.
+
+Two things the calendar still lacked, found while giving it a place in the sidebar:
+
+- What's requested but on nobody's watchlist was known only after Discover's first visit (`discover_known_requests` is filled by its
+  Requested row, and only with the 20 newest). Every build asks for the open requests itself now (`open_requests`, two requests).
+- The new page lets Down at the end of its list go on into the music bar, but `show-calendar` was still one of the overlays that
+  take the bar's keys: the bar was remembered without showing it, and had the keys once the calendar closed. It's off that list,
+  and R (resume the player) works there too.
