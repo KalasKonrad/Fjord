@@ -30,7 +30,7 @@
 //                 ProfileEdit,
 //                 RememberLoginConfirm, BonfireGroup, BonfireAdmin, Sign Out confirm, Cancel
 //                 Request confirm, QueuePanel, LyricsView, VolumeOverlay, the KeyHintPill
-//                 (AppState.key-hints), Toast (4 s), screensaver (gate47: Theme.blackout over everything while AppState.screensaver-active)
+//                 (AppState.key-hints), "Starting the playlist…" (music-starting), Toast (4 s), screensaver (gate47: Theme.blackout over everything while AppState.screensaver-active)
 //   fades         free-floating overlays mount through `gateN := FadeGate` (fade in and out);
 //                 the permanently-mounted screens use FadeInTrigger once; PlayerScreen and the
 //                 bars don't fade (start latency; bars change the layout height). All scale
@@ -1091,6 +1091,32 @@ export component MainWindow inherits Window {
         property <length> bars-h: (AppState.show-now-playing && AppState.is-audio-playing) || AppState.show-bonfire-admin ? 0px : total-bar-h;
         x: parent.width - self.width - Theme.sp-lg;
         y: parent.height - self.bars-h - (AppState.hint-bar-h + self.height) / 2;
+    }
+
+    // Music Assistant gathers the songs: at the toast's place (which covers it), for as long as it takes.
+    property <string> _starting: AppState.music-starting;
+    property <string> starting-text;
+    changed _starting => {
+        // Kept while it fades out.
+        if _starting != "" {
+            starting-text = _starting;
+        }
+    }
+    gate50 := FadeGate {
+        show: AppState.music-starting != "" && !AppState.is-playing;
+    }
+
+    if gate50.mounted: ToastNotification {
+        x: (parent.width - self.width) / 2;
+        y: page-h - self.height - 12px;
+        width: min(340px * AppState.text-scale, parent.width - 48px);
+        busy: true;
+        message: starting-text;
+        opacity: gate50.fade-opacity;
+        animate opacity {
+            duration: 200ms * AppState.settings-animation-speed;
+            easing: ease-out-expo;
+        }
     }
 
     // Toast: highest z-order, always on top.

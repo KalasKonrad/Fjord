@@ -73,6 +73,9 @@ are bumped together as one step, not separately.
   their options menu: starts with any of the songs, not always the first. Play
   All now always plays in order, from the first.
   AI Radio's shows have it in their options menu too.
+- **"Starting the playlist…"** with moving dots, from the press until the music
+  plays: Music Assistant gathers all the songs of a playlist or an AI Radio show
+  first, which can take many seconds.
 - **Lyrics** for songs from Music Assistant too: in Now Playing and behind the
   music bar's ♪, following the song when they have times. The server looks for
   them in several places, which can take half a minute.

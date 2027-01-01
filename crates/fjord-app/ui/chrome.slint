@@ -1,8 +1,9 @@
 // ── fjord-app · chrome.slint ─────────────────────────────────────────────────
 //   NavItem            sidebar row (icon + label + one "selected" state); nav-ring-width + a sidebar FocusHalo;
 //                      `indented` for a group's entries (Home's dashboards, Library's grids)
-//   LoadingSpinner     animated ring (speed-scaled dot rhythm)
-//   ToastNotification  bottom-centre message pill (dismissed by main.slint's Timer)
+//   LoadingSpinner     animated ring (speed-scaled dot rhythm); `dot` = the size of one
+//   ToastNotification  bottom-centre message pill (dismissed by main.slint's Timer); `busy`: moving dots
+//                      before the text, for something that takes a while
 //   KeyHintPill        the key hints (AppState.key-hints): a key cap + meaning per hint, hugs them; fits
 //                      in the strip pages leave free for it (AppState.hint-bar-h)
 //   SidebarProfileMenu quick-menu from the sidebar's profile row (rows pushed by Rust)
@@ -166,9 +167,48 @@ export component SidebarProfileMenu inherits Rectangle {
     }
 }
 
+// ── Loading spinner ───────────────────────────────────────────────────────────
+export component LoadingSpinner inherits Rectangle {
+    in property <length> dot: 20px;
+    height: root.dot;
+
+    property <int> step: 0;
+
+    Timer {
+        // Floored at 16ms (~1 frame, same floor FadeInTrigger's own kick-tick
+        // uses) rather than letting this go to a literal 0ms at
+        // animation-speed=0 — unlike an `animate` block's duration (where 0ms
+        // just means "jump instantly, no re-firing"), a Timer with interval
+        // 0ms would re-fire continuously and spin the CPU.
+        interval: max(16ms, 260ms * AppState.settings-animation-speed);
+        running: true;
+        triggered() => { step = step + 1 >= 3 ? 0 : step + 1; }
+    }
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: root.dot * 0.8;
+        height: 100%;
+
+        for i in [0, 1, 2]: Rectangle {
+            width: root.dot;
+            height: root.dot;
+            border-radius: self.width / 2;
+            background: Theme.accent;
+            opacity: step == i ? 1.0 : 0.15;
+            animate opacity {
+                duration: 180ms * AppState.settings-animation-speed;
+                easing: ease-in-out;
+            }
+        }
+    }
+}
+
 // ── Toast notification ────────────────────────────────────────────────────────
 export component ToastNotification inherits Rectangle {
     in property <string> message;
+    in property <bool> busy: false;
+    property <length> text-x: busy ? 72px : 18px;
 
     height: max(44px, txt.preferred-height + 22px);
 
@@ -187,13 +227,20 @@ export component ToastNotification inherits Rectangle {
         y: 0;
         width: 4px;
         height: parent.height;
-        background: Theme.error;
+        background: root.busy ? Theme.accent : Theme.error;
+    }
+
+    if root.busy: LoadingSpinner {
+        x: 20px;
+        y: (parent.height - self.height) / 2;
+        width: 36px;
+        dot: 8px;
     }
 
     txt := Text {
-        x: 18px;
+        x: root.text-x;
         y: 0;
-        width: parent.width - 26px;
+        width: parent.width - root.text-x - 8px;
         height: parent.height;
         text: root.message;
         color: Theme.dark-text;
@@ -249,42 +296,6 @@ export component KeyHintPill inherits Rectangle {
                 color: Theme.dark-text-muted;
                 font-size: Theme.fs-sm * AppState.text-scale;
                 vertical-alignment: center;
-            }
-        }
-    }
-}
-
-// ── Loading spinner ───────────────────────────────────────────────────────────
-export component LoadingSpinner inherits Rectangle {
-    height: 20px;
-
-    property <int> step: 0;
-
-    Timer {
-        // Floored at 16ms (~1 frame, same floor FadeInTrigger's own kick-tick
-        // uses) rather than letting this go to a literal 0ms at
-        // animation-speed=0 — unlike an `animate` block's duration (where 0ms
-        // just means "jump instantly, no re-firing"), a Timer with interval
-        // 0ms would re-fire continuously and spin the CPU.
-        interval: max(16ms, 260ms * AppState.settings-animation-speed);
-        running: true;
-        triggered() => { step = step + 1 >= 3 ? 0 : step + 1; }
-    }
-
-    HorizontalLayout {
-        alignment: center;
-        spacing: 16px;
-        height: 100%;
-
-        for i in [0, 1, 2]: Rectangle {
-            width: 20px;
-            height: 20px;
-            border-radius: self.width / 2;
-            background: Theme.accent;
-            opacity: step == i ? 1.0 : 0.15;
-            animate opacity {
-                duration: 180ms * AppState.settings-animation-speed;
-                easing: ease-in-out;
             }
         }
     }

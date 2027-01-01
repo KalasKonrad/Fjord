@@ -27,7 +27,8 @@
 //                         show-bonfire-admin, bonfire-admin-tab (0=Mappings 1=Audit Logs)/-cursor
 //                         (-1 = tab switcher)/-col, bonfire-admin-rows / -audit-rows (lazy), Reset PIN
 //                         confirm (stashes its target) — bonfire_admin.rs::open_bonfire_admin_screen
-//   Toast notification    toast-message, toast-visible (auto-dismissed after settings-toast-secs)
+//   Toast notification    toast-message, toast-visible (auto-dismissed after settings-toast-secs); music-starting
+//                         (the same place, with moving dots, until Music Assistant's music is there)
 //   Key hints             key-hints ([KeyHint], key_hints.rs keeps it current; main.slint's pill),
 //                         settings-key-hints (Settings → Interface, per profile), hint-bar-h (the
 //                         strip every page leaves free for the pill)
@@ -564,6 +565,9 @@ export global AppState {
     // ── Toast notification ────────────────────────────────────────────────────
     in-out property <string> toast-message: "";
     in-out property <bool> toast-visible:  false;
+    // "Starting the playlist…": music was asked for from Music Assistant and isn't there yet, which can take
+    // many seconds ("" = nothing is; ma_library/play.rs). Stays as long as it's so, unlike a toast.
+    in-out property <string> music-starting: "";
 
     // ── Screen stack ───────────────────────────────────────────────────────────
     // The full-screen pages (main.slint's `stack`) are ordered by when they were opened:

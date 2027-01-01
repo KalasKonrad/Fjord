@@ -333,6 +333,7 @@ pub(crate) fn restart(
             push_status(&g, &ctx.state);
             apply_mode(&ctx, &w);
             if changed {
+                g.set_music_starting("".into());
                 rows::clear(&g);
                 grid::clear(&g);
                 if crate::search::open(&g) {
@@ -357,6 +358,7 @@ fn push_status(g: &AppState, state: &Mutex<FjordState>) {
 /// The session ended: what this profile's account shows goes with it (UI thread).
 pub(crate) fn reset(g: &AppState) {
     login::reset(g);
+    g.set_music_starting("".into());
     g.set_music_mode(Mode::Jellyfin as i32);
     rows::clear(g);
     grid::clear(g);

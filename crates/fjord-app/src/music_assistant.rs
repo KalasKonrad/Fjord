@@ -458,6 +458,11 @@ fn too_late(stopped: Instant, asked: Option<Instant>) -> bool {
 /// reports is then its own.
 fn load(ctx: &Ctx, w: &MainWindow, stream: u64, url: &str, autoplay: bool) {
     let g = AppState::get(w);
+    // The music is there. While some plays already, this can be that queue's next song: then it's the
+    // server's answer that ends it (ma_library::play::answered).
+    if !g.get_is_audio_playing() {
+        g.set_music_starting("".into());
+    }
     let asked = {
         let s = ctx.state.lock().unwrap();
         s.ma_account.as_ref().and_then(|a| a.asked_to_play())
@@ -1242,8 +1247,10 @@ mod tests {
         assert!(!ctx.video.lock().unwrap().ma.active());
 
         // It waits for the server's go, at the server's volume.
+        g.set_music_starting("Starting the playlist…".into());
         handle(&ctx, 0, Command::Volume(40));
         handle(&ctx, 0, load(1, 2));
+        assert_eq!(g.get_music_starting(), "");
         assert!(g.get_is_audio_playing());
         assert_eq!(g.get_music_bar_title(), NO_TITLE);
         assert_eq!(g.get_volume_level(), 40);

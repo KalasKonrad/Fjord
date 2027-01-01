@@ -24168,6 +24168,23 @@ ended under the header.
   have the page's margins.
 - Looked at in rendered pictures: every page, night blue and light, 1080p and 1280x720 with huge text. Not live-tested.
 
+### "Starting the playlist…" (2027-01-01, branch `release-0.6.0`)
+
+Reported: after Play on a playlist or an AI Radio show nothing happens for a while. The log of two starts of a show of 240 songs: the server
+had the request at once and sent the first stream after 20 and 15 s; the sound followed 0.4 s later. So the wait is the server's, which looks up
+every song before the first one plays; the user opened the menu again and pressed Play again meanwhile (`start` lets the same request
+through only once).
+
+- `AppState.music-starting` holds the text, from the press (`play::announce`) to the server's answer (`answered`), which comes ~45 ms after
+  the first stream. `music_assistant::load` takes it away too, but only when nothing played before: else the stream can be the old queue's
+  next song. Answered but no stream for 20 s: a toast says so.
+- `asked_to_play` (the time of the last request) tells whether an answer is the last one's; `ma_library::reset` and a changed account end it
+  too, since an answer for another account is dropped (`ask`).
+- Drawn by `ToastNotification` with `busy` (small moving dots), at the toast's place, which covers it. "Looking for similar songs…" was a
+  toast that left before the music came; it's this now.
+
+Looked at in rendered pictures; unit tests for the order of the events. Not live-tested.
+
 ### Shuffle for AI Radio's shows (2027-01-01, branch `release-0.6.0`)
 
 Asked for: a show had no Shuffle. To the server a show is a radio station, and Fjord took every station for a stream. Since 2.11 a station

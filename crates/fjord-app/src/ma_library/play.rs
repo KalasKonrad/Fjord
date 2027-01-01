@@ -12,22 +12,27 @@
 //   with_songs       an artist without songs of their own there: their albums
 //   player           Fjord's own player on the server (kept until the players change)
 //   start            the request: the same one again while it's on its way is one press too many
+//   announce / answered  "Starting the playlist…" (AppState.music-starting), from the press until the music
+//                    is there: the server looks up every song first
 // ─────────────────────────────────────────────────────────────────────────────
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 use fjord_music_assistant::api::{Client, Enqueue, split_uri};
 use fjord_music_assistant::items::Kind;
 use slint::{Global, Model, ModelRc};
-use tracing::warn;
+use tracing::{debug, warn};
 
 use super::{Account, Ctx, ask, pages, uri};
-use crate::{AppState, CardItem, TrackItem, short_error, show_toast};
+use crate::{AppState, CardItem, MainWindow, TrackItem, short_error, show_toast};
 
 /// Songs of the library's list that come along with the one pressed: hours of music, and the server
 /// looks each of them up.
 const FOLLOWING: usize = 100;
+
+/// How long after the server's answer its music may take.
+const MUSIC_COMES: Duration = Duration::from_secs(20);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum When {
@@ -89,11 +94,13 @@ pub(crate) fn item(ctx: &Ctx, address: &str, when: When) {
 }
 
 pub(crate) fn similar(ctx: &Ctx, address: &str) {
+    let Some(asked) = ctx.account() else {
+        return;
+    };
     let ctx2 = ctx.clone();
     let address = address.to_string();
-    if let Some(account) = ctx.account() {
-        now(&account);
-    }
+    // The server asks its services first: some seconds until the first song.
+    let at = announce(ctx, &asked, "Looking for similar songs…");
     ask(
         ctx,
         |account| async move {
@@ -101,14 +108,13 @@ pub(crate) fn similar(ctx: &Ctx, address: &str) {
             account.client.play_similar(&queue, &address).await
         },
         {
-            let window = ctx.window.clone();
-            // The server asks its services first: some seconds until the first song.
-            show_toast(window.clone(), "Looking for similar songs…".into());
-            move |_, played| {
+            let ctx = ctx.clone();
+            move |w, played| {
+                answered(&ctx, w, &asked, at, played.is_ok());
                 if let Err(e) = played {
                     warn!("music assistant similar songs: {e:#}");
                     let text = format!("Couldn't play similar songs — {}", short_error(&e));
-                    show_toast(window, text);
+                    show_toast(ctx.window.clone(), text);
                 }
             }
         },
@@ -201,10 +207,57 @@ async fn with_songs(client: &Client, addresses: Vec<String>) -> Vec<String> {
     albums.into_iter().map(|a| a.uri).collect()
 }
 
+/// What the person reads meanwhile.
+fn starting(addresses: &[String]) -> &'static str {
+    match addresses.first().and_then(|a| split_uri(a)) {
+        Some((_, Kind::Album, _)) => "Starting the album…",
+        Some((_, Kind::Artist, _)) => "Starting the artist's songs…",
+        Some((_, Kind::Playlist, _)) => "Starting the playlist…",
+        Some((_, Kind::Radio, _)) => "Starting the radio…",
+        _ => "Starting the song…",
+    }
+}
+
 /// Music is asked for now: what the server sends from here on isn't from before a stop any more
-/// (music_assistant::load).
-fn now(account: &Account) {
-    *account.asked_to_play.lock().unwrap() = Some(Instant::now());
+/// (music_assistant::load). `text` is on the screen until the music is there; for a show of 240 songs
+/// that's 15 to 20 seconds.
+fn announce(ctx: &Ctx, account: &Account, text: &str) -> Instant {
+    let at = Instant::now();
+    *account.asked_to_play.lock().unwrap() = Some(at);
+    if let Some(w) = ctx.window.upgrade() {
+        AppState::get(&w).set_music_starting(text.into());
+    }
+    at
+}
+
+/// The server's answer to what was asked for at `at`. Its first song is sent just before that; if it
+/// isn't here yet, music_assistant::load takes the text away.
+fn answered(ctx: &Ctx, w: &MainWindow, account: &Arc<Account>, at: Instant, played: bool) {
+    let is_last = move |account: &Account| account.asked_to_play() == Some(at);
+    if !is_last(account) {
+        return;
+    }
+    let g = AppState::get(w);
+    debug!(
+        "music assistant: answered after {:.1} s: {played}",
+        at.elapsed().as_secs_f32()
+    );
+    if !played || g.get_is_audio_playing() {
+        g.set_music_starting("".into());
+        return;
+    }
+    let (window, account) = (ctx.window.clone(), Arc::clone(account));
+    slint::Timer::single_shot(MUSIC_COMES, move || {
+        let Some(w) = window.upgrade().filter(|_| is_last(&account)) else {
+            return;
+        };
+        let g = AppState::get(&w);
+        if !g.get_music_starting().is_empty() {
+            warn!("music assistant: no music {MUSIC_COMES:?} after the answer");
+            g.set_music_starting("".into());
+            show_toast(window, "No music came from Music Assistant".into());
+        }
+    });
 }
 
 pub(super) type Request = (Vec<String>, Enqueue, Option<String>, Option<bool>);
@@ -233,9 +286,8 @@ fn start(
         }
         *starting = Some(request.clone());
     }
-    if matches!(how, Enqueue::Play | Enqueue::Replace) {
-        now(&account);
-    }
+    let at = matches!(how, Enqueue::Play | Enqueue::Replace)
+        .then(|| announce(ctx, &account, starting(&addresses)));
     let (ctx2, asked) = (ctx.clone(), Arc::clone(&account));
     ask(
         ctx,
@@ -254,6 +306,9 @@ fn start(
                     *starting = None;
                 }
                 drop(starting);
+                if let Some(at) = at {
+                    answered(&ctx, w, &asked, at, played.is_ok());
+                }
                 match (played, how) {
                     (Err(e), _) => {
                         warn!("music assistant play: {e:#}");
@@ -271,10 +326,7 @@ fn start(
                     (Ok(()), Enqueue::Add) => {
                         show_toast(ctx.window.clone(), "Added to the queue".into())
                     }
-                    (Ok(()), _) => tracing::debug!(
-                        "music assistant: playing, bar shown: {}",
-                        AppState::get(w).get_is_audio_playing()
-                    ),
+                    (Ok(()), _) => {}
                 }
             }
         },
@@ -283,7 +335,58 @@ fn start(
 
 #[cfg(test)]
 mod tests {
+    use slint::ComponentHandle;
+
     use super::*;
+
+    #[test]
+    fn something_says_that_music_is_on_its_way() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = MainWindow::new().unwrap();
+        let g = AppState::get(&w);
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let client = Client::new("http://127.0.0.1:9", "t").unwrap();
+        let account = Arc::new(Account::new(client));
+        let state = Arc::new(std::sync::Mutex::new(crate::config::FjordState::new()));
+        state.lock().unwrap().ma_account = Some(Arc::clone(&account));
+        let ctx = Ctx::new(&state, &w.as_weak(), rt.handle());
+        let text = || g.get_music_starting().to_string();
+
+        list(&ctx, "library://playlist/1", None, Some(true));
+        assert_eq!(text(), "Starting the playlist…");
+        let first = account.asked_to_play().unwrap();
+        // What's put into the queue doesn't play now.
+        g.set_music_starting("".into());
+        item(&ctx, "library://album/1", When::Last);
+        assert_eq!(text(), "");
+
+        // Another one since: the first one's answer isn't the last word.
+        item(&ctx, "library://radio/1", When::Now);
+        assert_eq!(text(), "Starting the radio…");
+        let second = account.asked_to_play().unwrap();
+        answered(&ctx, &w, &account, first, true);
+        answered(&ctx, &w, &account, first, false);
+        assert_eq!(text(), "Starting the radio…");
+
+        // Answered, but nothing plays yet: it stays, though not for ever.
+        answered(&ctx, &w, &account, second, true);
+        assert_eq!(text(), "Starting the radio…");
+        i_slint_backend_testing::mock_elapsed_time(MUSIC_COMES + Duration::from_secs(1));
+        assert_eq!(text(), "");
+
+        similar(&ctx, "library://track/1");
+        assert_eq!(text(), "Looking for similar songs…");
+        let third = account.asked_to_play().unwrap();
+        g.set_is_audio_playing(true);
+        answered(&ctx, &w, &account, third, true);
+        assert_eq!(text(), "");
+
+        // The person signs out, or another profile comes.
+        item(&ctx, "library://track/1", When::Now);
+        assert_eq!(text(), "Starting the song…");
+        super::super::reset(&g);
+        assert_eq!(text(), "");
+    }
 
     #[test]
     fn a_song_of_the_list_brings_the_ones_below_it() {
