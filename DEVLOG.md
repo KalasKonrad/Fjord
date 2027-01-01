@@ -4436,6 +4436,23 @@ Found in the dev smoke test of 0.5.0 steps 1–2 (user report: "if i pressed ent
 
 **Fix.** One opener per side — `AppState.open-onscreen-keyboard(target) -> bool` (a public function on the global) and `keys::open_onscreen_keyboard(g, target) -> bool` — that change nothing and return `false` when the setting is off; only they set `show-onscreen-keyboard = true` now. On `false` each caller does its own Enter action (the user chose "next field, then Connect"): Login Server → Username → Password → `do-login`; Connect Seerr URL → zone 2 (the method's first field via its local zone mirror; Quick Connect's Get Code button needs `refocus()`), user/email → zone 3, last field → that method's submit with the button's own `!connect-seerr-busy` guard; Profile Edit's D-pad Enter on a text zone sets `profile-edit-text-editing` (focuses the field) and Enter inside a field does nothing; drawn fields (searches, playlist name, join code) — typing already goes in directly, Enter does nothing; the join-code click just `refocus()`es so typing reaches keys.rs. A `debug!` line logs each refusal (`onscreen-kb: not opened for …`). Not live-tested yet (PLAN.md checklist).
 
+### A security check of 0.6.0 (2027-01-01, branch `release-0.6.0`)
+
+`cargo audit`, everything new that reads from the network or keeps a sign-in, what mpv and other programs are given, and both
+machines' logs. Findings, a commit each:
+
+**The token on yt-dlp's command line.** mpv's `ytdl` is on by default, also in libmpv: an http(s) address that it can't open or play
+goes to yt-dlp as an argument. For a Jellyfin stream that is the whole address with `ApiKey=…`, readable in the process list by every
+user of the computer while yt-dlp runs, which then asks the media server for it again. Tried with a stand-in `yt-dlp` in the `PATH` and a local
+server that answers 404, 500 or something that isn't a film: called each time with the key; with `ytdl=no` never. In every version
+so far, only where yt-dlp is installed. `PlayerConfig.ytdl` is off now, and `playback::start_trailer` turns it on for a YouTube link
+alone. Test: `only_a_trailer_goes_through_yt_dlp`.
+
+Looked at and fine: the sign-in through Home Assistant (waits on 127.0.0.1 at an address only the server and the browser know),
+Music Assistant's token (encrypted in the config, sent to its own server only, no redirects followed), cover ids as file names, the
+mDNS reader, stream addresses (http(s) only), the web browser's address (http(s) only), 22 log files (no token in them), the
+config's file rights. Plain http at home stays as it is: Music Assistant speaks nothing else unless it's set up otherwise.
+
 ### An address could carry a command for mpv (2026-12-30, 0.5.4)
 
 Found by the first test of the MPD link for Music Assistant (0.6.0), whose made-up stream address had quotes in it: mpv refused to open it. libmpv2 3.0's `Mpv::command` and `playlist_load_files` join the arguments into one line and hand it to `mpv_command_string`, so the address is parsed as mpv's command language: `http://…" ; set volume 11 ; loadfile "http://…` opened the first address *and* set the volume. `run` starts programs, so whoever chooses the address could run anything as the user.

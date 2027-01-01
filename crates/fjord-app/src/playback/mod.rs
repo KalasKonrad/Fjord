@@ -1058,7 +1058,7 @@ pub(crate) const TRAILER_OPEN_RETRY_SECS: u64 = 7;
 pub(crate) fn start_trailer(
     url: String,
     title: String,
-    config: PlayerConfig,
+    mut config: PlayerConfig,
     source: TrailerSource,
     retry: bool,
     video: &Arc<Mutex<VideoState>>,
@@ -1077,6 +1077,7 @@ pub(crate) fn start_trailer(
         crate::show_toast(window_weak.clone(), "Trailer unavailable".into());
         return;
     }
+    config.ytdl = source == TrailerSource::YouTube;
 
     {
         let mut vs = video.lock().unwrap();

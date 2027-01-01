@@ -2673,7 +2673,8 @@ impl FjordState {
             sub_respect_ass_styling: cp.sub_respect_ass_styling,
             sub_color: sub_color_hex(&cp.sub_color).to_string(),
             sub_background_pct: cp.sub_background_pct,
-            ytdl_format: None, // trailer-only; set by the caller (main.rs) when playing one
+            ytdl: false,         // playback::start_trailer only
+            ytdl_format: None,   // trailer-only; set by the caller when playing one
             audio_stream: false, // music_assistant.rs only
         }
     }

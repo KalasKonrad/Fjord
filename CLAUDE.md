@@ -174,7 +174,8 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
 - **Server data never becomes a file name or program argument unchecked:** ids go through
   `config::safe_cache_name` (32 hex) before any cache path; only bytes passing `poster::is_image` are
   written as images. mpv gets an address only through `Player::command` (a list of arguments), never libmpv2's
-  `command`/`playlist_load_files` (they parse it as mpv's command language: `run` starts programs).
+  `command`/`playlist_load_files` (they parse it as mpv's command language: `run` starts programs); `PlayerConfig.ytdl`
+  is on for YouTube trailers only (mpv hands yt-dlp every address that fails, the server's token in it).
   External programs get server-provided strings only after `--` and an allow-list
   (trailer URLs: `discover::trailer_url_allowed`). GitHub Actions in workflows are pinned to commit SHAs
   (they run on a self-hosted runner).

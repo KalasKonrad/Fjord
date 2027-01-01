@@ -87,6 +87,10 @@ are bumped together as one step, not separately.
 - The search box over the music library's albums also finds them by artist.
 
 ### Fixed
+- **Security:** when a film or song from your Jellyfin server didn't open and
+  `yt-dlp` was installed, the player passed it the address, with your sign-in
+  token in it. Other users of the same computer could have read it for that
+  moment. `yt-dlp` is now only used for YouTube trailers.
 - After a crash during playback, Fjord could keep the computer from going to
   sleep until you logged out. Now the block always ends together with Fjord.
 - At the bigger text sizes the on-screen keyboard cut off "Space" and "Done".

@@ -1,7 +1,7 @@
 // ── fjord-player · mpv.rs ────────────────────────────────────────────────────
 //   PlayerConfig    hwdec, sync, tscale, audio device, cache, HDR passthrough, subtitle appearance
 //                   (sub_scale/sub_pos always applied; ass override/colour/background only when
-//                   non-default), ytdl_format (trailers only), dither_off (test aid),
+//                   non-default), ytdl / ytdl_format (trailers only), dither_off (test aid),
 //                   audio_stream (a music server's stream: sound only, next one prefetched) …
 //   PollResult      Running | Finished | TrackChanged (gapless, same instance) | Failed(code)
 //   redact_api_key  ApiKey=/api_key= values (any case, every one) → REDACTED, for every logged
@@ -142,11 +142,11 @@ pub struct PlayerConfig {
     // A box behind subtitle text: its opacity in % (25 Light, 50 Medium, 75 Dark, 100 Solid);
     // 0 = no box (mpv's own outline-and-shadow).
     pub sub_background_pct: u32,
-    // mpv `ytdl-format` — a yt-dlp format-selector string, only meaningful
-    // when the loaded URL isn't directly playable media (e.g. a YouTube
-    // watch-page URL, resolved via mpv's bundled ytdl_hook). `None` = don't
-    // set the property at all, leaving yt-dlp's own default selection —
-    // every non-trailer call site leaves this `None`, a genuine no-op.
+    // The address is a web page (a YouTube trailer): yt-dlp finds the video in it. Off for everything
+    // else: mpv hands yt-dlp any address it can't play, and a media server's has the token in it.
+    pub ytdl: bool,
+    // mpv `ytdl-format` — a yt-dlp format-selector string, only meaningful with `ytdl`. `None` =
+    // don't set the property at all, leaving yt-dlp's own default selection.
     pub ytdl_format: Option<String>,
     // A music server's live stream (Music Assistant): sound only, the next song opened as soon as
     // this one is received (`Observed::received`), the title the stream carries reported
@@ -183,6 +183,7 @@ impl Default for PlayerConfig {
             sub_respect_ass_styling: true,
             sub_color: String::new(),
             sub_background_pct: 0,
+            ytdl: false,
             ytdl_format: None,
             audio_stream: false,
         }
@@ -997,9 +998,9 @@ impl Player {
             // mpv/ffmpeg's undocumented defaults, which stopped reconnecting after a 503 + failed
             // seek although the server was back ~17 s later. Fjord only plays http(s) URLs, so
             // they always apply — but not to a music server's live stream (audio_stream).
+            init.set_option("ytdl", if config.ytdl { "yes" } else { "no" })?;
             if config.audio_stream {
                 init.set_option("vid", "no")?;
-                init.set_option("ytdl", "no")?;
                 init.set_option("prefetch-playlist", "yes")?;
             } else {
                 init.set_option(
@@ -2043,6 +2044,20 @@ mod tests {
             assert_eq!(volume(&p), 100.0, "opened: {url}");
             let _ = p.append_gapless(url);
             assert_eq!(volume(&p), 100.0, "queued: {url}");
+        }
+    }
+
+    /// mpv's own default would start yt-dlp with every address that doesn't open, token and all.
+    #[test]
+    fn only_a_trailer_goes_through_yt_dlp() {
+        for ytdl in [false, true] {
+            let config = PlayerConfig {
+                audio_device: "null".into(),
+                ytdl,
+                ..Default::default()
+            };
+            let p = Player::new(&config).unwrap();
+            assert_eq!(p.mpv.get_property::<bool>("ytdl").unwrap(), ytdl);
         }
     }
 
