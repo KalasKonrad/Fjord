@@ -2,7 +2,8 @@
 //   PlayerConfig    hwdec, sync, tscale, audio device, cache, HDR passthrough, subtitle appearance
 //                   (sub_scale/sub_pos always applied; ass override/colour/background only when
 //                   non-default), ytdl / ytdl_format (trailers only), dither_off (test aid),
-//                   audio_stream (a music server's stream: sound only, next one prefetched) …
+//                   audio_stream (a music server's stream: sound only, always cached, next one
+//                   prefetched) …
 //   PollResult      Running | Finished | TrackChanged (gapless, same instance) | Failed(code)
 //   redact_api_key  ApiKey=/api_key= values (any case, every one) → REDACTED, for every logged
 //                   URL and forwarded mpv log line
@@ -1002,6 +1003,9 @@ impl Player {
             if config.audio_stream {
                 init.set_option("vid", "no")?;
                 init.set_option("prefetch-playlist", "yes")?;
+                // mpv's default for everything from the network, said out loud: without it a local
+                // test sound is read 1 s ahead, and `received` takes that pause for the song's end.
+                init.set_option("cache", "yes")?;
             } else {
                 init.set_option(
                     "stream-lavf-o",
