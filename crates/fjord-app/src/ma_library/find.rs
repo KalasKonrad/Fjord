@@ -200,7 +200,9 @@ async fn settled(account: &Account) -> Option<(String, u32)> {
 
 async fn look(account: &Account, words: &str, many: u32) -> Result<Cards> {
     for _ in 0..TRIES {
-        let (sources, origins) = (account.sources.lock().unwrap().clone(), account.origins());
+        // On its own line: the lock is held to the end of a statement, and `origins` takes it too.
+        let sources = account.sources.lock().unwrap().clone();
+        let origins = account.origins();
         let begun = Instant::now();
         let found = account
             .client
@@ -368,6 +370,20 @@ pub(super) mod tests {
         let mut cards = Cards::default();
         cards[shelves::at(Kind::Track)] = songs;
         cards
+    }
+
+    /// The question itself, to a server that isn't there. On a thread of its own: should it wait for
+    /// itself, that's the only way to notice.
+    #[test]
+    fn asking_the_services_comes_to_an_end() {
+        let (done, ended) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let account = account(&[("jellyfin", false), ("spotify", true)]);
+            let rt = tokio::runtime::Runtime::new().unwrap();
+            let _ = done.send(rt.block_on(look(&account, "paper", FEW)).is_err());
+        });
+        let refused = ended.recv_timeout(Duration::from_secs(10));
+        assert_eq!(refused, Ok(true), "no end, or an answer from nobody");
     }
 
     #[test]

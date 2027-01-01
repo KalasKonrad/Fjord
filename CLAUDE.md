@@ -158,7 +158,8 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
 - `slint::Image` and `CardItem` are `!Send`: build Send-safe data off-thread (`SharedPixelBuffer`, meta
   structs) and construct Slint types inside the closure.
 - **`std::sync::Mutex` is not reentrant.** Never call something that locks `state`/`video` while holding that
-  lock — it hangs with no error. Clone what you need, drop the guard, then call. Same for disk I/O
+  lock — it hangs with no error. Clone what you need, drop the guard, then call. An unnamed guard lives to the end
+  of its statement: `(x.lock().unwrap().clone(), self.reads_x())` hangs. Same for disk I/O
   (`save_config`): clone under the lock, save after dropping it.
 - Async results can land after a profile switch or sign-out: guard writes with `session_current(&state, &client)`
   (`Arc::ptr_eq`) or `seerr_session_current`. `start_playback` checks it for every Play: pass it the client you asked,

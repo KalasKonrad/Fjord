@@ -3345,6 +3345,21 @@ instead of 116 (Huge), in a test build without optimization that draws offscreen
 **Tested:** unit tests (which rows for which profile, the order, focus, an answer for older words, the requests), read-only
 requests against a server, pictures drawn offscreen with made-up names. Not live-tested.
 
+### Searching music hung Fjord (2027-01-01, branch `release-0.6.0`)
+
+In r1498 and r1509, for a profile signed in to Music Assistant with a streaming service: the window froze for good at a letter typed
+in the music library's search or the sidebar's Search, half a second or more after the one before. The log ends with that letter; every thread
+waits on a futex, none uses the CPU.
+
+`find::look` had `let (sources, origins) = (account.sources.lock().unwrap().clone(), account.origins());`. The guard of the first
+half isn't named, so it lives to the end of the whole statement, and `origins()` locks `sources` too: the task waits for itself and
+keeps the lock. The next letter's `worth_asking` wants it on the UI thread. So the services were never asked at all: the tests
+covered everything around the request, not the request, and two read-throughs missed it. Two statements now. Test:
+`asking_the_services_comes_to_an_end` (the real `look`, with nobody at the address; on its own thread, as it would hang the test
+too). All other statements that hold a lock's guard without a name were gone through with a script: none locks the same thing
+again. Tried against a real server, with a second thread looking things up every 5 ms meanwhile: first answer after 1.0 s, the
+longer one after 3.5 s, no lookup over 0.2 ms.
+
 ### Searching: what fits, and what first (2026-12-31, branch `release-0.6.0`)
 
 "culd we improve the search?" The last log showed why it was asked: two songs searched for in the grid's Artists view
