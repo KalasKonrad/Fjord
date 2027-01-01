@@ -25,7 +25,8 @@
 //                                   (series → next up; BoxSet toasts), Jellyfin-menu Watchlist row
 //   existing_jellyfin_menu_rows / existing_discover_menu_rows  which row ids exist, in on-screen
 //                                   order — Jellyfin: 0 Resume, 1–6 fixed, 12 Shuffle (an album,
-//                                   artist or playlist: is_song_list), 7 Add to Playlist
+//                                   artist or playlist: is_song_list; a station that is a list of
+//                                   songs: context-menu-shuffle), 7 Add to Playlist
 //                                   (music), 9 Remove from Playlist, 8 Watchlist, 6 View Details
 //                                   last (a Season: 4/5/6; View Details = open-detail, the
 //                                   open_item.rs router); Discover: 1 Request/Edit, 2 Cancel,
@@ -438,6 +439,7 @@ fn open_context_menu_state(g: &AppState, state: &Arc<Mutex<FjordState>>, args: O
     // Only a playlist track sets this, right after opening (album.rs) — every other open clears it.
     g.set_context_menu_playlist_index(-1);
     g.set_context_menu_library(0);
+    g.set_context_menu_shuffle(false);
     g.set_context_menu_item_id(id.clone());
     g.set_context_menu_item_type(item_type.clone());
     g.set_context_menu_series_id(series_id);
@@ -552,7 +554,7 @@ pub(crate) fn wire_context_menu(
                 );
                 if let Some(address) = address {
                     let ctx = ma_library::Ctx::new(&state, &ww, &rt);
-                    ma_library::edit::library_row(&ctx, &AppState::get(&w), &address);
+                    ma_library::edit::menu_rows(&ctx, &AppState::get(&w), &address);
                 }
             },
         );
@@ -779,7 +781,7 @@ pub(crate) fn wire_context_menu(
         });
     }
 
-    // ── context-play-shuffled: an album, artist or playlist, from any of its songs ──
+    // ── context-play-shuffled: an album, artist, playlist or show, from any of its songs ──
     {
         let (state, video) = (Arc::clone(&state), Arc::clone(&video));
         let (ww, rt) = (window.as_weak(), rt_handle.clone());
@@ -1265,12 +1267,16 @@ pub(crate) fn existing_discover_menu_rows(g: &AppState) -> Vec<i32> {
 /// connected), 6 View Details (always, last — as in every menu). A list, not a min/max range:
 /// 7 can be absent while 8 is present. Something of Music Assistant's: it knows no resume position
 /// and no played mark (rows 0, 4 and 8 aren't there), but 10 Play Similar Songs and 11 Add to /
-/// Remove from Library; a station has no end and no page, so it's only played.
+/// Remove from Library; a station has no page and mostly no end, so it's only played — or shuffled, when
+/// it's a list of songs (AI Radio's shows: context-menu-shuffle).
 fn existing_jellyfin_menu_rows(g: &AppState) -> Vec<i32> {
     let item_type = g.get_context_menu_item_type();
     if is_music_assistants(g) {
         if item_type.as_str() == "Radio" {
-            return vec![1, 5];
+            return match g.get_context_menu_shuffle() {
+                true => vec![1, 12, 5],
+                false => vec![1, 5],
+            };
         }
         let mut rows = vec![1];
         if is_song_list(&item_type) {
@@ -1942,6 +1948,12 @@ mod menu_tests {
             labels("ma:library://radio/1", "Radio", false),
             ["Play", "Add to Favorites"]
         );
+        g.set_context_menu_shuffle(true);
+        assert_eq!(
+            labels("ma:library://radio/1", "Radio", false),
+            ["Play", "Shuffle", "Add to Favorites"]
+        );
+        g.set_context_menu_shuffle(false);
         // A Jellyfin album keeps its own.
         let theirs = labels("0123", "MusicAlbum", false);
         assert!(theirs.contains(&"Mark as Played".into()), "{theirs:?}");

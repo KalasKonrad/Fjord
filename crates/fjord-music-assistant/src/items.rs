@@ -4,7 +4,8 @@
 //   Kind           track / album / artist / playlist / radio station (Other: podcasts … — left out here)
 //   Item / items   one thing of the library or a service; `short` ones (an artist in a song, what was
 //                  played last) have just the name, address and picture. in_library, `services` (whose
-//                  library it's in), domain() = the service of a thing outside the library
+//                  library it's in), domain() = the service of a thing outside the library;
+//                  has_songs: a station that is a list of songs (AI Radio's shows)
 //   Quality        `quality`: the format of the item's best file, as its service says
 //   Source         one of the server's music services
 //   service_name   "ytmusic" → "YouTube Music"
@@ -89,6 +90,8 @@ pub struct Item {
     pub owner: String,
     /// A playlist songs can be added to and taken out of.
     pub editable: bool,
+    /// A station with an end, which is a list of songs (AI Radio's shows), not a stream.
+    pub has_songs: bool,
     pub description: String,
     /// False when no service can play it right now.
     pub available: bool,
@@ -288,6 +291,10 @@ impl Item {
             position: count(v, "position"),
             owner: text(v, "owner"),
             editable: flag(v, "is_editable").unwrap_or(false),
+            // A server that doesn't say has only streams.
+            has_songs: kind == Kind::Radio
+                && flag(v, "is_endless") == Some(false)
+                && flag(v, "is_dynamic") != Some(true),
             description: v
                 .get("metadata")
                 .map(|m| text(m, "description"))
@@ -547,6 +554,26 @@ mod tests {
         assert!(!song.favorite && song.available);
         assert_eq!(song.cover.as_ref(), Some(&cover), "the album's picture");
         assert_eq!(song.album.unwrap().year, Some(2001));
+    }
+
+    #[test]
+    fn a_show_is_a_station_with_songs() {
+        let has_songs = |v: Value| Item::parse(&v).unwrap().has_songs;
+        let uri = "library://radio/1";
+        assert!(has_songs(json!({ "uri": uri, "is_endless": false })));
+        assert!(has_songs(
+            json!({ "uri": uri, "is_endless": false, "is_dynamic": false })
+        ));
+        for stream in [
+            json!({ "uri": uri }),
+            json!({ "uri": uri, "is_endless": null }),
+            json!({ "uri": uri, "is_endless": true }),
+            // The server mixes it as it goes, and lets nobody else do it.
+            json!({ "uri": uri, "is_endless": false, "is_dynamic": true }),
+            json!({ "uri": "library://playlist/1", "is_endless": false }),
+        ] {
+            assert!(!has_songs(stream.clone()), "{stream}");
+        }
     }
 
     #[test]

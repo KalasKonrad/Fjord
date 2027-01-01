@@ -24168,6 +24168,16 @@ ended under the header.
   have the page's margins.
 - Looked at in rendered pictures: every page, night blue and light, 1080p and 1280x720 with huge text. Not live-tested.
 
+### Shuffle for AI Radio's shows (2027-01-01, branch `release-0.6.0`)
+
+Asked for: a show had no Shuffle. To the server a show is a radio station, and Fjord took every station for a stream. Since 2.11 a station
+can have an end (`is_endless` false): a list of songs, mixed by the server itself at every start unless the show has
+`shuffle_source_tracks` off. So Play was shuffled already, without saying so. `Item.has_songs` tells such a station, and the options menu
+asks for it when it opens (`edit::menu_rows`, as for "Remove from Library": a card doesn't carry it), then has Shuffle
+(`context-menu-shuffle`), which plays the station with the queue's shuffle on. The DJ that puts the host between the songs works on a
+shuffled queue as well (read in the server's source). A station that is `is_dynamic` mixes as it goes and refuses a shuffle: no row.
+Checked with a read-only request that the user's shows are recognized; not live-tested.
+
 ### Settings: "Profile" said once (2027-01-01, branch `release-0.6.0`)
 
 15 rows said it twice, as the tag after the title and as "— saved for this profile" in the description, and in three sections every row had

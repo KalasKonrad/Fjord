@@ -140,7 +140,8 @@
 //                         request-options-zone (0=Quality 1=Profile 2=Tags 3=Seasons 4=Confirm, absent zones
 //                         skipped; request-options-zone-* + request-options-zones), -confirm-focused,
 //                         -editing/-editing-request-id (Edit Request → PUT)
-//   Context menu          show-context-menu, context-menu-* state/-focused; Discover family:
+//   Context menu          show-context-menu, context-menu-* state/-focused (-library, -shuffle: rows
+//                         Music Assistant has to be asked about); Discover family:
 //                         context-menu-request-id/-availability/-request-pending/-request-mine +
 //                         open-context-menu-discover(CardItem); Jellyfin Watchlist row:
 //                         context-menu-jf-tmdb-id/-jf-media-type + context-jf-toggle-watchlist
@@ -1938,6 +1939,9 @@ export global AppState {
     // Music Assistant's things (ma_library/edit.rs, by open_context_menu_state): 1 = "Add to Library",
     // 2 = "Remove from Library" (known a moment after the menu opened), 0 = neither.
     in-out property <int> context-menu-library: 0;
+    // A station of Music Assistant's that is a list of songs (AI Radio's shows) can be shuffled; also
+    // known a moment after the menu opened.
+    in-out property <bool> context-menu-shuffle: false;
     // The open menu's rows, top to bottom (context_menu.rs menu_rows; pure, so the menu follows the
     // properties it reads while open) and running one (Enter goes through the same Rust function).
     pure callback context-menu-rows() -> [MenuRow];

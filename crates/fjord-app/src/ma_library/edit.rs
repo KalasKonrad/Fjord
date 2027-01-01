@@ -3,8 +3,8 @@
 //   favorite          ♥ on and off (the cards and the open page follow; put back when it fails)
 //   open_picker / add_to / create_with   "Add to Playlist" with their own playlists: the ones songs can be
 //                     added to, or a new one, which takes songs from every service
-//   library_row / library   the options menu's "Add to Library" / "Remove from Library": whether it has
-//                     the row, and what the row does
+//   menu_rows / library   the options menu's rows only the server knows about: "Add to Library" / "Remove
+//                     from Library" (`library`: what it does), and a station's Shuffle
 //   can_remove        only what's in the library through a streaming service alone, never own files
 //   remove_entry      a song out of the open playlist: off the list at once, back when the server refuses
 // ─────────────────────────────────────────────────────────────────────────────
@@ -97,9 +97,9 @@ fn can_add(address: &str, sources: &[Source]) -> bool {
     provider != "library" && !own_files && kinds.contains(&kind)
 }
 
-/// The options menu opened on that thing: the row comes once it's known whether it's there (UI
+/// The options menu opened on that thing: a row comes once it's known whether it's there (UI
 /// thread).
-pub(crate) fn library_row(ctx: &Ctx, g: &AppState, address: &str) {
+pub(crate) fn menu_rows(ctx: &Ctx, g: &AppState, address: &str) {
     let Some(account) = ctx.account() else {
         return;
     };
@@ -109,6 +109,7 @@ pub(crate) fn library_row(ctx: &Ctx, g: &AppState, address: &str) {
     }
     let removable = [Kind::Track, Kind::Album, Kind::Playlist];
     let kind = match split_uri(address) {
+        Some((_, Kind::Radio, _)) => Kind::Radio,
         Some(("library", kind, _)) if removable.contains(&kind) => kind,
         _ => return,
     };
@@ -117,12 +118,21 @@ pub(crate) fn library_row(ctx: &Ctx, g: &AppState, address: &str) {
         ctx,
         |account| async move {
             let item = account.client.item(&address).await?;
-            Ok(can_remove(&item, &account.sources.lock().unwrap()))
+            Ok(match kind {
+                Kind::Radio => item.has_songs,
+                _ => can_remove(&item, &account.sources.lock().unwrap()),
+            })
         },
         move |w, can| {
             let g = AppState::get(w);
             let open = g.get_show_context_menu() && g.get_context_menu_item_id().as_str() == id;
-            if open && can.unwrap_or(false) {
+            if !open || !can.unwrap_or(false) {
+                return;
+            }
+            if kind == Kind::Radio {
+                tracing::debug!("music assistant: this station is a list of songs");
+                g.set_context_menu_shuffle(true);
+            } else {
                 tracing::debug!("music assistant: this {kind:?} can leave the library");
                 g.set_context_menu_library(2);
             }
