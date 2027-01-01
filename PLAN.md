@@ -47,6 +47,7 @@ Version history: [CHANGELOG.md](CHANGELOG.md) (git tags `v0.1.0`–`v0.5.4`). Im
 - [ ] **Music Assistant's server away (2026-12-31).** Restart the server while Library → Music shows: after about 20 seconds Music shows Jellyfin's, and when the server is back all of it again, without a restart of Fjord. A short hiccup of the network changes nothing.
 - [ ] **No sleep block left behind (2027-01-01).** While a film plays, `systemd-inhibit --list` has a line for Fjord (idle:sleep, Playback), and it's gone after Stop. The same with a song. Play again and end Fjord with `kill -9`: the line is gone at once. HTPC: the screen and the machine stay on through a whole film and an hour of music, as before.
 - [ ] **A playlist with a song twice (2027-01-01).** One from Jellyfin and one from Spotify or Music Assistant: Enter on the first of the two plays on with the song below it, Enter on the second with the one below that.
+- [ ] **Another song right after Stop (2027-01-01).** While Music Assistant's music plays: Stop, and at once Enter on another song: it plays.
 
 ### 0.5.4
 - [ ] **Trailers and films still open (2026-12-30).** The address reaches mpv another way: a film, an episode, a song and its gapless next one, a trailer from YouTube and one from the server.

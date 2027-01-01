@@ -23988,3 +23988,7 @@ screen code), and the logs of both machines. What came out, a commit each:
   its row: always the last one with that id. They give the row now. Music Assistant has the opposite: `start_item` is an
   address, and its server takes the first song with it. So where the same song is further up already, Fjord sends the songs
   from the pressed row on instead of the list (`ma_library::play::from_row`).
+- **A song chosen within a second of Stop was refused.** After the user's own stop, `music_assistant::load` turns away what
+  comes for a second: the server's next song was often on its way already. A song asked for in Fjord in that second was
+  taken for the same, and the server told to stop. `Account::asked_to_play` now says when one was last asked for here;
+  only without that, or before the stop, is a song too late (`too_late`).

@@ -14,6 +14,7 @@
 //   start            the request: the same one again while it's on its way is one press too many
 // ─────────────────────────────────────────────────────────────────────────────
 use std::sync::Arc;
+use std::time::Instant;
 
 use anyhow::{Context, Result, bail, ensure};
 use fjord_music_assistant::api::{Client, Enqueue, split_uri};
@@ -90,6 +91,9 @@ pub(crate) fn item(ctx: &Ctx, address: &str, when: When) {
 pub(crate) fn similar(ctx: &Ctx, address: &str) {
     let ctx2 = ctx.clone();
     let address = address.to_string();
+    if let Some(account) = ctx.account() {
+        now(&account);
+    }
     ask(
         ctx,
         |account| async move {
@@ -197,6 +201,12 @@ async fn with_songs(client: &Client, addresses: Vec<String>) -> Vec<String> {
     albums.into_iter().map(|a| a.uri).collect()
 }
 
+/// Music is asked for now: what the server sends from here on isn't from before a stop any more
+/// (music_assistant::load).
+fn now(account: &Account) {
+    *account.asked_to_play.lock().unwrap() = Some(Instant::now());
+}
+
 pub(super) type Request = (Vec<String>, Enqueue, Option<String>, Option<bool>);
 
 fn start(
@@ -222,6 +232,9 @@ fn start(
             return;
         }
         *starting = Some(request.clone());
+    }
+    if matches!(how, Enqueue::Play | Enqueue::Replace) {
+        now(&account);
     }
     let (ctx2, asked) = (ctx.clone(), Arc::clone(&account));
     ask(

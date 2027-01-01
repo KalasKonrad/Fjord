@@ -112,6 +112,8 @@ pub(crate) struct Account {
     player: Mutex<Option<String>>,
     /// The play request on its way.
     starting: Mutex<Option<play::Request>>,
+    /// When the person last asked for music here.
+    asked_to_play: Mutex<Option<Instant>>,
 }
 
 impl Account {
@@ -134,7 +136,12 @@ impl Account {
             queue_turn: Default::default(),
             player: Default::default(),
             starting: Default::default(),
+            asked_to_play: Default::default(),
         }
+    }
+
+    pub(crate) fn asked_to_play(&self) -> Option<Instant> {
+        *self.asked_to_play.lock().unwrap()
     }
 
     fn remember(&self, items: &[Item]) {

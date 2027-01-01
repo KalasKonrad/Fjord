@@ -9,6 +9,7 @@
 //   restart            the link, as Settings say (start-up, a changed setting)
 //   link_config / identity / player_mac  settings → what the link needs; this machine's identity as a player
 //   handle             one command from the server, on the UI thread: load, enqueue, stop, now_playing …
+//   too_late           a song that was on its way when the user stopped the music isn't played
 //   tick → after_tick  the 16 ms tick's part: what the player did, reported to the server (locked), and
 //                      what follows from it (after the lock)
 //   hold / play_on     the server stops a player that was paused for half a minute: the song stays as
@@ -447,14 +448,23 @@ fn set_paused(ctx: &Ctx, g: &AppState, paused: bool) {
     }
 }
 
+/// A song that comes now was on its way when the user stopped the music at `stopped` — unless they have
+/// asked for some since.
+fn too_late(stopped: Instant, asked: Option<Instant>) -> bool {
+    stopped.elapsed() < STOP_SETTLES && asked.is_none_or(|at| at < stopped)
+}
+
 /// A new player for each stream that doesn't follow another without a gap: whatever the old one still
 /// reports is then its own.
 fn load(ctx: &Ctx, w: &MainWindow, stream: u64, url: &str, autoplay: bool) {
     let g = AppState::get(w);
+    let asked = {
+        let s = ctx.state.lock().unwrap();
+        s.ma_account.as_ref().and_then(|a| a.asked_to_play())
+    };
     let (video_played, offset) = {
         let mut vs = ctx.video.lock().unwrap();
-        let settles = |at: Instant| at.elapsed() < STOP_SETTLES;
-        if vs.ma.stopped_here.is_some_and(settles) {
+        if vs.ma.stopped_here.is_some_and(|at| too_late(at, asked)) {
             info!("music assistant: a song from before the user's stop — not playing it");
             vs.ma.report(Report::StoppedHere);
             return;
@@ -1141,6 +1151,18 @@ mod tests {
         assert_eq!(q("flac", Some(24), Some(96000), None), "FLAC 24/96");
         assert_eq!(q("ogg", Some(16), Some(44100), Some(320)), "OGG 320 kbps");
         assert_eq!(q("opus", None, None, None), "Opus");
+    }
+
+    /// Stop, and at once another song: that one isn't taken for the old one's next.
+    #[test]
+    fn a_song_asked_for_after_a_stop_plays() {
+        let now = Instant::now();
+        let (before, after) = (now - Duration::from_millis(50), now);
+        let stopped = now - Duration::from_millis(20);
+        assert!(too_late(stopped, None));
+        assert!(too_late(stopped, Some(before)));
+        assert!(!too_late(stopped, Some(after)));
+        assert!(!too_late(now - STOP_SETTLES * 2, None));
     }
 
     fn ctx(w: &MainWindow, rt: &tokio::runtime::Runtime) -> Ctx {
