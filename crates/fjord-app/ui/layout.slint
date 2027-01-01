@@ -3,10 +3,10 @@
 //             always shown indented below; Library, a group heading, with AppState.library-entries
 //             below it (Fjord's four type grids or the server's libraries — nav 1–4 + show-library +
 //             library-entry), also always shown; an entry is lit only in its own group; Search
-//             (nav 5, the Browse screen); Discover (nav 6, hidden
-//             unless settings-seerr-enabled); Profile (nav 7 — avatar + name row, opens the sidebar
+//             (nav 5, the Browse screen); Discover and Calendar (nav 6
+//             and 8, hidden unless settings-seerr-enabled); Profile (nav 7 — avatar + name row, opens the sidebar
 //             quick-menu); Settings; Quit. Clicks go through AppState.sidebar-open-nav /
-//             sidebar-open-grid, the same functions the keys use. Home … Discover (`groups`) scroll with
+//             sidebar-open-grid, the same functions the keys use. Home … Calendar (`groups`) scroll with
 //             the cursor when the window is too short for every row; the logo, Profile, Settings
 //             and Quit stay. + the content slot, which ends above the key-hint strip
 //             (AppState.hint-bar-h); the sidebar goes on beside it
@@ -51,7 +51,7 @@ export component AppShell inherits HorizontalLayout {
                 }
             }
 
-            // Home … Discover: scrolls when the window is too short for every row (a 720px window with
+            // Home … Calendar: scrolls when the window is too short for every row (a 720px window with
             // the music bar, a server with many libraries), so Profile, Settings and Quit below it
             // are always in the window. A Flickable clips, so it reaches past the rows by the focus
             // glow's reach: to the sides always, up and down only while nothing scrolls (scrolled
@@ -70,7 +70,8 @@ export component AppShell inherits HorizontalLayout {
                 property <length> at: AppState.show-library ? library-list.y + max(0, AppState.library-entry) * row-step
                     : AppState.active-nav == 0 ? 0px
                     : AppState.active-nav <= 4 ? dash-list.y + (AppState.active-nav - 1) * row-step
-                    : AppState.active-nav == 5 ? search-item.y
+                    : AppState.active-nav == 5 ? pages.y
+                    : AppState.active-nav == 6 ? pages.y + 40px + Theme.sp-xs
                     : rows.preferred-height - 40px;
                 property <length> kb-y: fits ? 0px : AppState.scroll-to(self.height, at, at + 40px, rows.preferred-height);
                 changed kb-y => { fl.content-y = kb-y; }
@@ -141,26 +142,36 @@ export component AppShell inherits HorizontalLayout {
                             }
                         }
 
-                        search-item := NavItem {
-                            label: "Search";
-                            active: AppState.active-nav == 5;
-                            clicked => {
-                                AppState.show-library = false;
-                                AppState.library-sidebar-focused = false;
-                                AppState.show-browse = true;
-                                AppState.active-nav = 5;
-                                AppState.nav-selected(5);
-                                AppState.focused-section = -1;
-                                AppState.browse-search-clear();
+                        pages := VerticalLayout {
+                            spacing: Theme.sp-xs;
+                            NavItem {
+                                label: "Search";
+                                active: AppState.active-nav == 5;
+                                clicked => {
+                                    AppState.show-library = false;
+                                    AppState.library-sidebar-focused = false;
+                                    AppState.show-browse = true;
+                                    AppState.active-nav = 5;
+                                    AppState.nav-selected(5);
+                                    AppState.focused-section = -1;
+                                    AppState.browse-search-clear();
+                                }
                             }
-                        }
-                        // Discover (Seerr): hidden entirely, not just skipped in cycling,
-                        // when the integration isn't enabled — Settings → Integrations.
-                        if AppState.settings-seerr-enabled: NavItem {
-                            label: "Discover";
-                            active: AppState.active-nav == 6;
-                            clicked => {
-                                AppState.sidebar-open-nav(6);
+                            // Discover and the calendar (Seerr): hidden entirely, not just skipped in
+                            // cycling, when the integration isn't enabled — Settings → Integrations.
+                            if AppState.settings-seerr-enabled: NavItem {
+                                label: "Discover";
+                                active: AppState.active-nav == 6;
+                                clicked => {
+                                    AppState.sidebar-open-nav(6);
+                                }
+                            }
+                            if AppState.settings-seerr-enabled: NavItem {
+                                label: "Calendar";
+                                active: AppState.active-nav == 8;
+                                clicked => {
+                                    AppState.sidebar-open-nav(8);
+                                }
                             }
                         }
                     }

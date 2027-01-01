@@ -285,8 +285,8 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
 
 ### Screens, animation, glyphs
 - The full-screen pages over the dashboards (Detail, Series, Season, Person, Artist, Album, Collection, Request
-  Detail/Options, Calendar, Blocklist) are a stack: open one with `keys::open_screen(&g, StackScreen::X)` (show flag +
-  open order), never `set_show_x(true)` alone (a restore after playback is the exception). main.slint's `stack` draws
+  Detail/Options, Blocklist, and the calendar from Discover — the sidebar's own is nav 8) are a stack: open one with
+  `keys::open_screen(&g, StackScreen::X)` (show flag + open order), never `set_show_x(true)` alone (a restore after playback is the exception). main.slint's `stack` draws
   them by `AppState.*-z` and `active_mode` gives the keys to the top one; a new page = a `StackScreen` entry + a component
   that `inherits StackPage` (size, page background, fade) mounted there by a FadeGate with `z:` and `fade:`.
 - A Jellyfin item's page is opened only through the router: `AppState.open-detail(id, type)` / `open_item::open_item`

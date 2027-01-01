@@ -281,7 +281,7 @@ pub(crate) fn handle_key(action: &Action, g: &AppState) -> bool {
     if fs < 0 {
         // Sidebar-focused: Up/Down cycle sidebar tabs (matches
         // dispatch_dashboard's fs<0 branch exactly — Down does NOT enter the
-        // grid, it moves to the next tab); Right enters Discover's own
+        // grid, it moves to the next tab); Right and OK enter Discover's own
         // content — the first non-empty landing row when there's no query,
         // the results grid when there is one, the search field if neither
         // has anything to focus yet.
@@ -294,7 +294,7 @@ pub(crate) fn handle_key(action: &Action, g: &AppState) -> bool {
                 crate::browse::sidebar_nav(g, 1);
                 true
             }
-            Action::Right => {
+            Action::Right | Action::Confirm => {
                 if landing {
                     if let Some(first) = landing_row_lens(g).iter().position(|&n| n > 0) {
                         g.set_focused_section(first as i32);
@@ -982,6 +982,21 @@ mod tests {
         g.set_discover_retry_focused(true);
         g.set_active_nav(1);
         assert!(g.get_sidebar_kb_active());
+    }
+
+    /// OK on Discover in the sidebar goes in, like Right and like on the dashboards.
+    #[test]
+    fn right_and_ok_enter_from_the_sidebar() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = crate::MainWindow::new().unwrap();
+        let g = AppState::get(&w);
+        g.set_active_nav(6);
+        g.set_discover_trending(ModelRc::new(VecModel::from(vec![CardItem::default()])));
+        for key in [Action::Right, Action::Confirm] {
+            g.set_focused_section(-1);
+            assert!(handle_key(&key, &g));
+            assert_eq!(g.get_focused_section(), 0);
+        }
     }
 
     /// The request page's lists follow the conditions request_detail.slint shows things by.

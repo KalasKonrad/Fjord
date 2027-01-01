@@ -176,6 +176,7 @@ pub(crate) fn place_now(g: &AppState) -> Place {
         AppMode::ContextMenu | AppMode::QueuePanel | AppMode::NowPlaying => Place::Popup,
         AppMode::Dashboard
         | AppMode::Discover
+        | AppMode::Calendar
         | AppMode::Settings
         | AppMode::Browse
         | AppMode::Library

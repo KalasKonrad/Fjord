@@ -405,7 +405,7 @@ pub(crate) async fn build_calendar_entries(state: Arc<Mutex<FjordState>>, ww: We
     );
     on_ui_while_connected(&ww, &state, &client, move |g| {
         g.set_calendar_loading(false);
-        if g.get_show_calendar() {
+        if calendar_shown(g) {
             push_calendar_view(g, &state2.lock().unwrap());
             load_calendar_pictures(&state2, &ww2, &rt);
         }

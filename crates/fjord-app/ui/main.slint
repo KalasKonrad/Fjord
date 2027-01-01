@@ -15,7 +15,7 @@
 //   startup tier  ConnectingScreen / OfflineScreen (connectivity gate) / LoginScreen /
 //                 ProfilePickerScreen (gate35) / AccountPickerScreen (gate40, above it)
 //   AppShell      dashboards in its content slot (nav 0 Home, 1 TV, 2 Movies, 3 Collections,
-//                 4 Music, 5 Search, 6 Discover if Seerr is enabled, 10 Settings): switched
+//                 4 Music, 5 Search, 6 Discover and 8 Calendar if Seerr is enabled, 10 Settings): switched
 //                 sequentially by shown-nav/nav-fade (fade out, swap, fade in — never two mounted)
 //   BrowseScreen / LibraryGrid / DiscoverScreen  permanently-mounted siblings outside the content
 //                 slot (big lists built once; `*-ever-shown` latches, then `visible` toggles);
@@ -432,6 +432,11 @@ export component MainWindow inherits Window {
                 easing: ease-out-expo;
             }
         }
+        if !AppState.show-browse && shown-nav == 8: CalendarScreen {
+            horizontal-stretch: 1;
+            in-sidebar: true;
+            fade: nav-fade;
+        }
         if !AppState.show-browse && shown-nav == 10: SettingsScreen {
             horizontal-stretch: 1;
             opacity: nav-fade;
@@ -619,7 +624,8 @@ export component MainWindow inherits Window {
             fade: gate32.fade-opacity;
         }
 
-        // Calendar (from Discover's "Coming Up" row). Like every overlay, guarded by !is-playing.
+        // Calendar from Discover's "Coming Up" row (the sidebar's own is in AppShell). Like every
+        // overlay, guarded by !is-playing.
         gate33 := FadeGate {
             show: AppState.show-calendar && !AppState.is-playing;
         }

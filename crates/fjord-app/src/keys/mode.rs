@@ -1,9 +1,9 @@
 // ── fjord-app · keys/mode.rs ─────────────────────────────────────────────────
 //   AppMode            active UI mode; priority: ContextMenu > QueuePanel > NowPlaying > the screen
 //                      stack's top page (Person, Detail, Season, Series, Artist, Collection, Album,
-//                      RequestOptions, RequestDetail, Calendar(DayPopup), Blocklist — the most
+//                      RequestOptions, RequestDetail, Calendar, Blocklist — the most
 //                      recently opened one shown) > BonfireAdmin > Player > Library > Browse >
-//                      Discover > Settings > Dashboard
+//                      Discover > Calendar (the sidebar's) > Settings > Dashboard
 //   StackScreen        the stacked pages as one table: show flag, open-order z (AppState *-z), mode
 //   open_screen        show a page on top of the stack (also when it was open underneath); one put back
 //                      after a cancelled open (page_open.rs) keeps its place
@@ -214,6 +214,8 @@ pub(crate) fn active_mode(g: &crate::AppState) -> AppMode {
         AppMode::Browse
     } else if g.get_active_nav() == 6 {
         AppMode::Discover
+    } else if g.get_active_nav() == crate::discover::CALENDAR_NAV {
+        AppMode::Calendar
     } else if g.get_active_nav() == 10 {
         AppMode::Settings
     } else {

@@ -1,5 +1,6 @@
 // ── fjord-app · calendar.slint ───────────────────────────────────────────────
-//   CalendarScreen   The release calendar (from Discover's "Coming Up" row, its first card): a month of
+//   CalendarScreen   The release calendar, the sidebar's (in-sidebar) or over the window from Discover's
+//                    "Coming Up" row (its first card, with a Back button): a month of
 //                    days on the left, and what comes out on the selected day and after it on the
 //                    right, which follows the cursor. Data and keys: discover/calendar.rs. Top row:
 //                    Back · ◀ month ▶ · Today.
@@ -253,7 +254,10 @@ component ReleaseRow inherits Rectangle {
 }
 
 export component CalendarScreen inherits StackPage {
-    background: Theme.bg;
+    // Beside the sidebar (nav 8) instead of over the window: Back and the focus are the sidebar's too.
+    in property <bool> in-sidebar;
+    property <bool> has-keys: !root.in-sidebar || AppState.focused-section >= 0;
+    background: root.in-sidebar ? transparent : Theme.bg;
 
     // The list takes what its text needs, the month the rest.
     property <length> list-w: min(root.width * 0.42, max(root.width * 0.28, 340px * AppState.text-scale));
@@ -269,16 +273,16 @@ export component CalendarScreen inherits StackPage {
     property <length> cell-w: (root.month-w - 2 * root.side - 6 * root.gap) / 7;
     property <length> cell-h: (root.height - root.days-y - root.side - (root.weeks - 1) * root.gap) / root.weeks;
     // The list's release tells its day in the month, too.
-    property <int> marked: AppState.calendar-zone == 2 && AppState.calendar-row < AppState.calendar-rows.length
+    property <int> marked: root.has-keys && AppState.calendar-zone == 2 && AppState.calendar-row < AppState.calendar-rows.length
         ? AppState.calendar-rows[AppState.calendar-row].cell : AppState.calendar-cursor;
 
     // ── Top row ─────────────────────────────────────────────────────────────
-    FjordButton {
+    if !root.in-sidebar: FjordButton {
         x: 16px;
         y: 16px;
         text: "← Back";
         width: 88px * AppState.text-scale;
-        kbd-focused: AppState.calendar-zone == 0 && AppState.calendar-button == 0;
+        kbd-focused: root.has-keys && AppState.calendar-zone == 0 && AppState.calendar-button == 0;
         clicked => { AppState.calendar-press(0); }
     }
 
@@ -287,7 +291,7 @@ export component CalendarScreen inherits StackPage {
         y: 16px;
         icon-left: "◀";
         width: 44px * AppState.text-scale;
-        kbd-focused: AppState.calendar-zone == 0 && AppState.calendar-button == 1;
+        kbd-focused: root.has-keys && AppState.calendar-zone == 0 && AppState.calendar-button == 1;
         clicked => { AppState.calendar-press(1); }
     }
 
@@ -310,7 +314,7 @@ export component CalendarScreen inherits StackPage {
         y: 16px;
         icon-left: "▶";
         width: 44px * AppState.text-scale;
-        kbd-focused: AppState.calendar-zone == 0 && AppState.calendar-button == 2;
+        kbd-focused: root.has-keys && AppState.calendar-zone == 0 && AppState.calendar-button == 2;
         clicked => { AppState.calendar-press(2); }
     }
 
@@ -319,7 +323,7 @@ export component CalendarScreen inherits StackPage {
         y: 16px;
         text: "Today";
         width: 88px * AppState.text-scale;
-        kbd-focused: AppState.calendar-zone == 0 && AppState.calendar-button == 3;
+        kbd-focused: root.has-keys && AppState.calendar-zone == 0 && AppState.calendar-button == 3;
         clicked => { AppState.calendar-press(3); }
     }
 
@@ -379,7 +383,8 @@ export component CalendarScreen inherits StackPage {
             x: Theme.sp-lg;
             y: heading.height + Theme.sp;
             width: parent.width - 2 * Theme.sp-lg;
-            text: "Nothing more is known to come out.\n\nHere you see what's on your watchlist, what has been requested, and new episodes of the shows in your library.";
+            text: !AppState.seerr-connected ? "The dates come from Seerr. Connect it in Settings → Integrations."
+                : "Nothing more is known to come out.\n\nHere you see what's on your watchlist, what has been requested, and new episodes of the shows in your library.";
             color: Theme.text-subtle;
             font-size: Theme.fs-base * AppState.text-scale;
             wrap: word-wrap;
@@ -438,8 +443,11 @@ export component CalendarScreen inherits StackPage {
                         }
                         if row.heading == "": ReleaseRow {
                             release: row;
-                            kbd-focused: AppState.calendar-zone == 2 && AppState.calendar-row == i;
+                            kbd-focused: root.has-keys && AppState.calendar-zone == 2 && AppState.calendar-row == i;
                             clicked => {
+                                if root.in-sidebar {
+                                    AppState.focused-section = 0;
+                                }
                                 AppState.calendar-zone = 2;
                                 AppState.calendar-row = i;
                                 AppState.calendar-open-row(i);
@@ -459,7 +467,7 @@ export component CalendarScreen inherits StackPage {
         height: root.cell-h;
         cell: cell;
         selected: root.marked == i;
-        kbd-focused: AppState.calendar-zone == 1 && AppState.calendar-cursor == i;
+        kbd-focused: root.has-keys && AppState.calendar-zone == 1 && AppState.calendar-cursor == i;
         clicked => { AppState.calendar-pick(i); }
     }
 }

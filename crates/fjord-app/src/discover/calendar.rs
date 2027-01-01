@@ -1,7 +1,8 @@
 // ── fjord-app · discover/calendar.rs ─────────────────────────────────────────
 //   The calendar page (calendar.slint): a month of days with pictures, and beside it what comes out
 //   on the selected day and after it. Its releases are FjordState.discover_calendar_entries
-//   (coming_up.rs).
+//   (coming_up.rs). It's beside the sidebar (CALENDAR_NAV) or over the window from Discover
+//   (show-calendar, on_its_own); calendar_shown: either of them.
 //   week_start / week_start_of   the week's first day, from the system's locale (LC_ALL, LC_TIME, LANG)
 //   month_days                   the days a month's page shows: whole weeks, the neighbours' days too
 //   agenda                       the releases beside the month: the day's, then the following ones
@@ -11,18 +12,24 @@
 //                                day names, calendar-cells, calendar-rows. Changes only what differs
 //                                (sync_model), so a picture that arrives doesn't rebuild the month
 //   select_day / move_days       another day, also in another month
-//   open_calendar                from Coming Up's last card: today, then a fresh build
+//   show_todays_calendar         on arriving at either: today, its pictures, then a fresh build, at most
+//                                one a minute (the sidebar's cursor only passes by)
+//   open_calendar                from Coming Up's first card
 //   load_calendar_pictures       a wide picture (days) and a poster (list) per title, nearest first;
 //                                kept in PICTURES (UI thread) until forget_calendar_pictures
 //   handle_key_calendar          keys: 0 the buttons, 1 the days (Left/Right a day, Up/Down a week,
 //                                through the months), 2 the list. OK on a day with one release opens
-//                                it, else goes to the list; Back: list → days → closed
+//                                it, else goes to the list; Back: list → days → closed, or the
+//                                sidebar, whose keys are here too while it has them
 // ─────────────────────────────────────────────────────────────────────────────
 use super::*;
 use crate::{CalendarCell, CalendarRow};
 use chrono::{Datelike, Days, NaiveDate, Weekday};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+
+/// The calendar's entry in the sidebar (AppState.active-nav).
+pub(crate) const CALENDAR_NAV: i32 = 8;
 
 const ZONE_BUTTONS: i32 = 0;
 const ZONE_DAYS: i32 = 1;
@@ -237,7 +244,7 @@ pub(crate) fn load_calendar_pictures(
                         pictures.remove(&name);
                     }
                 });
-                if g.get_show_calendar() {
+                if calendar_shown(g) {
                     push_calendar_view(g, &state2.lock().unwrap());
                 }
             });
@@ -246,6 +253,36 @@ pub(crate) fn load_calendar_pictures(
 }
 
 // ── The page ─────────────────────────────────────────────────────────────────
+
+/// Over the window, with its own Back button.
+fn on_its_own(g: &AppState) -> bool {
+    g.get_show_calendar()
+}
+
+pub(crate) fn calendar_shown(g: &AppState) -> bool {
+    on_its_own(g) || g.get_active_nav() == CALENDAR_NAV
+}
+
+/// The keys are in the page, not in the sidebar beside it.
+fn has_keys(g: &AppState) -> bool {
+    on_its_own(g) || g.get_focused_section() >= 0
+}
+
+/// A click or key goes into the page.
+fn take_keys(g: &AppState) {
+    if !on_its_own(g) {
+        g.set_focused_section(0);
+    }
+}
+
+/// Back: to the sidebar, or what the page was opened from.
+fn leave(g: &AppState) {
+    if on_its_own(g) {
+        g.set_show_calendar(false);
+    } else {
+        g.set_focused_section(-1);
+    }
+}
 
 fn selected_day(g: &AppState) -> NaiveDate {
     NaiveDate::from_ymd_opt(
@@ -386,29 +423,48 @@ pub(crate) fn move_days(g: &AppState, state: &Arc<Mutex<FjordState>>, days: i32)
     }
 }
 
-pub(crate) fn open_calendar(
+/// On arriving at the page: today, from what's known, and a fresh build behind it.
+pub(crate) fn show_todays_calendar(
     g: &AppState,
     state: &Arc<Mutex<FjordState>>,
     ww: &Weak<MainWindow>,
     rt: &tokio::runtime::Handle,
 ) {
     g.set_calendar_zone(ZONE_DAYS);
-    g.set_calendar_loading(true); // until the build below is through
     select_day(g, state, today());
-    crate::keys::open_screen(g, crate::keys::StackScreen::Calendar);
+    if state.lock().unwrap().seerr_client.is_none() {
+        return;
+    }
     load_calendar_pictures(state, ww, rt);
-    rt.spawn(build_calendar_entries(Arc::clone(state), ww.clone()));
+    if crate::should_revalidate(state, "calendar") {
+        g.set_calendar_loading(true); // until the build is through
+        ensure_discover_watchlist(Arc::clone(state), ww.clone(), rt.clone());
+        // Which films are in the library, for their own pages.
+        spawn_movies_list_fetch(Arc::clone(state), ww.clone(), rt.clone(), false);
+        spawn_calendar_build(state, ww, rt);
+    }
+}
+
+pub(crate) fn open_calendar(
+    g: &AppState,
+    state: &Arc<Mutex<FjordState>>,
+    ww: &Weak<MainWindow>,
+    rt: &tokio::runtime::Handle,
+) {
+    show_todays_calendar(g, state, ww, rt);
+    crate::keys::open_screen(g, crate::keys::StackScreen::Calendar);
 }
 
 /// One of the buttons at the top, by mouse or key.
 pub(crate) fn press_calendar_button(g: &AppState, state: &Arc<Mutex<FjordState>>, button: i32) {
+    take_keys(g);
     g.set_calendar_zone(ZONE_BUTTONS);
     g.set_calendar_button(button);
     let day = selected_day(g);
     let month = chrono::Months::new(1);
     let day = match button {
         BUTTON_BACK => {
-            g.set_show_calendar(false);
+            leave(g);
             return;
         }
         BUTTON_PREV => day.checked_sub_months(month),
@@ -426,10 +482,11 @@ pub(crate) fn press_calendar_button(g: &AppState, state: &Arc<Mutex<FjordState>>
 /// A click on a day selects it, one on the selected day is its OK.
 pub(crate) fn pick_calendar_cell(g: &AppState, state: &Arc<Mutex<FjordState>>, cell: i32) {
     let before = g.get_calendar_cursor();
-    if cell == before && g.get_calendar_zone() == ZONE_DAYS {
+    if cell == before && has_keys(g) && g.get_calendar_zone() == ZONE_DAYS {
         confirm_day(g);
         return;
     }
+    take_keys(g);
     g.set_calendar_zone(ZONE_DAYS);
     move_days(g, state, cell - before);
 }
@@ -451,14 +508,28 @@ fn confirm_day(g: &AppState) {
 }
 
 pub(crate) fn handle_key_calendar(action: &Action, g: &AppState) -> bool {
+    if !has_keys(g) {
+        match action {
+            Action::Up => crate::browse::sidebar_nav(g, -1),
+            Action::Down => crate::browse::sidebar_nav(g, 1),
+            Action::Right | Action::Confirm => {
+                take_keys(g);
+                g.set_calendar_zone(ZONE_DAYS);
+            }
+            _ => return false,
+        }
+        return true;
+    }
     if *action == Action::Back && g.get_calendar_zone() != ZONE_LIST {
-        g.set_show_calendar(false);
+        leave(g);
         return true;
     }
     match g.get_calendar_zone() {
         ZONE_BUTTONS => {
             let button = g.get_calendar_button();
             match action {
+                // The sidebar is left of its page's first button.
+                Action::Left if button <= BUTTON_PREV && !on_its_own(g) => leave(g),
                 Action::Left => g.set_calendar_button((button - 1).max(BUTTON_BACK)),
                 Action::Right => g.set_calendar_button((button + 1).min(BUTTON_TODAY)),
                 Action::Down => g.set_calendar_zone(ZONE_DAYS),
@@ -691,6 +762,57 @@ mod tests {
         assert_eq!((selected_day(&g), g.get_calendar_zone()), (day, ZONE_DAYS));
         press(Action::Back);
         assert!(!g.get_show_calendar());
+    }
+
+    /// Beside the sidebar: Right or OK goes in, Back and Left from the first button come out again.
+    #[test]
+    fn the_sidebars_calendar() {
+        i_slint_backend_testing::init_no_event_loop();
+        let w = MainWindow::new().unwrap();
+        let g = AppState::get(&w);
+        g.set_show_login(false);
+        g.set_settings_seerr_enabled(true);
+        let state = Arc::new(Mutex::new(FjordState::new()));
+        let (st, ww) = (Arc::clone(&state), w.as_weak());
+        g.on_calendar_move(move |n| move_days(&AppState::get(&ww.unwrap()), &st, n));
+        g.invoke_sidebar_open_nav(CALENDAR_NAV);
+        let day = today();
+        select_day(&g, &state, day);
+        let press = |a: Action| assert!(handle_key_calendar(&a, &g), "{a:?}");
+        assert!(calendar_shown(&g) && g.get_sidebar_kb_active());
+        for (enter, leave) in [
+            (Action::Right, Action::Back),
+            (Action::Confirm, Action::Back),
+        ] {
+            press(enter);
+            assert!(!g.get_sidebar_kb_active());
+            press(Action::Right);
+            assert_eq!(selected_day(&g), day + Days::new(1));
+            press(Action::Left);
+            press(leave);
+            assert!(g.get_sidebar_kb_active() && calendar_shown(&g));
+        }
+        // No Back button: Left from ◀ is the sidebar.
+        press(Action::Right);
+        g.set_calendar_zone(ZONE_BUTTONS);
+        g.set_calendar_button(BUTTON_NEXT);
+        press(Action::Left);
+        assert_eq!(g.get_calendar_button(), BUTTON_PREV);
+        press(Action::Left);
+        assert!(g.get_sidebar_kb_active());
+        // The first click on the selected day only goes in.
+        g.set_calendar_zone(ZONE_DAYS);
+        pick_calendar_cell(&g, &state, g.get_calendar_cursor());
+        assert_eq!(
+            (g.get_focused_section(), g.get_calendar_zone()),
+            (0, ZONE_DAYS)
+        );
+        press(Action::Back);
+        press(Action::Up);
+        assert_eq!(g.get_active_nav(), 6);
+        press(Action::Down);
+        press(Action::Down);
+        assert_eq!(g.get_active_nav(), 7);
     }
 
     /// What's shown stays when nothing changed: a picture that arrives redraws its day, not the month.

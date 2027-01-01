@@ -24110,3 +24110,16 @@ Two things the calendar still lacked, found while giving it a place in the sideb
 - The new page lets Down at the end of its list go on into the music bar, but `show-calendar` was still one of the overlays that
   take the bar's keys: the bar was remembered without showing it, and had the keys once the calendar closed. It's off that list,
   and R (resume the player) works there too.
+
+### The calendar in the sidebar (2027-01-01, branch `release-0.6.0`)
+
+Asked for: an entry of its own. `active-nav` 8 (`discover::CALENDAR_NAV`), below Discover and like it only with Seerr enabled.
+
+- One page component, two places: `CalendarScreen` in AppShell's slot (`in-sidebar`: no Back button, no focus while the sidebar has
+  the keys) and as the stack page Discover's card opens. Both use the same state; only one can be on the screen. `calendar_shown`,
+  `has_keys`, `take_keys` and `leave` in calendar.rs are where the two differ.
+- Left on a day is the day before, so Back leads to the sidebar, and Left from ◀, the first button.
+- Arriving shows today at once from what's known. The rebuild is limited to one a minute (`should_revalidate`): the sidebar opens
+  every page its cursor passes.
+- The sidebar at 1280x720 scrolls one row more; at 1080p everything fits at every text size.
+- On the way: OK on Discover in the sidebar did nothing, although the key hint said "Open". It goes in now, like Right.

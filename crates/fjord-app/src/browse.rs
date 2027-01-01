@@ -24,7 +24,7 @@
 //   handle_key               keyboard dispatch for the browse list / sidebar
 //   NavStop / next_stop      the sidebar's rows as shown (Home's dashboards and Library's entries
 //                            — AppState.library-entries, Grid(i) — always; Library's heading
-//                            passed by; Discover only with Seerr enabled) — unit-tested
+//                            passed by; Discover and Calendar only with Seerr enabled) — unit-tested
 //   sidebar_nav              sidebar Up/Down: next_stop, then AppState.sidebar-open-nav / -open-grid
 //                            (the functions the clicks use) or Search; a grid reached by a quick
 //                            step (< QUICK_STEP after the last) only waits (library-waiting)
@@ -681,6 +681,7 @@ pub(crate) enum NavStop {
     Grid(i32),
     Search,
     Discover,
+    Calendar,
     Profile,
     Settings,
     Quit,
@@ -695,6 +696,7 @@ impl NavStop {
             5 => Self::Search,
             6 => Self::Discover,
             7 => Self::Profile,
+            8 => Self::Calendar,
             10 => Self::Settings,
             11 => Self::Quit,
             _ => Self::Home,
@@ -710,21 +712,22 @@ impl NavStop {
             Self::Search => 5,
             Self::Discover => 6,
             Self::Profile => 7,
+            Self::Calendar => 8,
             Self::Settings => 10,
             Self::Quit => 11,
         })
     }
 }
 
-/// The sidebar's rows the cursor can stop on, top to bottom (Discover only with Seerr enabled — a
-/// hidden tab can't take the cursor).
+/// The sidebar's rows the cursor can stop on, top to bottom (Discover and Calendar only with Seerr
+/// enabled — a hidden tab can't take the cursor).
 fn visible_stops(seerr_on: bool, entries: usize) -> Vec<NavStop> {
     let mut rows = vec![NavStop::Home];
     rows.extend((1..=4).map(NavStop::Dashboard));
     rows.extend((0..entries as i32).map(NavStop::Grid));
     rows.push(NavStop::Search);
     if seerr_on {
-        rows.push(NavStop::Discover);
+        rows.extend([NavStop::Discover, NavStop::Calendar]);
     }
     rows.extend([NavStop::Profile, NavStop::Settings, NavStop::Quit]);
     rows
@@ -944,7 +947,7 @@ mod sidebar_tests {
     use NavStop::*;
 
     /// Up/Down follow the rows as shown: both groups' entries always, Library's heading passed by,
-    /// Discover only with Seerr, wrapping at the ends.
+    /// Discover and Calendar only with Seerr, wrapping at the ends.
     #[test]
     fn the_sidebar_moves_through_the_rows_it_shows() {
         let down = |at| next_stop(at, 1, true, 4);
@@ -955,7 +958,8 @@ mod sidebar_tests {
         assert_eq!(down(Grid(0)), Grid(1));
         assert_eq!(down(Grid(3)), Search);
         assert_eq!(down(Search), Discover);
-        assert_eq!(down(Discover), Profile);
+        assert_eq!(down(Discover), Calendar);
+        assert_eq!(down(Calendar), Profile);
         assert_eq!(down(Profile), Settings);
         assert_eq!(down(Settings), Quit);
         assert_eq!(down(Quit), Home);
@@ -967,9 +971,10 @@ mod sidebar_tests {
         assert_eq!(up(Grid(1)), Grid(0));
         assert_eq!(up(Search), Grid(3));
         assert_eq!(up(Discover), Search);
-        assert_eq!(up(Profile), Discover);
+        assert_eq!(up(Profile), Calendar);
+        assert_eq!(up(Calendar), Discover);
 
-        // Without Seerr there's no Discover row.
+        // Without Seerr there's neither.
         assert_eq!(next_stop(Search, 1, false, 4), Profile);
         assert_eq!(next_stop(Profile, -1, false, 4), Search);
         assert_eq!(next_stop(Settings, -1, false, 4), Profile);
@@ -1001,6 +1006,7 @@ mod sidebar_tests {
             Dashboard(3),
             Search,
             Discover,
+            Calendar,
             Profile,
             Settings,
             Quit,
