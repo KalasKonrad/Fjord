@@ -24234,3 +24234,21 @@ The two pickers and Manage Profiles each drew their own circle (108 and 96 px) w
   the top; its height is now what's there, at most 180 px. The block's own place is unchanged (it was tuned over several reports).
 - Sign-in, the offline screen and Manage Profiles have one accent button; Quick Connect, Cancel, Quit, Change Server and ✕ are `quiet`.
 - Looked at in rendered pictures: two to many profiles, two households, accounts, 1080p and 1280x720, huge text, light. Not live-tested.
+
+### Now Playing, calmer (2027-01-02, branch `release-0.6.0`)
+
+Before: a title bar, a cover of some 380 px at 1080p, two rows of accent buttons and a strip of covers with a heading row, each on its own plate.
+
+- No bars. The cover is as large as the window leaves room for (`cover-size`, 120 to 720 px): the height minus what the title (wraps, up to
+  three lines), the artist, the source, the progress line, the buttons and the strip take. In the middle; with lyrics `beside` puts the
+  cover's column left of them.
+- One row of buttons, `RoundButton`: the player's `OsdRound`, moved to buttons.slint so both use it. Shuffle and repeat light only their
+  symbol when they're on (`lit`), so the accent fill stays the focus's alone. Rust has one list for the order (`np_row`), and ☾ that
+  goes away under the cursor (the screensaver turned off elsewhere) leads to ⏯.
+- In a narrow column (`col-w` under 528 px: lyrics in a 1280 px window) the buttons overlapped at their usual distance; `tight` closes
+  them up.
+- Up Next: small covers with the name beside them on two lines, on one with large text, where two were cut off.
+- The player and Now Playing stay dark in the light theme but took the light theme's darker accent. `Theme.dark-accent` is the accent for
+  such places; `IconCircleButton` takes it with `on-dark`.
+- 💿 is a button's symbol now, so it's in `icon-lift` and the test of the fonts.
+- Looked at in rendered pictures: with and without lyrics, long title, 1080p and 1280x720, huge text, light with glow. Not live-tested.

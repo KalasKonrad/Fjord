@@ -1,5 +1,5 @@
 // ── fjord-app · theme.slint ──────────────────────────────────────────────────
-//   Theme           global design tokens: colors (the looks: theme-key → light, gray; accent/-hover/-muted from
+//   Theme           global design tokens: colors (the looks: theme-key → light, gray; accent/-hover/-muted/dark-accent from
 //                   accent-key — the per-profile Accent color, bound to AppState.settings-accent-color; focus-white/-gold/-green/-red, master-ring, blackout, video-bg,
 //                   row/image hover tints, OSD text and seek-bar colors, osd-fade/card-title-fade gradients), spacing,
 //                   radius, font sizes
@@ -86,6 +86,8 @@ export global Theme {
         : accent-key == "azure" || (gray && accent-key != "turquoise") ? #00a4dc
         : #00a2ba;
     out property <color> accent:          light ? accent-base.darker(0.3) : accent-base;
+    // On what stays dark in the light theme (the player, Now Playing).
+    out property <color> dark-accent:     accent-base;
     out property <color> accent-hover:    accent.darker(0.15);
     out property <color> accent-muted:    accent.with-alpha(0.25);
 

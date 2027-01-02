@@ -10,7 +10,6 @@
 //                         instant hard cut — see playback.rs's VideoState.pending_skip_seek.
 //                         duration = AppState.settings-skip-fade-ms (Settings-configurable) ×
 //                         settings-animation-speed — audio ramps/mutes alongside it (SkipFadeAudio)
-//   OsdRound              a round button of the controls, its name below it while it's selected
 //   OsdPrompt / OsdPromptLabel  the end-of-episode prompts' one look (dark panel, large radius,
 //                         16px above the controls' area, width from the content up to max-w)
 //   skip-segment prompt   ask mode: one focused "Skip Intro →" button; Enter confirms
@@ -52,7 +51,7 @@ import { AppState } from "app_state.slint";
 import {
     FocusHalo,
     FjordButton,
-    IconCircleButton,
+    RoundButton,
     StatRow,
     LoadingSpinner,
     FadeInTrigger,
@@ -88,41 +87,10 @@ component OsdPrompt inherits Rectangle {
 
 // A prompt's heading ("Intro · 5s", "Up Next · 10s").
 component OsdPromptLabel inherits Text {
-    color: Theme.accent;
+    color: Theme.dark-accent;
     font-size: Theme.fs-sm * AppState.text-scale;
     font-weight: 700;
     vertical-alignment: center;
-}
-
-// A round button of the controls, its name below it while it's selected or under the pointer: a symbol
-// alone doesn't say what it does. The name takes no room in the row.
-component OsdRound inherits Rectangle {
-    in property <string> icon;
-    in property <string> name;
-    in property <length> size: 44px;
-    in property <bool> selected;
-    callback clicked();
-    width: root.size;
-
-    button := IconCircleButton {
-        on-dark: true;
-        size: root.size;
-        icon: root.icon;
-        // The circle keeps its size at every text size, so its symbol does too; a double one is wider.
-        glyph: (root.icon == "◀◀" || root.icon == "▶▶" ? 0.68 : 0.9) / AppState.text-scale;
-        active: root.selected;
-        kbd-focused: root.selected;
-        clicked => { root.clicked(); }
-    }
-
-    if root.selected || button.has-hover: Text {
-        x: (parent.width - self.width) / 2;
-        y: button.y + button.height + Theme.sp-sm;
-        width: self.preferred-width;
-        text: root.name;
-        color: Theme.text-bright;
-        font-size: Theme.fs-md * AppState.text-scale;
-    }
 }
 
 // ── Reusable track-selection panel (Sub / Audio / Video) ─────────────────────
@@ -167,7 +135,7 @@ component TrackPanel inherits Rectangle {
 
             Text {
                 text: root.title;
-                color: Theme.accent;
+                color: Theme.dark-accent;
                 font-size: Theme.fs-xs * AppState.text-scale;
                 font-weight: 700;
                 height: 24px;
@@ -206,7 +174,7 @@ component TrackPanel inherits Rectangle {
                     alignment: start;
                     Text {
                         text: "Off";
-                        color: root.current-id == 0 ? Theme.accent : Theme.dark-text;
+                        color: root.current-id == 0 ? Theme.dark-accent : Theme.dark-text;
                         font-size: Theme.fs-sm * AppState.text-scale;
                         vertical-alignment: center;
                     }
@@ -254,7 +222,7 @@ component TrackPanel inherits Rectangle {
                     padding-right: Theme.sp-md;
                     Text {
                         text: t.label;
-                        color: root.current-id == t.id ? Theme.accent : Theme.dark-text;
+                        color: root.current-id == t.id ? Theme.dark-accent : Theme.dark-text;
                         font-size: Theme.fs-sm * AppState.text-scale;
                         wrap: word-wrap;
                         vertical-alignment: center;
@@ -388,7 +356,7 @@ export component PlayerScreen inherits Rectangle {
             Text {
                 text: "▸";
                 font-family: "Noto Sans Symbols 2";
-                color: Theme.accent;
+                color: Theme.dark-accent;
                 font-size: Theme.fs-xs * AppState.text-scale;
                 font-weight: 700;
                 vertical-alignment: center;
@@ -423,7 +391,7 @@ export component PlayerScreen inherits Rectangle {
             Text {
                 text: "⏱";
                 font-family: "Noto Sans Symbols 2";
-                color: Theme.accent;
+                color: Theme.dark-accent;
                 font-size: Theme.fs-xs * AppState.text-scale;
                 font-weight: 700;
                 vertical-alignment: center;
@@ -586,7 +554,7 @@ export component PlayerScreen inherits Rectangle {
                     x: 0;
                     width: parent.width * parent.fill;
                     height: parent.height;
-                    background: Theme.accent;
+                    background: Theme.dark-accent;
                     border-radius: self.height / 2;
                 }
             }
@@ -656,7 +624,7 @@ export component PlayerScreen inherits Rectangle {
         VerticalLayout {
             padding-left: root.side;
             padding-right: root.side;
-            // Under the buttons there's room for the name of the one that's selected (OsdRound).
+            // Under the buttons there's room for the name of the one that's selected (RoundButton).
             padding-bottom: AppState.controls-visible ? 10px + 20px * AppState.text-scale : Theme.sp-lg;
             spacing: Theme.sp-sm;
             alignment: end;
@@ -752,7 +720,7 @@ export component PlayerScreen inherits Rectangle {
                             x: 0;
                             width: seek-track.display-pos * parent.width;
                             height: parent.height;
-                            background: Theme.accent;
+                            background: Theme.dark-accent;
                             border-radius: seek-track.bar-h / 2;
                         }
                     }
@@ -888,14 +856,14 @@ export component PlayerScreen inherits Rectangle {
                     x: min((parent.width - self.width) / 2, tracks.x - self.width - Theme.sp-lg);
                     width: self.preferred-width;
                     spacing: Theme.sp-md;
-                    OsdRound {
+                    RoundButton {
                         icon: "◀◀";
                         name: "Back " + AppState.settings-seek-step-long-secs + " s";
                         selected: AppState.osd-ring(1);
                         clicked => { AppState.osd-press(1); }
                     }
 
-                    OsdRound {
+                    RoundButton {
                         size: 56px;
                         icon: AppState.is-paused ? "▶" : "⏸";
                         name: AppState.is-paused ? "Play" : "Pause";
@@ -903,14 +871,14 @@ export component PlayerScreen inherits Rectangle {
                         clicked => { AppState.osd-press(2); }
                     }
 
-                    OsdRound {
+                    RoundButton {
                         icon: "▶▶";
                         name: "Forward " + AppState.settings-seek-step-long-secs + " s";
                         selected: AppState.osd-ring(3);
                         clicked => { AppState.osd-press(3); }
                     }
 
-                    OsdRound {
+                    RoundButton {
                         icon: "■";
                         name: "Stop";
                         selected: AppState.osd-ring(4);
@@ -1037,7 +1005,7 @@ export component PlayerScreen inherits Rectangle {
 
             Text {
                 text: "VIDEO";
-                color: Theme.accent;
+                color: Theme.dark-accent;
                 font-size: Theme.fs-2xs * AppState.text-scale;
                 font-weight: 700;
                 letter-spacing: 1.2px;
@@ -1083,7 +1051,7 @@ export component PlayerScreen inherits Rectangle {
 
             Text {
                 text: "AUDIO";
-                color: Theme.accent;
+                color: Theme.dark-accent;
                 font-size: Theme.fs-2xs * AppState.text-scale;
                 font-weight: 700;
                 letter-spacing: 1.2px;
@@ -1106,7 +1074,7 @@ export component PlayerScreen inherits Rectangle {
 
             Text {
                 text: "SYNC";
-                color: Theme.accent;
+                color: Theme.dark-accent;
                 font-size: Theme.fs-2xs * AppState.text-scale;
                 font-weight: 700;
                 letter-spacing: 1.2px;
@@ -1239,7 +1207,7 @@ export component PlayerScreen inherits Rectangle {
 
             Text {
                 text: "SYNC";
-                color: Theme.accent;
+                color: Theme.dark-accent;
                 font-size: Theme.fs-xs * AppState.text-scale;
                 font-weight: 700;
                 letter-spacing: 1.2px;
@@ -1273,7 +1241,7 @@ export component PlayerScreen inherits Rectangle {
 
                 Text {
                     text: (AppState.sub-delay-ms >= 0 ? "+" : "") + AppState.sub-delay-ms + " ms";
-                    color: AppState.sub-delay-ms == 0 ? Theme.dark-text-subtle : Theme.accent;
+                    color: AppState.sub-delay-ms == 0 ? Theme.dark-text-subtle : Theme.dark-accent;
                     font-size: Theme.fs-sm * AppState.text-scale;
                     font-weight: 700;
                     vertical-alignment: center;
@@ -1321,7 +1289,7 @@ export component PlayerScreen inherits Rectangle {
 
                 Text {
                     text: (AppState.audio-delay-ms >= 0 ? "+" : "") + AppState.audio-delay-ms + " ms";
-                    color: AppState.audio-delay-ms == 0 ? Theme.dark-text-subtle : Theme.accent;
+                    color: AppState.audio-delay-ms == 0 ? Theme.dark-text-subtle : Theme.dark-accent;
                     font-size: Theme.fs-sm * AppState.text-scale;
                     font-weight: 700;
                     vertical-alignment: center;

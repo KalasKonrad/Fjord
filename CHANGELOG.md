@@ -111,6 +111,9 @@ are bumped together as one step, not separately.
 - **"Who's watching?" has larger pictures**, as large as the row has room for, and
   the lock of a profile with a PIN is no longer cut off. Signing in has one bright
   button, Connect.
+- **Now Playing is calm and large.** A much bigger cover and title, in the middle,
+  or at the left with the lyrics beside them; one row of round buttons like the
+  player's, and what comes next as a slim strip at the bottom. Nothing else.
 - The mini player and the desktop's media controls name the show too when an
   episode was started from its own page.
 - **Settings are calmer to read.** Playback, Subtitles & language and Interface say
@@ -143,6 +146,8 @@ are bumped together as one step, not separately.
   holes.
 - After a crash during playback, Fjord could keep the computer from going to
   sleep until you logged out. Now the block always ends together with Fjord.
+- In the light theme the accent color was hard to see in the player and in Now
+  Playing, which stay dark there.
 - At the bigger text sizes the on-screen keyboard cut off "Space" and "Done".
 - In a playlist with the same song twice, playing from the first one started at the
   last one, and everything between them was skipped.

@@ -281,7 +281,8 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
   What lies on a poster is on dark ground in every theme: use `dark-text*`/`dark-surface*`. An item page's picture is
   veiled in the page's own ground (`PageBackdrop`, light in the light theme): the page uses the ordinary tokens.
   What stays dark in the light theme (player, Now Playing, toasts) uses the `dark-*` tokens and `on-dark: true` on its
-  `FocusGlow`/`FocusHalo`/`FjordButton`/`IconCircleButton` (and `AppState.focus-color-on-dark`).
+  `FocusGlow`/`FocusHalo`/`FjordButton`/`IconCircleButton` (and `AppState.focus-color-on-dark`); the accent is `dark-accent`
+  there. Their buttons are `RoundButton`s (the name shows below the selected one).
 
 ### Screens, animation, glyphs
 - The full-screen pages over the dashboards (Detail, Series, Season, Person, Artist, Album, Collection, Request

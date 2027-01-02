@@ -1,31 +1,34 @@
 // ── fjord-app · now_playing.slint ────────────────────────────────────────────
-//   NowPlayingScreen   fullscreen music view: 70px top bar (← Back at x/y 16 like every
-//                      screen's), the cover (sized from the window: what's left after the
-//                      bar, the strip, the key hints (AppState.hint-bar-h, free at the bottom)
-//                      and the column's text/controls, 120–640px) + the whole
-//                      title (wraps), artist (only when there is one), where it's from + format, progress, then
-//                      two control rows — ⏮ ⏯ ⏭ (⏯ 68px, filled) / ⇌ ↻ 🔉 🔊 ☾ Open Album —
-//                      (left), synced lyrics (right), "Up Next" strip (bottom: 104px covers,
-//                      the title on up to two lines, the artist when there is one; its Flickable
-//                      spans the strip over the label so the focused cover's glow shows all
-//                      round — the strip grows for a glow wider than the label's room).
+//   NowPlayingScreen   fullscreen music view, no bars: the cover as large as the window leaves room for
+//                      (`cover-size`: above the title, which wraps, the artist, where it's from + format,
+//                      the progress line, one row of round buttons and the Up Next strip; 120–720px), in
+//                      the middle; with lyrics it moves to the left (`beside`) and they're on the right.
+//                      Back floats at x/y 16 like a page's. The key hints' strip stays free (hint-bar-h).
+//                      Up Next strip (bottom): the queue as small covers with title and artist beside
+//                      them; its Flickable spans the strip over the label, so the focused one's glow
+//                      shows all round.
 //                      Settings → Audio "Now Playing background": the cover
-//                      blurred (music-bar-art-blur) under a Soft/Strong scrim, the bars see-
-//                      through over it. Keys (keys/player.rs): now-playing-back-focused (top
-//                      bar), now-playing-in-strip, now-playing-ctrl-focused (1-3 ⏮⏯⏭ / 4 ⇌ 5 ↻
+//                      blurred (music-bar-art-blur) under a Soft/Strong scrim.
+//                      Keys (keys/player.rs): now-playing-back-focused,
+//                      now-playing-in-strip, now-playing-ctrl-focused (1-3 ⏮⏯⏭ / 4 ⇌ 5 ↻
 //                      6 🔉 7 🔊 8 ☾ (only with the screensaver on) 0 Open Album),
 //                      now-playing-strip-focused (index into queue-items).
-//   Mouse = keys       focus-ctrl(n): a control's click focuses it; a strip cover's click focuses it
+//   NpButton           one of its round buttons (RoundButton), by that number
+//   Mouse = keys       focus-ctrl(n): a control's click focuses it; a strip entry's click focuses it
 // ─────────────────────────────────────────────────────────────────────────────
 import { Theme } from "theme.slint";
 import { AppState } from "app_state.slint";
 import {
     FocusGlow,
-    FjordButton,
     BackButton,
-    IconCircleButton,
+    RoundButton,
     PressPulse,
 } from "widgets.slint";
+
+component NpButton inherits RoundButton {
+    in property <int> n;
+    selected: !AppState.now-playing-back-focused && !AppState.now-playing-in-strip && AppState.now-playing-ctrl-focused == root.n;
+}
 
 export component NowPlayingScreen inherits Rectangle {
     // A click on a control focuses it first, like the keys would (CLAUDE.md: mouse = remote).
@@ -38,24 +41,30 @@ export component NowPlayingScreen inherits Rectangle {
     background: Theme.dark-bg;
 
     // Sizes come from the window (and Settings → Interface → Text size), so the screen fills a TV.
-    property <length> bar-h: 70px; // the top bar: Back at x/y 16 like every other screen's
-    property <length> pad: 32px;
-    // Up Next: the label, 104px covers, then title + artist.
-    property <length> strip-card: 104px;
-    property <length> strip-step: 138px; // a card's width (124) + the gap between cards (14)
-    // Room above the covers: the label's (16px + its height + 8px, under the 1px top line), or the
-    // focus glow's reach where that is more (Strong/Very strong) — the strip grows by the difference.
-    property <length> strip-label-room: 23px + up-next-label.preferred-height;
-    property <length> strip-cover-top: max(root.strip-label-room, ceil(AppState.glow-reach / 1px) * 1px);
-    property <length> strip-h: 148px + 66px * AppState.text-scale + root.strip-cover-top - root.strip-label-room; // the title up to two lines
-    // The left column without the cover: title (up to two lines) + artist + format, the
-    // progress bar + times, the two control rows (68 + 12 + 38), the gaps between them.
-    property <length> info-h: 117px * AppState.text-scale + 198px;
-    property <length> cover-size: clamp(root.height - AppState.hint-bar-h - root.bar-h - root.strip-h - 2 * root.pad - root.info-h, 120px, 640px);
-    property <length> col-w: max(root.cover-size, 440px * AppState.text-scale);
+    // Lyrics: the song on the left, they on the right.
+    property <bool> beside: AppState.lyrics-available;
+    property <length> page-h: root.height - AppState.hint-bar-h;
+    property <length> song-room: root.beside ? root.width * 0.46 : root.width;
+    // The title's and the buttons' width: from the window alone — the cover's size comes from the title's
+    // height, which comes from this.
+    property <length> col-w: min(root.song-room - 2 * Theme.sp-2xl, 760px);
+    property <length> gap: Theme.sp-lg;
+    // Beside the lyrics in a small window: the buttons closer together.
+    property <bool> tight: root.col-w < 528px;
+    // Up Next: its label, then covers with title and artist beside them.
+    property <length> strip-cover: 64px;
+    property <length> strip-w: 260px * AppState.text-scale;
+    property <length> strip-step: root.strip-w + Theme.sp-md;
+    property <length> strip-top: max(up-next-label.preferred-height + Theme.sp-sm, ceil(AppState.glow-reach / 1px) * 1px);
+    property <length> strip-h: root.strip-top + root.strip-cover + 2 * Theme.sp-sm + max(Theme.sp-sm, ceil(AppState.glow-reach / 1px) * 1px);
+    // Below the buttons: the selected one's name.
+    property <length> name-h: 26px * AppState.text-scale;
+    property <length> cover-size: clamp(
+        root.page-h - root.strip-h - Theme.sp-xl - words.preferred-height - 64px - root.name-h - 24px * AppState.text-scale - 3 * root.gap,
+        120px,
+        min(720px, root.col-w));
     // Settings → Audio "Now Playing background": the cover blurred behind everything.
     property <bool> blur-on: AppState.settings-now-playing-background != "plain" && AppState.music-bar-has-art;
-    property <bool> np-ctrl: !AppState.now-playing-back-focused && !AppState.now-playing-in-strip;
 
     // The song's cover as a 24px image stretched over the screen (reads as a blur — the Music
     // hero's way), under a scrim: Soft darker (colours only hinted), Strong brighter.
@@ -75,511 +84,489 @@ export component NowPlayingScreen inherits Rectangle {
         background: AppState.settings-now-playing-background == "strong" ? Theme.scrim : Theme.scrim-solid;
     }
 
-    VerticalLayout {
-        spacing: 0px;
-        padding-bottom: AppState.hint-bar-h; // the key hints' strip
+    // ── The song ─────────────────────────────────────────────────────────────
+    song := Rectangle {
+        property <length> used: root.cover-size + words.preferred-height + 64px + root.name-h + 24px * AppState.text-scale + 3 * root.gap;
+        x: (root.song-room - self.width) / 2;
+        // In the middle of what the strip leaves, never under the window's top.
+        y: max(Theme.sp-lg, (root.page-h - root.strip-h - self.used) / 2);
+        width: root.col-w;
+        height: self.used;
+        animate x {
+            duration: 300ms * AppState.settings-animation-speed;
+            easing: ease-in-out;
+        }
 
-        // ── Top bar: Back ───────────────────────────────────────────────────
         Rectangle {
-            height: root.bar-h;
-            background: root.blur-on ? Theme.osd-panel : Theme.dark-surface;
-            BackButton {
-                on-dark: true;
-                x: 16px;
-                y: 16px;
-                kbd-focused: AppState.now-playing-back-focused;
+            x: (parent.width - self.width) / 2;
+            y: 0;
+            width: root.cover-size;
+            height: root.cover-size;
+            border-radius: Theme.radius-lg;
+            background: Theme.dark-surface-raised;
+            clip: true;
+            if AppState.music-bar-has-art: Image {
+                width: parent.width;
+                height: parent.height;
+                image-fit: cover;
+                source: AppState.music-bar-art;
+            }
+            if !AppState.music-bar-has-art: Text {
+                text: "♫";
+                font-family: "Noto Sans Symbols 2";
+                color: Theme.dark-text-subtle;
+                font-size: root.cover-size / 4;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                width: parent.width;
+                height: parent.height;
+            }
+        }
+
+        // The title (it wraps, up to three lines), the artist only when there is one, the format.
+        words := VerticalLayout {
+            x: 0;
+            y: root.cover-size + root.gap;
+            width: root.col-w;
+            height: self.preferred-height;
+            spacing: Theme.sp-xs;
+            Text {
+                text: AppState.music-bar-title;
+                color: Theme.text-bright;
+                font-size: Theme.fs-5xl;
+                font-weight: 700;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                max-lines: 3;
+                overflow: elide;
+            }
+
+            if AppState.music-bar-artist != "": Text {
+                text: AppState.music-bar-artist;
+                color: Theme.text-soft;
+                font-size: Theme.fs-2xl * AppState.text-scale;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+
+            // Where it's from + format: "Spotify · FLAC · 16-bit / 44.1 kHz", "MP3 · 256 kbps · 44.1 kHz"
+            if AppState.music-bar-quality-long != "" || AppState.music-bar-source != "": Text {
+                text: {
+                    let source = AppState.music-bar-source;
+                    let quality = AppState.music-bar-quality-long;
+                    source != "" && quality != "" ? source + " · " + quality : source + quality
+                };
+                color: Theme.dark-text-subtle;
+                font-size: Theme.fs-md * AppState.text-scale;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        // Elapsed, the line, the length — as in the player.
+        HorizontalLayout {
+            x: 0;
+            y: words.y + words.height + root.gap;
+            width: root.col-w;
+            height: 24px * AppState.text-scale;
+            spacing: Theme.sp;
+            Text {
+                text: AppState.music-bar-elapsed;
+                min-width: 40px * AppState.text-scale;
+                color: Theme.text-soft;
+                font-size: Theme.fs-lg * AppState.text-scale;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+
+            prog-ta := TouchArea {
+                horizontal-stretch: 1;
+                mouse-cursor: MouseCursor.pointer;
                 clicked => {
-                    AppState.show-now-playing = false;
+                    AppState.music-bar-seek(self.mouse-x / self.width);
+                }
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: 6px;
+                    border-radius: self.height / 2;
+                    background: Theme.dark-border-strong;
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * AppState.music-bar-pos;
+                        height: parent.height;
+                        border-radius: self.height / 2;
+                        background: Theme.dark-accent;
+                    }
                 }
             }
 
             Text {
-                x: 16px + 88px * AppState.text-scale + Theme.sp;
-                y: (parent.height - self.height) / 2;
-                text: "Now Playing";
-                color: Theme.dark-text;
+                text: AppState.music-bar-total;
+                min-width: 40px * AppState.text-scale;
+                color: Theme.text-soft;
                 font-size: Theme.fs-lg * AppState.text-scale;
-                font-weight: 700;
-            }
-
-            Rectangle {
-                y: parent.height - 1px;
-                height: 1px;
-                width: parent.width;
-                background: Theme.dark-border;
+                vertical-alignment: center;
             }
         }
 
-        HorizontalLayout {
-            vertical-stretch: 1;
-            padding: root.pad;
-            padding-left: Theme.sp-2xl;
-            padding-right: Theme.sp-2xl;
-            spacing: Theme.sp-2xl;
+        // One row (keys/player.rs: np_row), play/pause in the middle: how it plays left, the
+        // volume and the album right.
+        buttons := Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: words.y + words.height + 2 * root.gap + 24px * AppState.text-scale;
+            width: min(root.col-w, 560px);
+            height: 64px;
 
-            // ── Left: cover + title/artist/format + progress + controls ──────
-            VerticalLayout {
-                width: root.col-w;
-                alignment: center;
-                spacing: Theme.sp-lg;
-
-                Rectangle {
-                    height: root.cover-size;
-                    art := Rectangle {
-                        x: (parent.width - self.width) / 2;
-                        width: root.cover-size;
-                        height: root.cover-size;
-                        border-radius: Theme.radius-lg;
-                        background: Theme.dark-surface-raised;
-                        clip: true;
-                        if AppState.music-bar-has-art: Image {
-                            width: parent.width;
-                            height: parent.height;
-                            image-fit: cover;
-                            source: AppState.music-bar-art;
+            Rectangle {
+                x: 0;
+                width: how-row.preferred-width;
+                height: 44px;
+                how-row := HorizontalLayout {
+                    spacing: root.tight ? Theme.sp-xs : Theme.sp-md;
+                    NpButton {
+                        n: 4;
+                        icon: "⇌";
+                        name: "Shuffle";
+                        on: AppState.queue-shuffle;
+                        clicked => {
+                            root.focus-ctrl(4);
+                            AppState.toggle-shuffle();
                         }
-                        if !AppState.music-bar-has-art: Text {
-                            text: "♫";
-                            font-family: "Noto Sans Symbols 2";
-                            color: Theme.dark-text-subtle;
-                            font-size: root.cover-size / 4;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                            width: parent.width;
-                            height: parent.height;
+                    }
+
+                    NpButton {
+                        n: 5;
+                        icon: AppState.queue-repeat-mode == 2 ? "↺¹" : "↺";
+                        name: AppState.queue-repeat-mode == 2 ? "Repeat One" : "Repeat";
+                        on: AppState.queue-repeat-mode > 0;
+                        clicked => {
+                            root.focus-ctrl(5);
+                            AppState.cycle-repeat();
+                        }
+                    }
+
+                    // Lit while it will come on; turns it off for this playback.
+                    if AppState.screensaver-enabled: NpButton {
+                        n: 8;
+                        icon: "☾";
+                        name: "Screensaver";
+                        on: !AppState.screensaver-paused;
+                        clicked => {
+                            root.focus-ctrl(8);
+                            AppState.toggle-screensaver();
                         }
                     }
                 }
+            }
 
-                // The whole title (it wraps), the artist only when there is one, the format.
-                VerticalLayout {
-                    spacing: Theme.sp-xs;
-                    Text {
-                        text: AppState.music-bar-title;
-                        color: Theme.dark-text;
-                        font-size: Theme.fs-3xl * AppState.text-scale;
+            Rectangle {
+                width: play-row.preferred-width;
+                play-row := HorizontalLayout {
+                    spacing: root.tight ? Theme.sp-md : Theme.sp-lg;
+                    // A HorizontalLayout puts fixed-height children at its top — centre the
+                    // smaller ones on the big one.
+                    VerticalLayout {
+                        alignment: center;
+                        NpButton {
+                            n: 1;
+                            height: 44px;
+                            icon: "⏮";
+                            name: "Previous";
+                            clicked => {
+                                root.focus-ctrl(1);
+                                AppState.queue-prev-track();
+                            }
+                        }
+                    }
+
+                    NpButton {
+                        n: 2;
+                        size: 64px;
+                        icon: AppState.music-bar-paused ? "▶" : "⏸";
+                        name: AppState.music-bar-paused ? "Play" : "Pause";
+                        clicked => {
+                            root.focus-ctrl(2);
+                            AppState.music-bar-play-pause();
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        NpButton {
+                            n: 3;
+                            height: 44px;
+                            icon: "⏭";
+                            name: "Next";
+                            clicked => {
+                                root.focus-ctrl(3);
+                                AppState.queue-next-track();
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                x: parent.width - self.width;
+                width: more-row.preferred-width;
+                height: 44px;
+                more-row := HorizontalLayout {
+                    spacing: root.tight ? Theme.sp-xs : Theme.sp-md;
+                    NpButton {
+                        n: 6;
+                        icon: "🔉";
+                        name: "Quieter";
+                        clicked => {
+                            root.focus-ctrl(6);
+                            AppState.volume-down();
+                        }
+                    }
+
+                    NpButton {
+                        n: 7;
+                        icon: "🔊";
+                        name: "Louder";
+                        clicked => {
+                            root.focus-ctrl(7);
+                            AppState.volume-up();
+                        }
+                    }
+
+                    NpButton {
+                        n: 0;
+                        icon: "💿";
+                        name: "Open Album";
+                        clicked => {
+                            root.focus-ctrl(0);
+                            AppState.music-bar-open-album();
+                            AppState.show-now-playing = false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ── Lyrics ───────────────────────────────────────────────────────────────
+    lyrics-place := Rectangle {
+        x: root.song-room;
+        y: Theme.sp-lg;
+        width: root.width - self.x - Theme.sp-xl;
+        height: root.page-h - root.strip-h - self.y;
+        clip: true;
+
+        // kb-y + changed-handler (not a direct content-y binding) keeps
+        // native mouse-wheel scroll working alongside the auto-follow.
+        if AppState.lyrics-available: lyr-fl := Flickable {
+            width: parent.width;
+            height: parent.height;
+            content-height: max(parent.height, lyr-list.preferred-height);
+
+            property <length> kb-y: clamp(
+                -(AppState.lyrics-active-idx * 76px) + parent.height / 2 - 38px,
+                min(0px, parent.height - lyr-list.preferred-height),
+                0px);
+            changed kb-y => { lyr-fl.content-y = kb-y; }
+            animate content-y {
+                duration: 450ms * AppState.settings-scroll-speed;
+                easing: ease-in-out;
+            }
+
+            lyr-list := VerticalLayout {
+                alignment: start;
+                spacing: 0px;
+                padding: Theme.sp-xl;
+
+                // Text.width bound to parent.width directly here would
+                // self-reference lyr-list's own layout computation
+                // (width -> layoutinfo -> min-width -> content-width
+                // -> ... -> width), the same class of binding-loop
+                // gotcha documented in CLAUDE.md for content-y. The
+                // TouchArea wrapper (as in widgets.slint's LyricsView,
+                // whose structure this mirrors) isn't layout-sized
+                // from its child, so it breaks the cycle.
+                // min-height (not a fixed height) lets a long line wrap
+                // instead of being elided with "…" — see the matching
+                // comment in widgets.slint's LyricsView, which this mirrors.
+                // `sizer` reserves the row height a line would need once
+                // highlighted (measured at the active font/weight) so
+                // activating a line doesn't also trigger a 1-line -> 2-line
+                // reflow on top of the font-size jump.
+                for line[i] in AppState.lyrics-lines: TouchArea {
+                    min-height: max(76px, sizer.preferred-height);
+                    sizer := Text {
+                        visible: false;
+                        height: 0px;
+                        text: line.text;
+                        font-size: Theme.fs-5xl;
                         font-weight: 700;
-                        horizontal-alignment: center;
+                        width: parent.width;
                         wrap: word-wrap;
                     }
 
-                    if AppState.music-bar-artist != "": Text {
-                        text: AppState.music-bar-artist;
-                        color: Theme.dark-text-muted;
-                        font-size: Theme.fs-lg * AppState.text-scale;
+                    Text {
+                        text: line.text;
+                        color: i == AppState.lyrics-active-idx ? Theme.dark-accent
+                            : (i == AppState.lyrics-active-idx + 1 || i == AppState.lyrics-active-idx - 1)
+                            ? Theme.dark-text-muted
+                            : Theme.dark-text-subtle;
+                        font-size: i == AppState.lyrics-active-idx ? 40px : 24px;
+                        font-weight: i == AppState.lyrics-active-idx ? 700 : 400;
                         horizontal-alignment: center;
-                        overflow: elide;
-                    }
-
-                    // Where it's from + format: "Spotify · FLAC · 16-bit / 44.1 kHz", "MP3 · 256 kbps · 44.1 kHz"
-                    if AppState.music-bar-quality-long != "" || AppState.music-bar-source != "": Text {
-                        text: {
-                            let source = AppState.music-bar-source;
-                            let quality = AppState.music-bar-quality-long;
-                            source != "" && quality != "" ? source + " · " + quality : source + quality
-                        };
-                        color: Theme.dark-text-subtle;
-                        font-size: Theme.fs-md * AppState.text-scale;
-                        horizontal-alignment: center;
-                        overflow: elide;
-                    }
-                }
-
-                VerticalLayout {
-                    spacing: Theme.sp-sm;
-                    prog-ta := TouchArea {
-                        mouse-cursor: MouseCursor.pointer;
-                        height: 6px;
-                        clicked => {
-                            AppState.music-bar-seek(self.mouse-x / self.width);
-                        }
-                        Rectangle {
-                            height: 6px;
-                            border-radius: self.height / 2;
-                            background: Theme.dark-border;
-                            Rectangle {
-                                x: 0;
-                                width: parent.width * AppState.music-bar-pos;
-                                height: parent.height;
-                                border-radius: self.height / 2;
-                                background: Theme.accent;
-                            }
-                        }
-                    }
-
-                    HorizontalLayout {
-                        Text {
-                            text: AppState.music-bar-elapsed;
-                            color: Theme.dark-text-muted;
-                            font-size: Theme.fs-md * AppState.text-scale;
-                        }
-
-                        Rectangle {
-                            horizontal-stretch: 1;
-                        }
-
-                        Text {
-                            text: AppState.music-bar-total;
-                            color: Theme.dark-text-muted;
-                            font-size: Theme.fs-md * AppState.text-scale;
-                        }
-                    }
-                }
-
-                // Two rows (keys/player.rs: Up/Down between them): the transport — ⏮ ⏯ ⏭, play/pause
-                // the largest and filled — then ⇌ ↻ 🔉 🔊 ☾ Open Album. Indices
-                // (now-playing-ctrl-focused): 1 ⏮, 2 ⏯, 3 ⏭ / 4 ⇌, 5 ↻, 6 🔉, 7 🔊, 8 ☾, 0 Open Album.
-                VerticalLayout {
-                    spacing: Theme.sp-md;
-                    HorizontalLayout {
-                        alignment: center;
-                        spacing: 28px;
-                        // A HorizontalLayout puts fixed-height children at its top — centre the
-                        // smaller ones on the big one.
-                        VerticalLayout {
-                            alignment: center;
-                            IconCircleButton {
-                                on-dark: true;
-                                size: 52px;
-                                icon: "⏮";
-                                kbd-focused: root.np-ctrl && AppState.now-playing-ctrl-focused == 1;
-                                clicked => {
-                                    root.focus-ctrl(1);
-                                    AppState.queue-prev-track();
-                                }
-                            }
-                        }
-
-                        IconCircleButton {
-                            on-dark: true;
-                            size: 68px;
-                            icon: AppState.music-bar-paused ? "▶" : "⏸";
-                            active: true;
-                            kbd-focused: root.np-ctrl && AppState.now-playing-ctrl-focused == 2;
-                            clicked => {
-                                root.focus-ctrl(2);
-                                AppState.music-bar-play-pause();
-                            }
-                        }
-
-                        VerticalLayout {
-                            alignment: center;
-                            IconCircleButton {
-                                on-dark: true;
-                                size: 52px;
-                                icon: "⏭";
-                                kbd-focused: root.np-ctrl && AppState.now-playing-ctrl-focused == 3;
-                                clicked => {
-                                    root.focus-ctrl(3);
-                                    AppState.queue-next-track();
-                                }
-                            }
-                        }
-                    }
-
-                    HorizontalLayout {
-                        alignment: center;
-                        spacing: Theme.sp-md;
-                        IconCircleButton {
-                            on-dark: true;
-                            icon: "⇌";
-                            active: AppState.queue-shuffle;
-                            kbd-focused: root.np-ctrl && AppState.now-playing-ctrl-focused == 4;
-                            clicked => {
-                                root.focus-ctrl(4);
-                                AppState.toggle-shuffle();
-                            }
-                        }
-
-                        IconCircleButton {
-                            on-dark: true;
-                            icon: AppState.queue-repeat-mode == 2 ? "↺¹" : "↺";
-                            active: AppState.queue-repeat-mode > 0;
-                            kbd-focused: root.np-ctrl && AppState.now-playing-ctrl-focused == 5;
-                            clicked => {
-                                root.focus-ctrl(5);
-                                AppState.cycle-repeat();
-                            }
-                        }
-
-                        IconCircleButton {
-                            on-dark: true;
-                            icon: "🔉";
-                            kbd-focused: root.np-ctrl && AppState.now-playing-ctrl-focused == 6;
-                            clicked => {
-                                root.focus-ctrl(6);
-                                AppState.volume-down();
-                            }
-                        }
-
-                        IconCircleButton {
-                            on-dark: true;
-                            icon: "🔊";
-                            kbd-focused: root.np-ctrl && AppState.now-playing-ctrl-focused == 7;
-                            clicked => {
-                                root.focus-ctrl(7);
-                                AppState.volume-up();
-                            }
-                        }
-
-                        // Screensaver: lit while it will come on; turns it off for this playback.
-                        if AppState.screensaver-enabled: IconCircleButton {
-                            on-dark: true;
-                            icon: "☾";
-                            active: !AppState.screensaver-paused;
-                            kbd-focused: root.np-ctrl && AppState.now-playing-ctrl-focused == 8;
-                            clicked => {
-                                root.focus-ctrl(8);
-                                AppState.toggle-screensaver();
-                            }
-                        }
-
-                        FjordButton {
-                            on-dark: true;
-                            text: "Open Album";
-                            width: 130px * AppState.text-scale;
-                            kbd-focused: root.np-ctrl && AppState.now-playing-ctrl-focused == 0;
-                            clicked => {
-                                root.focus-ctrl(0);
-                                AppState.music-bar-open-album();
-                                AppState.show-now-playing = false;
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ── Right: lyrics ────────────────────────────────────────────────
-            Rectangle {
-                horizontal-stretch: 1;
-                clip: true;
-
-                if !AppState.lyrics-available: Text {
-                    text: AppState.lyrics-loading ? "Looking for lyrics…" : "No lyrics available";
-                    color: Theme.dark-text-subtle;
-                    font-size: Theme.fs-base * AppState.text-scale;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                    width: parent.width;
-                    height: parent.height;
-                }
-
-                // kb-y + changed-handler (not a direct content-y binding) keeps
-                // native mouse-wheel scroll working alongside the auto-follow.
-                if AppState.lyrics-available: lyr-fl := Flickable {
-                    width: parent.width;
-                    height: parent.height;
-                    content-height: max(parent.height, lyr-list.preferred-height);
-
-                    property <length> kb-y: clamp(
-                        -(AppState.lyrics-active-idx * 76px) + parent.height / 2 - 38px,
-                        min(0px, parent.height - lyr-list.preferred-height),
-                        0px);
-                    changed kb-y => { lyr-fl.content-y = kb-y; }
-                    animate content-y {
-                        duration: 450ms * AppState.settings-scroll-speed;
-                        easing: ease-in-out;
-                    }
-
-                    lyr-list := VerticalLayout {
-                        alignment: start;
-                        spacing: 0px;
-                        padding: Theme.sp-xl;
-
-                        // Text.width bound to parent.width directly here would
-                        // self-reference lyr-list's own layout computation
-                        // (width -> layoutinfo -> min-width -> content-width
-                        // -> ... -> width), the same class of binding-loop
-                        // gotcha documented in CLAUDE.md for content-y. The
-                        // TouchArea wrapper (as in widgets.slint's LyricsView,
-                        // whose structure this mirrors) isn't layout-sized
-                        // from its child, so it breaks the cycle.
-                        // min-height (not a fixed height) lets a long line wrap
-                        // instead of being elided with "…" — see the matching
-                        // comment in widgets.slint's LyricsView, which this mirrors.
-                        // `sizer` reserves the row height a line would need once
-                        // highlighted (measured at the active font/weight) so
-                        // activating a line doesn't also trigger a 1-line -> 2-line
-                        // reflow on top of the font-size jump.
-                        for line[i] in AppState.lyrics-lines: TouchArea {
-                            min-height: max(76px, sizer.preferred-height);
-                            sizer := Text {
-                                visible: false;
-                                height: 0px;
-                                text: line.text;
-                                font-size: Theme.fs-5xl;
-                                font-weight: 700;
-                                width: parent.width;
-                                wrap: word-wrap;
-                            }
-
-                            Text {
-                                text: line.text;
-                                color: i == AppState.lyrics-active-idx ? Theme.accent
-                                    : (i == AppState.lyrics-active-idx + 1 || i == AppState.lyrics-active-idx - 1)
-                                    ? Theme.dark-text-muted
-                                    : Theme.dark-text-subtle;
-                                font-size: i == AppState.lyrics-active-idx ? 40px : 24px;
-                                font-weight: i == AppState.lyrics-active-idx ? 700 : 400;
-                                horizontal-alignment: center;
-                                width: parent.width;
-                                // Centre within the (possibly taller, sizer-reserved)
-                                // row manually — see the matching comment in
-                                // widgets.slint's LyricsView.
-                                y: (parent.height - self.height) / 2;
-                                wrap: word-wrap;
-                                animate color, font-size {
-                                    duration: 350ms * AppState.settings-animation-speed;
-                                    easing: ease-in-out;
-                                }
-                            }
+                        width: parent.width;
+                        // Centre within the (possibly taller, sizer-reserved)
+                        // row manually — see the matching comment in
+                        // widgets.slint's LyricsView.
+                        y: (parent.height - self.height) / 2;
+                        wrap: word-wrap;
+                        animate color, font-size {
+                            duration: 350ms * AppState.settings-animation-speed;
+                            easing: ease-in-out;
                         }
                     }
                 }
             }
         }
+    }
 
-        // ── Up Next strip ────────────────────────────────────────────────────
-        Rectangle {
-            height: root.strip-h;
-            background: root.blur-on ? Theme.osd-panel : Theme.dark-surface;
-            Rectangle {
-                y: 0;
-                height: 1px;
-                width: parent.width;
-                background: Theme.dark-border;
+    // ── Up Next strip ────────────────────────────────────────────────────────
+    strip := Rectangle {
+        x: 0;
+        y: root.page-h - root.strip-h;
+        width: root.width;
+        height: root.strip-h;
+
+        up-next-label := Text {
+            x: Theme.sp-2xl;
+            y: 0;
+            width: self.preferred-width;
+            height: self.preferred-height;
+            text: "Up Next";
+            color: Theme.dark-text-muted;
+            font-size: Theme.fs-md * AppState.text-scale;
+            font-weight: 600;
+        }
+
+        // Over the whole strip, label included: a Flickable clips at its own bounds, so the focused
+        // entry's glow (AppState.glow-reach) needs its room inside it.
+        strip-fl := Flickable {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            content-width: max(self.width, strip-row.preferred-width);
+            content-height: self.height;
+
+            // The focused entry in the middle, clamped to the row's ends.
+            property <length> kb-x: clamp(
+                self.width / 2 - (Theme.sp-2xl + AppState.now-playing-strip-focused * root.strip-step + root.strip-w / 2),
+                min(0px, self.width - strip-row.preferred-width),
+                0px);
+            changed kb-x => {
+                strip-fl.content-x = kb-x;
+            }
+            animate content-x {
+                duration: 150ms * AppState.settings-scroll-speed;
+                easing: ease-out-expo;
             }
 
-            up-next-label := Text {
-                x: 16px;
-                y: 16px;
-                width: self.preferred-width;
-                height: self.preferred-height;
-                text: "Up Next";
-                color: Theme.dark-text-muted;
-                font-size: Theme.fs-md * AppState.text-scale;
-                font-weight: 600;
-            }
+            strip-row := HorizontalLayout {
+                // An entry's cover sits sp-sm inside it: on the label's edge.
+                padding-left: Theme.sp-2xl - Theme.sp-sm;
+                padding-right: Theme.sp-2xl;
+                padding-top: root.strip-top;
+                spacing: root.strip-step - root.strip-w;
+                alignment: start;
 
-            // From just under the top line and edge to edge, over the label: a Flickable clips at
-            // its own bounds, so the focused cover's glow (AppState.glow-reach) needs room above
-            // and beside the covers inside it. The covers stay where the label's spacing puts them.
-            strip-fl := Flickable {
-                // Where the covers start: below the label (or lower for a wide glow), and far enough
-                // from the left for the glow (a cover sits 10px inside its 124px card).
-                property <length> cover-top: root.strip-cover-top;
-                property <length> side: max(16px, ceil(AppState.glow-reach / 1px) * 1px - (124px - root.strip-card) / 2);
-                x: 0;
-                y: 1px;
-                width: parent.width;
-                height: self.cover-top + root.strip-card + 4px + 51px * AppState.text-scale;
-                content-width: max(self.width, strip-row.preferred-width);
-                content-height: self.height;
+                for entry[i] in AppState.queue-items: FocusGlow {
+                    property <bool> focused: !AppState.now-playing-back-focused && AppState.now-playing-in-strip && i == AppState.now-playing-strip-focused;
+                    on-dark: true;
+                    width: root.strip-w;
+                    height: root.strip-cover + 2 * Theme.sp-sm;
+                    radius: Theme.radius;
+                    fill: self.focused || chip-ta.has-hover ? Theme.dark-surface-raised : transparent;
+                    ring-width: AppState.glow-ring-width(self.focused, chip-ta.pressed || chip-pulse.pulsing);
+                    glowing: self.focused;
+                    chip-pulse := PressPulse {
+                        trigger: AppState.kb-activate-pulse;
+                        active: !AppState.now-playing-back-focused && AppState.now-playing-in-strip && i == AppState.now-playing-strip-focused;
+                    }
 
-                // The focused card centered (a card is 124px wide), clamped to the row's ends.
-                property <length> kb-x: clamp(
-                    self.width / 2 - (self.side + AppState.now-playing-strip-focused * root.strip-step + 62px),
-                    min(0px, self.width - strip-row.preferred-width),
-                    0px);
-                changed kb-x => {
-                    strip-fl.content-x = kb-x;
-                }
-                animate content-x {
-                    duration: 150ms * AppState.settings-scroll-speed;
-                    easing: ease-out-expo;
-                }
-
-                strip-row := HorizontalLayout {
-                    padding-left: strip-fl.side;
-                    padding-right: strip-fl.side;
-                    padding-top: strip-fl.cover-top;
-                    spacing: root.strip-step - 124px;
-                    alignment: start;
-
-                    for entry[i] in AppState.queue-items: chip-ta := TouchArea {
+                    chip-ta := TouchArea {
                         mouse-cursor: MouseCursor.pointer;
-                        width: 124px;
-                            // The focused card over its neighbours: a strong glow reaches past the gap.
-                            z: !AppState.now-playing-back-focused && AppState.now-playing-in-strip && i == AppState.now-playing-strip-focused ? 1 : 0;
                         clicked => {
                             AppState.now-playing-back-focused = false;
                             AppState.now-playing-in-strip = true;
                             AppState.now-playing-strip-focused = i;
                             AppState.queue-jump(entry.index);
                         }
+                    }
 
-                        VerticalLayout {
-                            spacing: Theme.sp-xs;
-                                // The glow holder (FocusGlow); the cover inside it is clipped, its ring over the picture.
-                                FocusGlow {
-                                on-dark: true;
-                                width: root.strip-card;
-                                height: root.strip-card;
-                                x: (parent.width - self.width) / 2;
-                                chip-pulse := PressPulse {
-                                    trigger: AppState.kb-activate-pulse;
-                                    active: !AppState.now-playing-back-focused && AppState.now-playing-in-strip && i == AppState.now-playing-strip-focused;
-                                }
+                    Rectangle {
+                        x: Theme.sp-sm;
+                        y: Theme.sp-sm;
+                        width: root.strip-cover;
+                        height: root.strip-cover;
+                        border-radius: Theme.radius;
+                        background: Theme.dark-surface-overlay;
+                        clip: true;
+                        if entry.has-poster: Image {
+                            width: parent.width;
+                            height: parent.height;
+                            image-fit: cover;
+                            source: entry.poster;
+                        }
+                        if !entry.has-poster: Text {
+                            text: "♫";
+                            font-family: "Noto Sans Symbols 2";
+                            color: Theme.dark-text-subtle;
+                            font-size: 28px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            width: parent.width;
+                            height: parent.height;
+                        }
+                    }
 
-                                radius: Theme.radius;
-                                glowing: !AppState.now-playing-back-focused && AppState.now-playing-in-strip && i == AppState.now-playing-strip-focused;
+                    // The title on up to two lines (one with large text), then "…"; the artist only when there is one. The playing
+                    // one in the accent colour.
+                    VerticalLayout {
+                        x: root.strip-cover + Theme.sp-sm + Theme.sp-md;
+                        y: 0;
+                        width: parent.width - self.x - Theme.sp-sm;
+                        height: parent.height;
+                        alignment: center;
+                        spacing: Theme.sp-2xs;
+                        Text {
+                            text: entry.title;
+                            color: entry.is-current ? Theme.dark-accent : Theme.dark-text;
+                            font-size: Theme.fs-base * AppState.text-scale;
+                            font-weight: 600;
+                            wrap: word-wrap;
+                            // Two lines at most, one with large text: the row is as high as its cover.
+                            max-lines: AppState.text-scale > 1.1 ? 1 : 2;
+                            overflow: elide;
+                        }
 
-                                Rectangle {
-                                    border-radius: Theme.radius;
-                                    background: Theme.dark-surface-overlay;
-                                    border-width: AppState.glow-ring-width(!AppState.now-playing-back-focused && AppState.now-playing-in-strip && i == AppState.now-playing-strip-focused, chip-ta.pressed || chip-pulse.pulsing);
-                                    border-color: AppState.focus-color-on-dark;
-                                    clip: true;
-                                    animate border-width {
-                                        duration: 90ms * AppState.settings-animation-speed;
-                                        easing: ease-out-expo;
-                                    }
-
-                                    if entry.has-poster: Image {
-                                        width: parent.width;
-                                        height: parent.height;
-                                        image-fit: cover;
-                                        source: entry.poster;
-                                    }
-                                    if !entry.has-poster: Text {
-                                        text: "♫";
-                                        font-family: "Noto Sans Symbols 2";
-                                        color: Theme.dark-text-subtle;
-                                        font-size: Theme.fs-3xl * AppState.text-scale;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
-                                        width: parent.width;
-                                        height: parent.height;
-                                    }
-                                }
-                            }
-
-                            // The title on up to two lines, then "…"; the artist only when there is
-                                // one (the playing one in the accent colour).
-                                Text {
-                                text: entry.title;
-                                color: entry.is-current ? Theme.accent : Theme.dark-text;
-                                font-size: Theme.fs-md * AppState.text-scale;
-                                font-weight: entry.is-current ? 700 : 600;
-                                horizontal-alignment: center;
-                                wrap: word-wrap;
-                                overflow: elide;
-                                    // Two lines at most (max-height alone loses to a wrapped text's
-                                    // minimum height, which is all of it).
-                                    height: min(self.preferred-height, 34px * AppState.text-scale);
-                            }
-
-                            if entry.artist != "": Text {
-                                text: entry.artist;
-                                color: Theme.dark-text-muted;
-                                font-size: Theme.fs-sm * AppState.text-scale;
-                                horizontal-alignment: center;
-                                overflow: elide;
-                            }
+                        if entry.artist != "": Text {
+                            text: entry.artist;
+                            color: Theme.dark-text-muted;
+                            font-size: Theme.fs-sm * AppState.text-scale;
+                            overflow: elide;
                         }
                     }
                 }
             }
+        }
+    }
+
+    BackButton {
+        on-dark: true;
+        x: 16px;
+        y: 16px;
+        kbd-focused: AppState.now-playing-back-focused;
+        clicked => {
+            AppState.show-now-playing = false;
         }
     }
 }

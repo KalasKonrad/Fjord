@@ -9,7 +9,9 @@
 //   BackButton         the quiet "← Back" at a screen's top left (every screen has this one); an item
 //                      page moves it along with its content
 //   IconCircleButton   circle button with a symbol (`size`, 38px default; `glyph` scales the symbol), accent when
-//                      active; also Now Playing's transport row
+//                      active, `lit` = only the symbol in accent
+//   RoundButton        the player's and Now Playing's IconCircleButton: its name below it while it's selected
+//                      (or under the pointer), `on` = switched on
 //   TabButton          tab pill (Bonfire admin, Dashboard rows editor); ring only on the active tab
 //   ConfirmDialog      generic dim-backdrop confirm/cancel modal; keyboard driven by the calling screen
 // ─────────────────────────────────────────────────────────────────────────────
@@ -151,12 +153,15 @@ export component TabButton inherits FocusGlow {
 export component IconCircleButton inherits FocusGlow {
     in property <string> icon;
     in property <bool> active:      false;
+    // Switched on, without the accent fill: the symbol in the accent colour.
+    in property <bool> lit: false;
     in property <bool> kbd-focused: false;
     // Diameter; the glyph scales with it (Now Playing's transport row is bigger).
     in property <length> size: 38px;
     // The symbol's size, as a part of the usual one.
     in property <float> glyph: 1;
     out property <bool> has-hover: ta.has-hover;
+    property <color> accent: root.on-dark ? Theme.dark-accent : Theme.accent;
     callback clicked;
 
     width: root.size;
@@ -165,7 +170,7 @@ export component IconCircleButton inherits FocusGlow {
     ring-width: root.in-bar ? AppState.bar-glow-ring-width(kbd-focused, ta.pressed || pulse.pulsing)
         : AppState.glow-ring-width(kbd-focused, ta.pressed || pulse.pulsing);
     glowing: kbd-focused;
-    fill: active ? Theme.accent
+    fill: active ? root.accent
         : ta.has-hover ? (root.on-dark ? Theme.dark-surface-overlay : Theme.surface-overlay)
         : (root.on-dark ? Theme.dark-surface-raised : Theme.surface-raised);
     pulse := PressPulse {
@@ -178,12 +183,46 @@ export component IconCircleButton inherits FocusGlow {
         height: parent.height;
         icon: root.icon;
         // White on the accent fill; text colour on a plain one (dark: about the same white).
-        tint: root.active ? Theme.text-bright : (root.on-dark ? Theme.dark-text : Theme.text);
+        tint: root.active ? Theme.text-bright : root.lit ? root.accent : (root.on-dark ? Theme.dark-text : Theme.text);
         size: 20px * root.glyph * AppState.text-scale * root.size / 38px;
     }
 
     ta := TouchArea {
         clicked => { root.clicked(); }
+    }
+}
+
+// A round button of the player and Now Playing, its name below it while it's selected or under the pointer: a symbol
+// alone doesn't say what it does. The name takes no room in the row.
+export component RoundButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> name;
+    in property <length> size: 44px;
+    in property <bool> selected;
+    // Switched on (shuffle, repeat): its symbol in the accent colour, so only the selected one is filled.
+    in property <bool> on;
+    callback clicked();
+    width: root.size;
+
+    button := IconCircleButton {
+        on-dark: true;
+        size: root.size;
+        icon: root.icon;
+        // The circle keeps its size at every text size, so its symbol does too; a double one is wider.
+        glyph: (root.icon == "◀◀" || root.icon == "▶▶" ? 0.68 : 0.9) / AppState.text-scale;
+        active: root.selected;
+        lit: root.on;
+        kbd-focused: root.selected;
+        clicked => { root.clicked(); }
+    }
+
+    if root.selected || button.has-hover: Text {
+        x: (parent.width - self.width) / 2;
+        y: button.y + button.height + Theme.sp-sm;
+        width: self.preferred-width;
+        text: root.name;
+        color: Theme.text-bright;
+        font-size: Theme.fs-md * AppState.text-scale;
     }
 }
 
