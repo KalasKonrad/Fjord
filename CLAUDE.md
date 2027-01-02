@@ -309,7 +309,8 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
 - An item page is a `PageBackdrop`, a `PageHeader` (poster, title, lines, buttons as its children, story) and a
   `BackButton` at `y: 16px + fl.content-y` (page_parts.slint, buttons.slint). One accent button a page, the main one, which
   the page opens on (`detail::main_button`, `series::main_button`); the others are `quiet: true`. Every "← Back" is a
-  `BackButton`. Episodes are `MediaCard.wide` cards (`AppState.wide-card-w/-h`).
+  `BackButton`. Episodes are `MediaCard.wide` cards (`AppState.wide-card-w/-h`). A person's round picture is an
+  `AvatarTile` (avatar.slint; its size from `AvatarSize.fit`).
 - A page that loads before it shows starts with `page_open::begin` (before it sets any of its fields; it also shows the
   overlay — never `set_app_content_loading(true)` by hand), shows only if `page_open::wanted(ticket)`, and ends a failure
   with `page_open::failed` (false = cancelled: no toast).

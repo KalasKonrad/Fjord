@@ -24221,3 +24221,16 @@ Before: eleven accent-filled buttons in a row, Stop in red, and the title at 13 
   generation guards it. Until then, and for trailers, the caller's title shows.
 - The shadow is its own rectangle that begins 120 px above the controls, so it has no edge on a bright picture.
 - Looked at in rendered pictures (1080p, 1280x720 with huge text, both ring styles). Not live-tested.
+
+### Larger profile pictures, one tile for all (2027-01-02, branch `release-0.6.0`)
+
+The two pickers and Manage Profiles each drew their own circle (108 and 96 px) with its glow, zoom, lock and name. They are one
+`AvatarTile` now (avatar.slint), and the two pickers make it as large as the longest row has room for: `AvatarSize.fit`, 96 to 168 px.
+
+- The lock was drawn inside the circle, which clips, so the circle's edge cut it off. It lies beside the circle now, in the holder that
+  isn't clipped, with a ring in the screen's colour around it. The household's ring stays inside.
+- The "+" is two bars instead of the font's sign, which sits below the middle of its line.
+- The logo stands in the room above the tiles' block. With many profiles in a 1280x720 window the larger tiles left it none and it touched
+  the top; its height is now what's there, at most 180 px. The block's own place is unchanged (it was tuned over several reports).
+- Sign-in, the offline screen and Manage Profiles have one accent button; Quick Connect, Cancel, Quit, Change Server and ✕ are `quiet`.
+- Looked at in rendered pictures: two to many profiles, two households, accounts, 1080p and 1280x720, huge text, light. Not live-tested.

@@ -1,0 +1,151 @@
+// ── fjord-app · avatar.slint ─────────────────────────────────────────────────
+//   AvatarTile    a person's (or an account's) round picture with the name below: the profile picker,
+//                 the account picker, Manage Profiles. Focus ring, glow and zoom (the zoom's room is
+//                 kept above the name, AppState.zoom-grow); `master`: the household's own ring;
+//                 `locked`: the lock badge on the circle's edge, over it and never cut off by it;
+//                 `add`: the "+" tile. `@children` go below the name (an account's extra lines)
+//   AvatarSize    fit(…): as large as a row of them has room for, 96–168px
+// ─────────────────────────────────────────────────────────────────────────────
+import { Theme } from "theme.slint";
+import { AppState } from "app_state.slint";
+import { FocusGlow, PressPulse } from "focus.slint";
+
+export global AvatarSize {
+    // `count` in the longest row, `rows` below each other (two households on the profile picker).
+    public pure function fit(window-w: length, window-h: length, count: int, rows: int) -> length {
+        clamp(
+            min((window-w - 96px) / max(1, count) - 48px, window-h * 0.42 / max(1, rows) - (rows > 1 ? 40px : 0px)),
+            96px,
+            168px)
+    }
+}
+
+export component AvatarTile inherits VerticalLayout {
+    in property <string> name;
+    in property <string> initial;
+    in property <color> tint;
+    in property <bool> add: false;
+    in property <bool> master: false;
+    in property <bool> locked: false;
+    in property <length> size: 108px;
+    in property <bool> kbd-focused;
+    callback activated();
+
+    spacing: Theme.sp-md;
+    width: root.size + 24px;
+
+    // The place of the circle in the tile, with room for its zoom above the name.
+    Rectangle {
+        height: root.size + AppState.zoom-grow(root.size);
+
+        // The glow + zoom holder; the circle inside it is clipped, its ring over the content.
+        FocusGlow {
+            width: root.size;
+            height: root.size;
+            x: (parent.width - self.width) / 2;
+            y: 0px;
+            // Focus zoom (AppState.focus-scale), a render transform.
+            transform-scale-x: AppState.zoom(root.kbd-focused);
+            transform-scale-y: AppState.zoom(root.kbd-focused);
+            transform-origin: { x: self.width * 0.5, y: self.height / 2 };
+            animate transform-scale-x, transform-scale-y {
+                duration: 150ms * AppState.settings-animation-speed;
+                easing: ease-out-expo;
+            }
+            tile-pulse := PressPulse {
+                trigger: AppState.kb-activate-pulse;
+                active: root.kbd-focused;
+            }
+
+            radius: self.width / 2;
+            glowing: root.kbd-focused;
+
+            Rectangle {
+                border-radius: self.width / 2;
+                background: root.add ? Theme.surface-raised : root.tint;
+                border-width: AppState.glow-ring-width(root.kbd-focused, ta.pressed || tile-pulse.pulsing);
+                border-color: AppState.focus-color;
+                clip: true;
+                animate border-width {
+                    duration: 90ms * AppState.settings-animation-speed;
+                    easing: ease-out-expo;
+                }
+
+                // The household's own master (Bonfire's picker shows a crown; U+1F451 isn't in the bundled
+                // fonts, and ★ already means Watchlist here): a second ring inside the focus ring's place.
+                if root.master: Rectangle {
+                    x: 3px;
+                    y: 3px;
+                    width: parent.width - 6px;
+                    height: parent.height - 6px;
+                    border-radius: self.width / 2;
+                    border-width: 2px;
+                    border-color: Theme.master-ring;
+                }
+
+                // The "+" as two bars: the font's sits below the middle.
+                if root.add: Rectangle {
+                    width: root.size * 0.24;
+                    height: max(2px, round(root.size * 0.026 / 1px) * 1px);
+                    background: Theme.text-muted;
+                }
+                if root.add: Rectangle {
+                    width: max(2px, round(root.size * 0.026 / 1px) * 1px);
+                    height: root.size * 0.24;
+                    background: Theme.text-muted;
+                }
+
+                if !root.add: Text {
+                    text: root.initial;
+                    color: Theme.text-bright;
+                    font-size: root.size * 0.39;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    width: parent.width;
+                    height: parent.height;
+                }
+
+                ta := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => { root.activated(); }
+                }
+            }
+
+            // A PIN is set — not necessarily "will ask now" (bypassPinOnLocalNetwork can skip it). Beside
+            // the circle, not in it: the circle cuts off what reaches past its edge. A ring in the screen's
+            // colour sets it apart from it.
+            if root.locked: Rectangle {
+                width: root.size * 0.3;
+                height: self.width;
+                x: parent.width - self.width;
+                y: parent.height - self.height;
+                border-radius: self.width / 2;
+                background: Theme.surface-overlay;
+                border-width: 3px;
+                border-color: Theme.bg;
+                Text {
+                    text: "🔒";
+                    font-family: "Noto Sans Symbols 2";
+                    color: Theme.text;
+                    font-size: root.size * 0.13;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    width: parent.width;
+                    height: parent.height;
+                }
+            }
+        }
+    }
+
+    Text {
+        text: root.name;
+        color: root.kbd-focused ? Theme.accent : Theme.text;
+        font-size: (root.size >= 140px ? Theme.fs-xl : Theme.fs-base) * AppState.text-scale;
+        font-weight: root.kbd-focused ? 700 : 400;
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+
+    @children
+}

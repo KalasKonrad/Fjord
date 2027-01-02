@@ -1,8 +1,7 @@
 // ── fjord-app · account_picker.slint ─────────────────────────────────────────
-//   AccountTileCard      account tile: avatar, "N profiles", "LINKED" badge (tile.is-group-account
+//   AccountTileCard      account tile: an AvatarTile (avatar.slint), "N profiles", "LINKED" badge (tile.is-group-account
 //                        — another master's account through a Bonfire group), lock badge (has-pin,
-//                        single-profile accounts only); a FocusGlow holder (glow + zoom) around
-//                        the clipped circle, the zoom's room below it (AppState.zoom-grow)
+//                        single-profile accounts only); as large as the row has room for
 //   AccountPickerScreen  the tier above ProfilePickerScreen, shown when 2+ ACCOUNTS are known (a
 //                        plain login, or a Bonfire household via its master — profile.rs's
 //                        AccountGroup). Centered tile row (no scrolling) + "+ Add Account" tile +
@@ -24,114 +23,25 @@
 import { Theme, AccountTile } from "theme.slint";
 import { AppState } from "app_state.slint";
 import {
-    FocusGlow,
     FjordButton,
     BackButton,
-    PressPulse,
     LoadingSpinner,
 } from "widgets.slint";
+import { AvatarTile, AvatarSize } from "avatar.slint";
 
-component AccountTileCard inherits VerticalLayout {
+component AccountTileCard inherits AvatarTile {
     in property <AccountTile> tile;
-    in property <bool> kbd-focused;
-    in property <bool> is-add-tile: false;
-    callback activated();
-
-    spacing: Theme.sp-sm;
-    width: 132px;
-
-    // The place of the avatar in the tile, with room for its zoom above the name.
-    Rectangle {
-        height: 108px + AppState.zoom-grow(108px);
-
-        // The glow + zoom holder (FocusGlow); the avatar circle inside it is clipped, its ring over the content.
-    FocusGlow {
-            width: 108px;
-            height: 108px;
-            x: (parent.width - self.width) / 2;
-            y: 0px;
-        // Focus zoom (AppState.focus-scale), a render transform.
-        transform-scale-x: AppState.zoom(root.kbd-focused);
-            transform-scale-y: AppState.zoom(root.kbd-focused);
-            transform-origin: { x: self.width * 0.5, y: self.height / 2 };
-            animate transform-scale-x, transform-scale-y {
-                duration: 150ms * AppState.settings-animation-speed;
-                easing: ease-out-expo;
-            }
-            tile-pulse := PressPulse {
-                trigger: AppState.kb-activate-pulse;
-                active: root.kbd-focused;
-            }
-
-            radius: self.width / 2;
-            glowing: root.kbd-focused;
-
-            Rectangle {
-                border-radius: self.width / 2;
-                background: root.is-add-tile ? Theme.surface-overlay : root.tile.avatar-color;
-                border-width: AppState.glow-ring-width(root.kbd-focused, ta.pressed || tile-pulse.pulsing);
-                border-color: AppState.focus-color;
-                clip: true;
-                animate border-width {
-                    duration: 90ms * AppState.settings-animation-speed;
-                    easing: ease-out-expo;
-                }
-
-                Text {
-                    text: root.is-add-tile ? "+" : root.tile.avatar-initial;
-                    color: Theme.text;
-                    font-size: root.is-add-tile ? 40px : 42px;
-                    font-weight: 700;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                    width: parent.width;
-                    height: parent.height;
-                }
-
-                ta := TouchArea {
-                    mouse-cursor: MouseCursor.pointer;
-                    clicked => { root.activated(); }
-                }
-
-                // Lock badge, like ProfileTileCard's (U+1F512, Noto Sans Symbols2). Only for
-            // profile-count == 1 — see AccountTile.has-pin in theme.slint.
-            if !root.is-add-tile && root.tile.has-pin: Rectangle {
-                    width: 30px;
-                    height: 30px;
-                    x: parent.width - self.width - 2px;
-                    y: parent.height - self.height - 2px;
-                    border-radius: self.width / 2;
-                    background: Theme.surface;
-                    border-width: 1px;
-                    border-color: Theme.border-strong;
-                    Text {
-                        text: "🔒";
-                        font-family: "Noto Sans Symbols 2";
-                        font-size: Theme.fs-base * AppState.text-scale;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                        width: parent.width;
-                        height: parent.height;
-                    }
-                }
-            }
-        }
-    }
-
-    Text {
-        text: root.is-add-tile ? "Add Account" : root.tile.display-name;
-        color: root.kbd-focused ? Theme.accent : Theme.text;
-        font-size: Theme.fs-base * AppState.text-scale;
-        font-weight: root.kbd-focused ? 700 : 400;
-        horizontal-alignment: center;
-        overflow: elide;
-    }
+    name: root.tile.display-name;
+    initial: root.tile.avatar-initial;
+    tint: root.tile.avatar-color;
+    // Only for profile-count == 1 — see AccountTile.has-pin in theme.slint.
+    locked: root.tile.has-pin;
 
     // Subtitle — "N profiles" for a Bonfire household with more than just
     // its own master; nothing at all for a standalone plain account or a
     // Bonfire master with no sub-profiles configured yet (profile-count
     // == 1 either way, since the master itself always counts as 1).
-    if !root.is-add-tile && root.tile.profile-count > 1: Text {
+    if root.tile.profile-count > 1: Text {
         text: AppState.plural(root.tile.profile-count, "profile", "profiles");
         color: Theme.text-subtle;
         font-size: Theme.fs-xs * AppState.text-scale;
@@ -141,7 +51,7 @@ component AccountTileCard inherits VerticalLayout {
     // "LINKED" badge: another master's account reached through a Bonfire group, so it doesn't
     // look like one of the user's own accounts. Independent of the "N profiles" line. Text only
     // (Bonfire's flame glyph U+1F525 isn't in the bundled fonts).
-    if !root.is-add-tile && root.tile.is-group-account: Rectangle {
+    if root.tile.is-group-account: Rectangle {
         // Width from the content: unset, the Rectangle would stretch to the full tile width in this
         // VerticalLayout.
         width: badge-content.preferred-width;
@@ -170,6 +80,7 @@ export component AccountPickerScreen inherits Rectangle {
     background: Theme.bg;
 
     property <int> tile-count: AppState.account-picker-accounts.length;
+    property <length> avatar: AvatarSize.fit(root.width, root.height, root.tile-count + 1, 1);
 
     // Same standalone-logo-centered-in-the-empty-region shape
     // ProfilePickerScreen already established (see that file's own doc
@@ -178,7 +89,7 @@ export component AccountPickerScreen inherits Rectangle {
     logo-img := Image {
         // Size doesn't affect the centering (same as profile_picker.slint).
         // Smaller where the space above the heading is less than that (a small window, two households).
-        height: clamp(main-block.y, 0px, 180px);
+        height: clamp(main-block.y - 2 * Theme.sp, 0px, 180px);
         width: self.height;
         x: (parent.width - self.width) / 2;
         y: main-block.y / 2 - self.height / 2;
@@ -209,6 +120,7 @@ export component AccountPickerScreen inherits Rectangle {
             spacing: 24px;
 
             for t[i] in AppState.account-picker-accounts: AccountTileCard {
+                size: root.avatar;
                 tile: t;
                 // !quit-focused/!back-focused exclude the tile ring while
                 // Quit or Back holds focus instead — same convention as
@@ -221,8 +133,10 @@ export component AccountPickerScreen inherits Rectangle {
                     AppState.account-picker-select(t.root-id);
                 }
             }
-            AccountTileCard {
-                is-add-tile: true;
+            AvatarTile {
+                size: root.avatar;
+                add: true;
+                name: "Add Account";
                 kbd-focused: AppState.account-picker-cursor == root.tile-count && !AppState.account-picker-quit-focused && !AppState.account-picker-back-focused;
                 activated => {
                     AppState.account-picker-cursor = root.tile-count;
@@ -249,6 +163,7 @@ export component AccountPickerScreen inherits Rectangle {
     }
 
     FjordButton {
+        quiet: true;
         text: "Quit";
         width: 90px * AppState.text-scale;
         x: parent.width - self.width - 16px;

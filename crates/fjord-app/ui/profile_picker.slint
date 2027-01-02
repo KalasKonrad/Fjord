@@ -1,8 +1,5 @@
 // ── fjord-app · profile_picker.slint ─────────────────────────────────────────
-//   ProfileTileCard      avatar tile: master ring (tile.is-root, Theme.master-ring), lock badge
-//                        (has-pin), focus ring; a FocusGlow holder (glow + zoom) around the clipped
-//                        circle, the zoom's room kept below it (AppState.zoom-grow) so it stays off the name
-//   ProfileSectionRow    one household: optional "{name}'s Bonfire" header + its tile row
+//   ProfileSectionRow    one household's AvatarTiles (avatar.slint), as large as they fit: optional "{name}'s Bonfire" header + its tile row
 //   ProfilePickerScreen  "Who's watching?" for one account (account_picker.slint is the tier
 //                        above; profile.rs's StartupGate decides): sections of tiles from that
 //                        account's Config.profiles — section 0 its own household, further
@@ -22,129 +19,15 @@
 //                        box with VirtualKeyboard (numeric) and a Cancel button. Loading overlay
 //                        (profile-picker-loading) declared last, over tiles and PIN box.
 // ─────────────────────────────────────────────────────────────────────────────
-import { Theme, ProfileTile, ProfileSection } from "theme.slint";
+import { Theme, ProfileSection } from "theme.slint";
 import { AppState } from "app_state.slint";
 import {
-    FocusGlow,
     FjordButton,
     BackButton,
     VirtualKeyboard,
-    PressPulse,
     LoadingSpinner,
 } from "widgets.slint";
-
-component ProfileTileCard inherits VerticalLayout {
-    in property <ProfileTile> tile;
-    in property <bool> kbd-focused;
-    in property <bool> is-add-tile: false;
-    callback activated();
-
-    spacing: Theme.sp-sm;
-    width: 132px;
-
-    // The place of the avatar in the tile, with room for its zoom above the name.
-    Rectangle {
-        height: 108px + AppState.zoom-grow(108px);
-
-        // The glow + zoom holder (FocusGlow); the avatar circle inside it is clipped, its ring over the content.
-    FocusGlow {
-            width: 108px;
-            height: 108px;
-            x: (parent.width - self.width) / 2;
-            y: 0px;
-        // Focus zoom (AppState.focus-scale), a render transform.
-        transform-scale-x: AppState.zoom(root.kbd-focused);
-            transform-scale-y: AppState.zoom(root.kbd-focused);
-            transform-origin: { x: self.width * 0.5, y: self.height / 2 };
-            animate transform-scale-x, transform-scale-y {
-                duration: 150ms * AppState.settings-animation-speed;
-                easing: ease-out-expo;
-            }
-            tile-pulse := PressPulse {
-                trigger: AppState.kb-activate-pulse;
-                active: root.kbd-focused;
-            }
-
-            radius: self.width / 2;
-            glowing: root.kbd-focused;
-
-            Rectangle {
-                border-radius: self.width / 2;
-                background: root.is-add-tile ? Theme.surface-overlay : root.tile.avatar-color;
-                border-width: AppState.glow-ring-width(root.kbd-focused, ta.pressed || tile-pulse.pulsing);
-                border-color: AppState.focus-color;
-                clip: true;
-                animate border-width {
-                    duration: 90ms * AppState.settings-animation-speed;
-                    easing: ease-out-expo;
-                }
-
-                // Master/root ring: marks the household's own master tile (Bonfire's picker shows a crown;
-            // U+1F451 isn't in the bundled fonts, and ★ already means Watchlist here). `tile.is-root` =
-            // profile::is_true_master — not `!tile.is-bonfire`, which is wrong for a group account
-            // (see build_tile). Inside the avatar Rectangle (a sibling would become its own layout row),
-            // inset so it reads as a second concentric ring next to the keyboard focus border (a
-            // different colour; both can show).
-            if !root.is-add-tile && root.tile.is-root: Rectangle {
-                    x: 3px;
-                    y: 3px;
-                    width: parent.width - 6px;
-                    height: parent.height - 6px;
-                    border-radius: self.width / 2;
-                    border-width: 2px;
-                    border-color: Theme.master-ring;
-                }
-
-                Text {
-                    text: root.is-add-tile ? "+" : root.tile.avatar-initial;
-                    color: Theme.text;
-                    font-size: root.is-add-tile ? 40px : 42px;
-                    font-weight: 700;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                    width: parent.width;
-                    height: parent.height;
-                }
-
-                // Lock badge: a PIN is set (has-pin) — not necessarily "will prompt now"
-            // (bypassPinOnLocalNetwork can skip it).
-            if !root.is-add-tile && root.tile.has-pin: Rectangle {
-                    width: 30px;
-                    height: 30px;
-                    x: parent.width - self.width - 2px;
-                    y: parent.height - self.height - 2px;
-                    border-radius: self.width / 2;
-                    background: Theme.surface;
-                    border-width: 1px;
-                    border-color: Theme.border-strong;
-                    Text {
-                        text: "🔒";
-                        font-family: "Noto Sans Symbols 2";
-                        font-size: Theme.fs-base * AppState.text-scale;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                        width: parent.width;
-                        height: parent.height;
-                    }
-                }
-
-                ta := TouchArea {
-                    mouse-cursor: MouseCursor.pointer;
-                    clicked => { root.activated(); }
-                }
-            }
-        }
-    }
-
-    Text {
-        text: root.is-add-tile ? "Add Account" : root.tile.display-name;
-        color: root.kbd-focused ? Theme.accent : Theme.text;
-        font-size: Theme.fs-base * AppState.text-scale;
-        font-weight: root.kbd-focused ? 700 : 400;
-        horizontal-alignment: center;
-        overflow: elide;
-    }
-}
+import { AvatarTile, AvatarSize } from "avatar.slint";
 
 // One household's row: an optional "{name}'s Bonfire" header (none when it's the only
 // section, "Your Bonfire" once there are two) and its tile row, master tile included.
@@ -154,8 +37,9 @@ component ProfileTileCard inherits VerticalLayout {
 component ProfileSectionRow inherits VerticalLayout {
     in property <ProfileSection> section;
     in property <int> section-index;
+    in property <length> avatar;
     // The header keeps clear of a zoomed avatar below it.
-    spacing: Theme.sp-sm + AppState.zoom-grow(108px);
+    spacing: Theme.sp-sm + AppState.zoom-grow(root.avatar);
 
     if section.header != "": Text {
         text: section.header;
@@ -170,8 +54,15 @@ component ProfileSectionRow inherits VerticalLayout {
         alignment: center;
         spacing: 24px;
 
-        for t[i] in section.tiles: ProfileTileCard {
-            tile: t;
+        for t[i] in section.tiles: AvatarTile {
+            size: root.avatar;
+            name: t.display-name;
+            initial: t.avatar-initial;
+            tint: t.avatar-color;
+            // is-root = profile::is_true_master — not `!is-bonfire`, which is wrong for a group account
+            // (see build_tile).
+            master: t.is-root;
+            locked: t.has-pin;
             // No tile ring while Back/Quit holds focus.
             kbd-focused: AppState.profile-picker-section == root.section-index
                 && AppState.profile-picker-cursor == i
@@ -194,12 +85,22 @@ component ProfileSectionRow inherits VerticalLayout {
 export component ProfilePickerScreen inherits Rectangle {
     background: Theme.bg;
 
+    // The longest household's tiles (there are few households).
+    pure function tiles(s: int) -> int {
+        AppState.profile-picker-sections.length > s ? AppState.profile-picker-sections[s].tiles.length : 0
+    }
+    property <length> avatar: AvatarSize.fit(
+        root.width,
+        root.height,
+        max(max(tiles(0), tiles(1)), max(tiles(2), tiles(3))),
+        AppState.profile-picker-sections.length);
+
     // Logo (icon only), outside main-block: centered in the empty region above "Who's
     // watching?" — [0, main-block.y], a plain sibling read.
     logo-img := Image {
         // Size doesn't affect the centering below.
         // Smaller where the space above the heading is less than that (a small window, two households).
-        height: clamp(main-block.y, 0px, 180px);
+        height: clamp(main-block.y - 2 * Theme.sp, 0px, 180px);
         width: self.height;
         x: (parent.width - self.width) / 2;
         y: main-block.y / 2 - self.height / 2;
@@ -235,6 +136,7 @@ export component ProfilePickerScreen inherits Rectangle {
             spacing: Theme.sp-lg;
 
             for section[s] in AppState.profile-picker-sections: ProfileSectionRow {
+                avatar: root.avatar;
                 section: section;
                 section-index: s;
             }
@@ -256,6 +158,7 @@ export component ProfilePickerScreen inherits Rectangle {
     }
 
     FjordButton {
+        quiet: true;
         text: "Quit";
         width: 90px * AppState.text-scale;
         x: parent.width - self.width - 16px;
@@ -273,6 +176,7 @@ export component ProfilePickerScreen inherits Rectangle {
     // profile-picker-back-focused: keys.rs sets it on Up from the tile row and clears it on
     // Down, like every other Back button.
     if AppState.profile-picker-back-mode == "accounts": FjordButton {
+        quiet: true;
         text: "← Back to Accounts";
         width: 170px * AppState.text-scale;
         x: 16px;
@@ -383,6 +287,7 @@ export component ProfilePickerScreen inherits Rectangle {
 
                 // A real Cancel button: Down past the keypad's bottom row (keys.rs), or click.
                 cancel-btn := FjordButton {
+                    quiet: true;
                     text: "← Cancel";
                     width: 120px * AppState.text-scale;
                     x: (parent.width - self.width) / 2;

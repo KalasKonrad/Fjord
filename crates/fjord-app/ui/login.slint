@@ -324,6 +324,7 @@ export component LoginScreen inherits Rectangle {
 
             // Zone 7: sign in by approving a code in another Jellyfin app (only the server is needed).
             FjordButton {
+                quiet: true;
                 text: AppState.login-qc-busy ? "Requesting code…" : "Quick Connect";
                 enabled: !AppState.login-qc-busy;
                 kbd-focused: AppState.login-zone == 7;
@@ -391,6 +392,7 @@ export component LoginScreen inherits Rectangle {
             }
 
             FjordButton {
+                quiet: true;
                 text: "Cancel";
                 kbd-focused: AppState.login-zone == 7;
                 clicked => {
@@ -412,6 +414,7 @@ export component LoginScreen inherits Rectangle {
     }
 
     FjordButton {
+        quiet: true;
         text: "Quit";
         width: 90px * AppState.text-scale;
         x: parent.width - self.width - 16px;

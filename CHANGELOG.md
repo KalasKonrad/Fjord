@@ -108,6 +108,9 @@ are bumped together as one step, not separately.
   episode below it, round buttons for playing, and a soft shadow behind it all.
   Every button is plain, only the one you're on is bright and says its name, and
   Stop isn't red any more. The same in "Up Next", "Skip" and Sync.
+- **"Who's watching?" has larger pictures**, as large as the row has room for, and
+  the lock of a profile with a PIN is no longer cut off. Signing in has one bright
+  button, Connect.
 - The mini player and the desktop's media controls name the show too when an
   episode was started from its own page.
 - **Settings are calmer to read.** Playback, Subtitles & language and Interface say

@@ -77,6 +77,7 @@ export component OfflineScreen inherits Rectangle {
                 }
 
                 FjordButton {
+                    quiet: true;
                     text: "Change Server";
                     kbd-focused: AppState.offline-focused == 1;
                     // Confirmation dialog, 2026-08-22 — see show-sign-out-
@@ -88,6 +89,7 @@ export component OfflineScreen inherits Rectangle {
                 }
 
                 FjordButton {
+                    quiet: true;
                     text: "Quit";
                     kbd-focused: AppState.offline-focused == 2;
                     clicked => { AppState.quit(); }
