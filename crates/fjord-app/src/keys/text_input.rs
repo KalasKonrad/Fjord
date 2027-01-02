@@ -5,12 +5,13 @@
 //   onscreen_keyboard_move_row  Up/Down across QwertyKeyboard's centered rows of different
 //                      lengths: nearest key by on-screen position
 //   handle_library_search / handle_browse_search  raw-key pre-dispatch for the drawn search fields
-//                      (typing, caret keys, Enter opens the on-screen keyboard; Search's Down →
+//                      (typing, caret keys, Enter opens the on-screen keyboard; the library's Left at
+//                      the text's start → the pills, Right at its end → the letters; Search's Down →
 //                      browse::leave_field_down)
 //   handle_discover_search  same for Discover's search field (bypasses the Action/KeyMap
 //                      lookup): typing/Backspace, caret keys (Left/Right/Home/End, Delete);
-//                      Up/Down enter the filter bar; Enter opens the on-screen keyboard; Left on
-//                      an empty query → sidebar (like Escape)
+//                      Down enters the content; Enter opens the on-screen keyboard; Left at the
+//                      text's start → the filters beside the field
 //   handle_playlist_picker  Add-to-playlist picker (raw keys — naming mode needs text input; the
 //                      first Enter opens naming + the on-screen keyboard, Right creates)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -79,9 +80,12 @@ pub(crate) fn handle_library_search(key: &str, ctrl: bool, window: &crate::MainW
             true
         }
         k if k == key::DOWN => {
-            g.set_library_header_focused(false);
-            g.set_library_focused(0);
-            g.set_library_focused_row(0);
+            // Nothing below to go to in an empty grid.
+            if g.get_library_display().row_count() > 0 {
+                g.set_library_header_focused(false);
+                g.set_library_focused(0);
+                g.set_library_focused_row(0);
+            }
             true
         }
         // Enter opens the on-screen keyboard (Down moves into the grid). The field is a hand-drawn
@@ -96,10 +100,20 @@ pub(crate) fn handle_library_search(key: &str, ctrl: bool, window: &crate::MainW
             }
             true
         }
-        k if k == key::UP => {
+        // Left at the text's start: the pills left of the field. Right at its end: the letters.
+        k if k == key::LEFT && crate::text_field::LIBRARY_SEARCH.caret(&g) == 0 => {
             g.set_library_header_focused(false);
             g.set_library_sort_focused(true);
-            g.set_library_sort_cursor(sort_bar_init_cursor(&g));
+            g.set_library_sort_cursor((library::pills(&g) - 1).max(0));
+            true
+        }
+        k if k == key::RIGHT
+            && library::has_letters(&g)
+            && crate::text_field::LIBRARY_SEARCH.caret_at_end(&g) =>
+        {
+            g.set_library_header_focused(false);
+            g.set_library_scrubber_focused(true);
+            g.set_library_scrubber_cursor(0);
             true
         }
         // Caret keys (2026-10-05) — Left/Right were swallowed before.
@@ -173,15 +187,15 @@ pub(crate) fn handle_discover_search(key: &str, ctrl: bool, window: &crate::Main
             g.set_focused_section(-1);
             true
         }
-        // Down enters the filter bar, which sits between the search field and the content (Up
-        // enters it too).
+        // Down to the content, as from the filters beside the field.
         k if k == key::DOWN => {
-            g.set_discover_header_focused(false);
-            g.set_discover_filter_bar_active(true);
+            if crate::discover::enter_content(&g) {
+                g.set_discover_header_focused(false);
+            }
             true
         }
-        // Enter opens the on-screen keyboard (it used to jump to the top result; Down still reaches
-        // the grid through the filter bar). Hand-drawn field, no refocus needed.
+        // Enter opens the on-screen keyboard (it used to jump to the top result; Down reaches the
+        // grid). Hand-drawn field, no refocus needed.
         k if k == key::RETURN => {
             open_onscreen_keyboard(&g, "discover-search");
             true
@@ -192,22 +206,15 @@ pub(crate) fn handle_discover_search(key: &str, ctrl: bool, window: &crate::Main
             }
             true
         }
-        // Up always enters the filter bar (always visible, like the Library grid's sort bar).
-        k if k == key::UP => {
+        // Left at the text's start: the filters left of the field, as in the library. (Backspace is
+        // taken for deleting, so there's no Back key at this layer.)
+        k if k == key::LEFT && crate::text_field::DISCOVER_SEARCH.caret(&g) == 0 => {
             g.set_discover_header_focused(false);
             g.set_discover_filter_bar_active(true);
+            g.set_discover_filter_bar_focused(crate::discover::last_pill(&g));
             true
         }
-        // Left on an empty query goes straight to the sidebar (fs = -1, like Escape) — not into the
-        // empty-grid state Up-from-the-grid comes from. With text, Left moves the caret (below).
-        // (Backspace is taken for deleting, so there's no Back key at this layer.)
-        k if k == key::LEFT && g.get_discover_query().is_empty() => {
-            g.set_discover_header_focused(false);
-            g.set_focused_section(-1);
-            true
-        }
-        // Caret keys with text in the field. Left at the very start stays put (too easy to leave
-        // mid-edit by accident); Escape/Up/Down still leave.
+        // Caret keys with text in the field.
         k if caret_key(&crate::text_field::DISCOVER_SEARCH, k, &g) => true,
         k if k == key::DELETE => {
             g.invoke_discover_search_delete();

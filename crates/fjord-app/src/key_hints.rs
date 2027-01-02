@@ -187,7 +187,6 @@ pub(crate) fn place_now(g: &AppState) -> Place {
         AppMode::Library => Place::Content {
             options: !(g.get_library_header_focused()
                 || g.get_library_sort_focused()
-                || g.get_library_back_focused()
                 || g.get_library_scrubber_focused()),
         },
         AppMode::Browse => Place::Content {

@@ -142,7 +142,7 @@ export component MainWindow inherits Window {
     }
 
     function sync-layout() {
-        AppState.library-cols = AppState.grid-cols(self.width - Theme.sidebar-width - AppState.card-edge - AppState.grid-letters);
+        AppState.library-cols = AppState.grid-cols(self.width - Theme.content-x - AppState.card-edge - AppState.grid-letters);
         AppState.page-cols = AppState.grid-cols(self.width - 2 * AppState.page-edge);
         AppState.dash-cw = self.dash-card-w();
         AppState.dash-ch = self.dash-card-h();
@@ -373,7 +373,6 @@ export component MainWindow inherits Window {
 
         if !AppState.show-browse && shown-nav == 0: DashboardView {
             horizontal-stretch: 1;
-            screen-title: "Home";
             nav: 0;
             rows: AppState.home-rows;
             row-order: AppState.home-row-order;
@@ -385,7 +384,6 @@ export component MainWindow inherits Window {
         }
         if !AppState.show-browse && shown-nav == 1 && !AppState.show-library: DashboardView {
             horizontal-stretch: 1;
-            screen-title: "TV Shows";
             nav: 1;
             rows: AppState.tv-rows;
             row-order: AppState.tv-row-order;
@@ -397,7 +395,6 @@ export component MainWindow inherits Window {
         }
         if !AppState.show-browse && shown-nav == 2 && !AppState.show-library: DashboardView {
             horizontal-stretch: 1;
-            screen-title: "Movies";
             nav: 2;
             rows: AppState.movies-rows;
             row-order: AppState.movies-row-order;
@@ -409,7 +406,6 @@ export component MainWindow inherits Window {
         }
         if !AppState.show-browse && shown-nav == 3 && !AppState.show-library: DashboardView {
             horizontal-stretch: 1;
-            screen-title: "Collections";
             nav: 3;
             rows: AppState.collections-rows;
             row-order: AppState.collections-row-order;
@@ -421,7 +417,6 @@ export component MainWindow inherits Window {
         }
         if !AppState.show-browse && shown-nav == 4 && !AppState.show-library: DashboardView {
             horizontal-stretch: 1;
-            screen-title: "Music";
             nav: 4;
             rows: AppState.music-rows;
             row-order: AppState.music-row-order;
@@ -457,9 +452,9 @@ export component MainWindow inherits Window {
     // meant for whatever AppShell tab is actually showing underneath.
     if !AppState.show-connecting && !AppState.show-offline && !AppState.show-login && !AppState.show-profile-picker && !AppState.show-account-picker
         && (AppState.show-browse || browse-ever-shown): BrowseScreen {
-        x: Theme.sidebar-width;
+        x: Theme.content-x;
         y: 0;
-        width: parent.width - Theme.sidebar-width;
+        width: parent.width - Theme.content-x;
         height: page-h;
         visible: AppState.show-browse && !_video-covers-content;
         opacity: fade4.fade-opacity;
@@ -475,9 +470,9 @@ export component MainWindow inherits Window {
     // geometry as Browse's own sibling; `grid-title` is the Library entry's.
     if !AppState.show-connecting && !AppState.show-offline && !AppState.show-login && !AppState.show-profile-picker && !AppState.show-account-picker
         && (_library-vis || library-ever-shown): LibraryGrid {
-        x: Theme.sidebar-width;
+        x: Theme.content-x;
         y: 0;
-        width: parent.width - Theme.sidebar-width;
+        width: parent.width - Theme.content-x;
         height: page-h;
         visible: _library-vis && !_video-covers-content;
         // The Library entry's title (a server library's own name in that mode).
@@ -496,9 +491,9 @@ export component MainWindow inherits Window {
     // doc comment above). Same geometry as Browse's/LibraryGrid's own.
     if !AppState.show-connecting && !AppState.show-offline && !AppState.show-login && !AppState.show-profile-picker && !AppState.show-account-picker
         && (_discover-vis || discover-ever-shown): DiscoverScreen {
-        x: Theme.sidebar-width;
+        x: Theme.content-x;
         y: 0;
-        width: parent.width - Theme.sidebar-width;
+        width: parent.width - Theme.content-x;
         height: page-h;
         visible: _discover-vis && !_video-covers-content;
         opacity: fade-disc.fade-opacity;

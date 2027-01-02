@@ -3,10 +3,12 @@
 //                              select lists (Type/Sort/Rating/Year) and multi-select chips (Genre/
 //                              Provider, Confirm toggles without closing); mouse picks go through the
 //                              same function (discover-popup-confirm)
-//   handle_key_discover_filter_bar  Left/Right over the 7 pills (… Clear), Up → search field, Down →
-//                              grid/landing, Confirm opens the pill's popup; mouse via discover-filter-bar-confirm
+//   handle_key_discover_filter_bar  Left/Right over the pills (last_pill: Clear only with a filter
+//                              set), on to the sidebar left and the search field right; Down → enter_content
+//                              (the landing rows or the results; stays where there's nothing), Confirm opens the
+//                              pill's popup; mouse via discover-filter-bar-confirm
 //   handle_key                 Discover grid: the Retry button while discover-retry-focused and shown
-//                              (Enter retries, Left/Back → sidebar, Up → search; unit-tested); fs<0 sidebar (Up/Down tabs, Right enters), fs>=0 grid with
+//                              (Enter retries, Left/Back → sidebar, Up → the filters; unit-tested); fs<0 sidebar (Up/Down tabs, Right enters), fs>=0 grid with
 //                              LibraryGrid's 2D math; Left at col 0 / Back → sidebar; C → context menu
 //   focused_card               the title under the cursor (Menu key + its key hint)
 //   handle_key_landing         landing rows; the Coming Up row's calendar card (id "") opens the calendar
@@ -155,6 +157,38 @@ pub(crate) fn handle_key_discover_popup(action: &Action, g: &AppState) -> bool {
     }
 }
 
+/// The last pill there is: Clear only with a filter set (discover.slint).
+pub(crate) fn last_pill(g: &AppState) -> i32 {
+    if g.get_discover_filters_active() {
+        6
+    } else {
+        5
+    }
+}
+
+/// Down from the top line: the first landing row, or the results. False: there's nothing to go to.
+pub(crate) fn enter_content(g: &AppState) -> bool {
+    // Filtered-browse (query empty, >=1 filter active) uses the flat discover-results grid, not
+    // the landing-row models — same routing as handle_key's own `landing` check.
+    if g.get_discover_query().as_str().is_empty() && !g.get_discover_filters_active() {
+        if let Some(first) = landing_row_lens(g).iter().position(|&n| n > 0) {
+            g.set_focused_section(first as i32);
+            g.set_discover_landing_card(0);
+        } else if g.get_discover_landing_failed() && g.get_seerr_connected() {
+            g.set_discover_retry_focused(true);
+        } else {
+            return false;
+        }
+    } else if g.get_discover_results().row_count() > 0 {
+        g.set_focused_section(0);
+        g.set_discover_focused(0);
+        g.set_discover_focused_row(0);
+    } else {
+        return false;
+    }
+    true
+}
+
 /// `discover-filter-bar-active` (no popup open) — the pill row itself.
 /// Pill order: 0=Type 1=Genre 2=Sort 3=Rating 4=Year 5=Provider 6=Clear
 /// (matches `discover-filter-bar-focused`'s own doc comment in
@@ -165,35 +199,27 @@ pub(crate) fn handle_key_discover_filter_bar(action: &Action, g: &AppState) -> b
             let f = g.get_discover_filter_bar_focused();
             if f > 0 {
                 g.set_discover_filter_bar_focused(f - 1);
+            } else {
+                // The line's start: to the sidebar, as from a row's first card.
+                g.set_discover_filter_bar_active(false);
+                g.set_focused_section(-1);
             }
             true
         }
+        // Past the last filter: the search field beside it.
         Action::Right => {
             let f = g.get_discover_filter_bar_focused();
-            if f < 6 {
+            if f < last_pill(g) {
                 g.set_discover_filter_bar_focused(f + 1);
+            } else {
+                g.set_discover_filter_bar_active(false);
+                g.set_discover_header_focused(true);
             }
-            true
-        }
-        Action::Up => {
-            g.set_discover_filter_bar_active(false);
-            g.set_discover_header_focused(true);
             true
         }
         Action::Down => {
-            g.set_discover_filter_bar_active(false);
-            // Filtered-browse (query empty, >=1 filter active) uses the flat
-            // discover-results grid, not the landing-row models — same
-            // routing fix as handle_key's own `landing` check above.
-            if g.get_discover_query().as_str().is_empty() && !g.get_discover_filters_active() {
-                if let Some(first) = landing_row_lens(g).iter().position(|&n| n > 0) {
-                    g.set_focused_section(first as i32);
-                    g.set_discover_landing_card(0);
-                }
-            } else if g.get_discover_results().row_count() > 0 {
-                g.set_focused_section(0);
-                g.set_discover_focused(0);
-                g.set_discover_focused_row(0);
+            if enter_content(g) {
+                g.set_discover_filter_bar_active(false);
             }
             true
         }
@@ -209,7 +235,11 @@ pub(crate) fn handle_key_discover_filter_bar(action: &Action, g: &AppState) -> b
                 3 => open_discover_popup(g, "rating"),
                 4 => open_discover_popup(g, "year"),
                 5 => open_discover_popup(g, "provider"),
-                6 => g.invoke_discover_filter_clear(),
+                6 => {
+                    g.invoke_discover_filter_clear();
+                    // Clear is gone with the filters.
+                    g.set_discover_filter_bar_focused(0);
+                }
                 _ => {}
             }
             true
@@ -265,7 +295,7 @@ pub(crate) fn handle_key(action: &Action, g: &AppState) -> bool {
             Action::Left | Action::Back => g.set_discover_retry_focused(false),
             Action::Up => {
                 g.set_discover_retry_focused(false);
-                g.set_discover_header_focused(true);
+                g.set_discover_filter_bar_active(true);
             }
             _ => {}
         }
@@ -997,6 +1027,74 @@ mod tests {
             assert!(handle_key(&key, &g));
             assert_eq!(g.get_focused_section(), 0);
         }
+    }
+
+    /// The line above Discover's rows with the remote: filters, search field, and back; Clear only
+    /// with a filter set; Down goes in only when there's something.
+    #[test]
+    fn the_line_above_the_rows() {
+        use slint::platform::Key::{DownArrow, LeftArrow};
+        i_slint_backend_testing::init_no_event_loop();
+        let w = crate::MainWindow::new().unwrap();
+        let g = AppState::get(&w);
+        g.set_active_nav(6);
+        let one = || ModelRc::new(VecModel::from(vec![CardItem::default()]));
+        let at = || {
+            assert!(!(g.get_discover_filter_bar_active() && g.get_discover_header_focused()));
+            if g.get_discover_filter_bar_active() {
+                g.get_discover_filter_bar_focused()
+            } else if g.get_discover_header_focused() {
+                100 // the search field
+            } else {
+                -10 + g.get_focused_section() // a row; -11 the sidebar
+            }
+        };
+        let press = |action: Action| assert!(handle_key(&action, &g));
+        let field = |key: slint::platform::Key| {
+            crate::keys::handle_discover_search(&slint::SharedString::from(key), false, &w);
+        };
+        const SEARCH: i32 = 100;
+        const ROW: i32 = -10;
+        const SIDEBAR: i32 = -11;
+
+        g.set_discover_filter_bar_active(true);
+        g.set_discover_filter_bar_focused(0);
+        // No rows yet: Down stays.
+        press(Action::Down);
+        assert_eq!(at(), 0);
+        for _ in 0..6 {
+            press(Action::Right);
+        }
+        assert_eq!(at(), SEARCH, "no Clear without a filter");
+        field(DownArrow);
+        assert_eq!(at(), SEARCH);
+        field(LeftArrow);
+        assert_eq!(at(), 5);
+        g.set_discover_trending(one());
+        press(Action::Down);
+        assert_eq!(at(), ROW);
+        press(Action::Up);
+        assert_eq!(at(), 5);
+        // A filter set: Clear is there, and gone once it's pressed.
+        g.set_discover_filters_active(true);
+        press(Action::Right);
+        assert_eq!(at(), 6);
+        press(Action::Right);
+        assert_eq!(at(), SEARCH);
+        field(LeftArrow);
+        assert_eq!(at(), 6);
+        // Nothing with that filter: Down stays; with results it goes to the first.
+        press(Action::Down);
+        assert_eq!(at(), 6);
+        g.set_discover_results(one());
+        press(Action::Down);
+        assert_eq!(at(), ROW);
+        g.set_discover_filter_bar_active(true);
+        press(Action::Confirm);
+        assert_eq!(at(), 0);
+        // The line's start leads to the sidebar.
+        press(Action::Left);
+        assert_eq!(at(), SIDEBAR);
     }
 
     /// The request page's lists follow the conditions request_detail.slint shows things by.

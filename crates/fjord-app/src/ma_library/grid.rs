@@ -495,13 +495,18 @@ mod tests {
         assert_eq!((g.get_library_found(), g.get_library_more()), (5, 3));
         assert!(!g.get_library_sortable() && g.get_ma_more_note().is_empty());
 
-        // The bar has only the views, and starts at the one that shows.
+        // The line has only the views, and starts at the one that shows; the field is right of them.
+        press(&key(DownArrow));
         press(&key(UpArrow));
+        assert!(g.get_library_sort_focused() && !g.get_library_header_focused());
         assert_eq!(g.get_library_sort_cursor(), 0);
         for _ in 0..9 {
             press(&key(RightArrow));
         }
         assert_eq!(g.get_library_sort_cursor(), 5);
+        assert!(!g.get_library_sort_focused() && g.get_library_header_focused());
+        g.set_library_header_focused(false);
+        g.set_library_sort_focused(true);
         g.set_library_sort_cursor(3);
         press(&key(Return));
         assert!(g.get_library_list() && g.get_library_sortable());

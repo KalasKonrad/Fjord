@@ -114,6 +114,13 @@ are bumped together as one step, not separately.
 - **Now Playing is calm and large.** A much bigger cover and title, in the middle,
   or at the left with the lyrics beside them; one row of round buttons like the
   player's, and what comes next as a slim strip at the bottom. Nothing else.
+- **One line at the top of Library and Discover** instead of three: the title and how
+  many, the sorting and filters, and the search field. With the remote: Up from
+  the posters goes to the sorting, Right from there to the search field and, in
+  Library, on to the letters. The Back button is gone there; the Back key, or
+  Left at the start of the line, leads to the sidebar as before.
+- **The dashboards have no title bar**, so the highlight's picture reaches the top of
+  the screen.
 - The mini player and the desktop's media controls name the show too when an
   episode was started from its own page.
 - **Settings are calmer to read.** Playback, Subtitles & language and Interface say
@@ -160,6 +167,8 @@ are bumped together as one step, not separately.
   cards a wide strip on the right stayed empty. And they have the right height:
   with small cards the rows overlapped, with large ones they had big gaps. The
   same in Discover's results, on an artist's page and in a collection.
+- With no results in Library or Discover, Down and Back from the line at the top
+  could leave nothing selected.
 - Favorites did nothing in the music library, and its title said "All Artists"
   over albums and playlists too.
 

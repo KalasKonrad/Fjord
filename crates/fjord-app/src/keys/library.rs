@@ -1,12 +1,15 @@
 // ── fjord-app · keys/library.rs ──────────────────────────────────────────────
-//   dispatch_library   keyboard nav for the library grid (5 focus states: sidebar → grid → search →
-//                      sort → back). While the cursor is on the grid's Library entry
+//   dispatch_library   keyboard nav for the library grid (5 focus states: sidebar, grid, the top line's
+//                      pills and — right of them — its search field, the letter strip). Up from the grid
+//                      goes to the pills; Right goes on pills → search → letters, Left back; Down goes into
+//                      the grid, unless it's empty. While the cursor is on the grid's Library entry
 //                      (library-sidebar-focused) Up/Down move the sidebar, Right/Enter go into the
-//                      grid (the search field when it's empty), building a waiting grid first. Back, the Back button and Left at a
-//                      row's start (not held) return to the sidebar; the grid stays shown. Enter on a
-//                      card → library-activate (browse.rs). The bar's cursor counts the views
+//                      grid (the search field when it's empty), building a waiting grid first. Back and Left
+//                      at a row's or the line's start (not held) return to the sidebar; the grid stays shown.
+//                      Enter on a card → library-activate (browse.rs). The line's cursor counts the views
 //                      (AppState.library-views), then — while library-sortable — the five sorts and the filters
 //   to_sidebar         the keys back to the grid's sidebar entry
+//   pills / has_letters  how many pills the line has; whether the letter strip is there
 // ─────────────────────────────────────────────────────────────────────────────
 use super::*;
 
@@ -15,11 +18,29 @@ use super::*;
 /// The keys back to the grid's Library entry in the sidebar; the grid stays shown and keeps its
 /// cursor, search and sort for when Right/Enter go back in.
 pub(crate) fn to_sidebar(g: &crate::AppState) {
-    g.set_library_back_focused(false);
     g.set_library_header_focused(false);
     g.set_library_sort_focused(false);
     g.set_library_scrubber_focused(false);
     g.set_library_sidebar_focused(true);
+}
+
+/// How many pills the top line has: Music's views, the five sorts, the filters.
+pub(crate) fn pills(g: &crate::AppState) -> i32 {
+    let sorts = if !g.get_library_sortable() {
+        0
+    } else if g.get_active_nav() == 4 {
+        5 + 1 // Favorites
+    } else if g.get_library_has_filters() {
+        5 + 2 // Unwatched, Favorites
+    } else {
+        5
+    };
+    g.get_library_views().row_count() as i32 + sorts
+}
+
+/// The letter strip at the grid's right is there only in alphabetical order, without a search.
+pub(crate) fn has_letters(g: &crate::AppState) -> bool {
+    g.get_library_sort() == 0 && g.get_library_query().is_empty()
 }
 
 pub(crate) fn dispatch_library(action: &Action, repeat: bool, g: &crate::AppState) -> bool {
@@ -55,53 +76,26 @@ pub(crate) fn dispatch_library(action: &Action, repeat: bool, g: &crate::AppStat
         };
     }
 
-    // ── Back button focused (top bar) ─────────────────────────────────────────
-    if g.get_library_back_focused() {
-        return match action {
-            Action::Confirm | Action::Back => {
-                to_sidebar(g);
-                true
-            }
-            Action::Down => {
-                g.set_library_back_focused(false);
-                g.set_library_sort_focused(true);
-                g.set_library_sort_cursor(sort_bar_init_cursor(g));
-                true
-            }
-            Action::Up => false, // let focus_bar_on_up handle mini-player
-            _ => true,
-        };
-    }
-
-    // ── Sort bar navigation ───────────────────────────────────────────────────
+    // ── The pills in the top line; the search field is right of them ──────────
     if g.get_library_sort_focused() {
         match action {
             Action::Left => {
                 let c = g.get_library_sort_cursor();
                 if c > 0 {
                     g.set_library_sort_cursor(c - 1);
+                } else if !repeat {
+                    // The line's start: to the sidebar, as from a row's first card.
+                    to_sidebar(g);
                 }
                 return true;
             }
             Action::Right => {
                 let c = g.get_library_sort_cursor();
-                let sorts = if !g.get_library_sortable() {
-                    0
-                } else if g.get_active_nav() == 4 {
-                    5 + 1 // Favorites
-                } else if g.get_library_has_filters() {
-                    5 + 2 // Unwatched, Favorites
-                } else {
-                    5
-                };
-                let views = g.get_library_views().row_count() as i32;
-                if c + 1 < views + sorts {
+                if c + 1 < pills(g) {
                     g.set_library_sort_cursor(c + 1);
-                } else if g.get_library_sort() == 0 && g.get_library_query().is_empty() {
-                    // Right past last pill when sorted A-Z: enter the alphabet scrubber.
+                } else {
                     g.set_library_sort_focused(false);
-                    g.set_library_scrubber_focused(true);
-                    g.set_library_scrubber_cursor(0);
+                    g.set_library_header_focused(true);
                 }
                 return true;
             }
@@ -127,19 +121,19 @@ pub(crate) fn dispatch_library(action: &Action, repeat: bool, g: &crate::AppStat
                 }
                 return true;
             }
+            // Back to the grid; an empty one has nothing to go to.
             Action::Back => {
-                g.set_library_sort_focused(false);
-                g.set_library_sort_cursor(sort_bar_init_cursor(g));
-                return true;
-            }
-            Action::Up => {
-                g.set_library_sort_focused(false);
-                g.set_library_back_focused(true);
+                if g.get_library_display().row_count() > 0 {
+                    g.set_library_sort_focused(false);
+                } else {
+                    to_sidebar(g);
+                }
                 return true;
             }
             Action::Down => {
-                g.set_library_sort_focused(false);
-                g.set_library_header_focused(true);
+                if g.get_library_display().row_count() > 0 {
+                    g.set_library_sort_focused(false);
+                }
                 return true;
             }
             _ => return false,
@@ -176,10 +170,10 @@ pub(crate) fn dispatch_library(action: &Action, repeat: bool, g: &crate::AppStat
                 g.set_library_scrubber_focused(false);
                 return true;
             }
+            // Back to the search field, where Right came from.
             Action::Back | Action::Left => {
                 g.set_library_scrubber_focused(false);
-                g.set_library_sort_focused(true);
-                g.set_library_sort_cursor(sort_bar_init_cursor(g));
+                g.set_library_header_focused(true);
                 return true;
             }
             _ => return true, // swallow all other keys while scrubber is focused
@@ -224,7 +218,9 @@ pub(crate) fn dispatch_library(action: &Action, repeat: bool, g: &crate::AppStat
                 g.set_library_focused(nf);
                 g.set_library_focused_row(nf / cols);
             } else {
-                g.set_library_header_focused(true);
+                // The line above: on the sort in use (the search field is right of the pills).
+                g.set_library_sort_focused(true);
+                g.set_library_sort_cursor(sort_bar_init_cursor(g));
             }
             true
         }
@@ -376,6 +372,97 @@ mod tests {
         g.invoke_sidebar_open_nav(0);
         at(0, false);
         assert!(!g.get_library_sidebar_focused());
+    }
+
+    /// The line above the grid with the remote: pills, search field, letters, and back; Down goes
+    /// into the grid only when it has something.
+    #[test]
+    fn the_line_above_the_grid() {
+        use slint::platform::Key::{DownArrow, LeftArrow, RightArrow};
+        i_slint_backend_testing::init_no_event_loop();
+        let w = crate::MainWindow::new().unwrap();
+        w.show().unwrap();
+        let g = crate::AppState::get(&w);
+        g.set_show_login(false);
+        g.invoke_sidebar_open_grid(0);
+        g.set_library_has_filters(true);
+        g.set_library_sort(1);
+        let cards = |n: usize| {
+            let cards: Vec<crate::CardItem> = vec![crate::CardItem::default(); n];
+            g.set_library_display(slint::ModelRc::new(slint::VecModel::from(cards)));
+        };
+        cards(3);
+        // What has the keys: the sidebar, the pills, the search field, the letters, or the grid.
+        let at = || {
+            let flags = [
+                (g.get_library_sidebar_focused(), "sidebar"),
+                (g.get_library_sort_focused(), "pills"),
+                (g.get_library_header_focused(), "search"),
+                (g.get_library_scrubber_focused(), "letters"),
+            ];
+            let on: Vec<_> = flags.iter().filter(|f| f.0).map(|f| f.1).collect();
+            assert!(on.len() < 2, "two at once: {on:?}");
+            on.first().copied().unwrap_or("grid")
+        };
+        let field = |key: slint::platform::Key| {
+            handle_library_search(&slint::SharedString::from(key), false, &w);
+        };
+
+        press(&w, Action::Right);
+        assert_eq!(at(), "grid");
+        // Up: the sort in use.
+        press(&w, Action::Up);
+        assert_eq!((at(), g.get_library_sort_cursor()), ("pills", 1));
+        // Right through the sorts and both filters, then the field.
+        for _ in 0..5 {
+            press(&w, Action::Right);
+        }
+        assert_eq!((at(), g.get_library_sort_cursor()), ("pills", 6));
+        press(&w, Action::Right);
+        assert_eq!(at(), "search");
+        // No letters unless it's sorted by name.
+        field(RightArrow);
+        assert_eq!(at(), "search");
+        g.set_library_sort(0);
+        field(RightArrow);
+        assert_eq!(at(), "letters");
+        press(&w, Action::Left);
+        assert_eq!(at(), "search");
+        // Back to the last pill; the line's start leads to the sidebar, but not with Left held.
+        field(LeftArrow);
+        assert_eq!((at(), g.get_library_sort_cursor()), ("pills", 6));
+        for _ in 0..9 {
+            dispatch_library(&Action::Left, true, &g);
+        }
+        assert_eq!((at(), g.get_library_sort_cursor()), ("pills", 0));
+        press(&w, Action::Left);
+        assert_eq!(at(), "sidebar");
+
+        // With words in the field Left and Right move the caret first, and there are no letters.
+        press(&w, Action::Right);
+        press(&w, Action::SearchJump);
+        g.set_library_query("ab".into());
+        g.set_library_query_cursor(1);
+        field(LeftArrow);
+        assert_eq!(at(), "search");
+        for _ in 0..3 {
+            field(RightArrow);
+        }
+        assert_eq!(at(), "search");
+        field(DownArrow);
+        assert_eq!(at(), "grid");
+
+        // Nothing matches: Down stays on the line, Back goes to the sidebar.
+        press(&w, Action::Up);
+        cards(0);
+        press(&w, Action::Down);
+        assert_eq!(at(), "pills");
+        press(&w, Action::Back);
+        assert_eq!(at(), "sidebar");
+        press(&w, Action::Right);
+        assert_eq!(at(), "search");
+        field(DownArrow);
+        assert_eq!(at(), "search");
     }
 
     /// Tab lights the sort bar only once the grid has the keys, not from its sidebar entry.

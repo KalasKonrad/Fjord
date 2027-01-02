@@ -318,6 +318,10 @@ Needs `mpv`/libmpv (`pacman -S mpv`). Optional at runtime: `yt-dlp` (trailers), 
 - Free-floating overlays mount via `FadeGate` (fades in and out). Screens sharing AppShell's
   `HorizontalLayout` content slot must never be mounted two at once — dashboards switch via the sequential
   `shown-nav`/`nav-fade` mechanism in `main.slint`.
+- A sidebar screen has no title bar and no Back: dashboards begin with the hero, Library and Discover with a `TopBar`
+  (top_bar.slint: title, note, the pills as its children — `BarPill`/`BarGroup` —, `SearchField`; its `height` is what the
+  content starts below), Search with a `SearchField`. Left at such a line's start goes to the sidebar; Down goes in only
+  when there's something. Screens beside the sidebar start at `Theme.content-x` (past its 1px line), not `sidebar-width`.
 - `BrowseScreen`, `LibraryGrid`, `DiscoverScreen` stay mounted and toggle `visible:` (big lists built once).
 - Multiply every `animate` duration by `AppState.settings-animation-speed` (`settings-scroll-speed` for scrolling).
 - Font sizes under 24px are `Theme.fs-* * AppState.text-scale` (Text size setting); a dashboard row's title + padding is

@@ -1,14 +1,13 @@
 // ── fjord-app · discover.slint ───────────────────────────────────────────────
-//   FilterPill      filter-bar pill (`text`, `active` focus ring, `idx`); a click sets
-//                   discover-filter-bar-active/-focused and calls discover-filter-bar-confirm() —
-//                   the same Rust dispatch as keyboard Enter
+//   FilterPill      a filter's pill (BarPill; `idx`); a click sets discover-filter-bar-active/-focused
+//                   and calls discover-filter-bar-confirm() — the same Rust dispatch as keyboard Enter
 //   PopupOption     single-select popup row (Type/Sort/Rating/Year), SettingsDropdown styling;
 //                   click → discover-popup-cursor + discover-popup-confirm()
 //   FilterChip      multi-select chip (Genre/Provider), fixed 110×36 with elided text (the kb-x
 //                   scroll math needs a fixed stride); click → discover-popup-confirm()
-//   DiscoverScreen  AppShell content at active-nav 6 (a base screen, no Back). Search field (hand-
-//                   drawn, caret at discover-query-cursor; discover-header-focused), a 40px filter
-//                   bar (Type/Genre/Sort/Rating/Year/Provider/Clear), then either:
+//   DiscoverScreen  AppShell content at active-nav 6 (a base screen, no Back). A TopBar (title, the filters
+//                   Type/Genre/Sort/Rating/Year/Provider and, with one set, Clear, the search field;
+//                   discover-header-focused), then either:
 //                   - no landing rows: "Loading…" with a spinner, or after every row failed "Couldn't
 //                     reach Seerr" + Retry (discover-landing-failed / -retry-focused)
 //                   - landing rows (no query, no filters): Trending, Popular Movies/TV, Upcoming
@@ -37,49 +36,19 @@ import {
     PressPulse,
     QwertyKeyboard,
 } from "widgets.slint";
+import { TopBar, BarPill } from "top_bar.slint";
 import { CardRows } from "home.slint";
 
-component FilterPill inherits Rectangle {
-    in property <string> text;
-    in property <bool> active;
+// One filter in the top line: its value once it's set (`on`), a click opens its list.
+component FilterPill inherits BarPill {
     in property <int> idx;
-
-    height: 28px;
-    width: max(50px, txt.preferred-width + 20px);
-    border-radius: self.height / 2;
-    background: root.active ? Theme.accent-muted : (ta.has-hover ? Theme.surface-overlay : Theme.surface-raised);
-    border-width: max(1px, AppState.ring-width(root.active, ta.pressed || pulse.pulsing));
-    border-color: root.active ? AppState.focus-color : Theme.border;
-    animate border-width {
-        duration: 90ms * AppState.settings-animation-speed;
-        easing: ease-out-expo;
-    }
-    FocusHalo {
-        glowing: root.active;
-        radius: parent.height / 2;
-    }
-
-    pulse := PressPulse {
-        trigger: AppState.kb-activate-pulse;
-        active: root.active;
-    }
-
-    txt := Text {
-        text: root.text;
-        color: root.active ? Theme.text : Theme.text-muted;
-        font-size: Theme.fs-sm * AppState.text-scale;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        width: parent.width;
-    }
-
-    ta := TouchArea {
-        clicked => {
-            AppState.discover-header-focused = false;
-            AppState.discover-filter-bar-active = true;
-            AppState.discover-filter-bar-focused = root.idx;
-            AppState.discover-filter-bar-confirm();
-        }
+    plate: true;
+    kbd-focused: AppState.discover-filter-bar-active && AppState.discover-filter-bar-focused == root.idx;
+    clicked => {
+        AppState.discover-header-focused = false;
+        AppState.discover-filter-bar-active = true;
+        AppState.discover-filter-bar-focused = root.idx;
+        AppState.discover-filter-bar-confirm();
     }
 }
 
@@ -177,9 +146,8 @@ export component DiscoverScreen inherits Rectangle {
     property <length> grid-content-height: AppState.grid-h(AppState.discover-results.length, AppState.library-cols, card-h);
     // root.height, not self.height: the grid and landing containers are conditionally mounted
     // in the VerticalLayout, and reading their own height in a tracked property is the
-    // "Recursion detected" pattern (SLINT.md). 146px = 54 top bar + 52 search bar + 40 filter
-    // bar above the content region.
-    property <length> content-h: root.height - 146px;
+    // "Recursion detected" pattern (SLINT.md). The top line above them is always there.
+    property <length> content-h: root.height - bar.height;
     property <bool> has-landing-rows:
         AppState.discover-trending.length > 0
         || AppState.discover-popular-movies.length > 0
@@ -196,184 +164,71 @@ export component DiscoverScreen inherits Rectangle {
     VerticalLayout {
         spacing: 0px;
 
-        Rectangle {
-            height: 54px;
-            background: Theme.surface;
-            HorizontalLayout {
-                padding-left: AppState.card-edge;
-                padding-right: Theme.sp;
-                spacing: Theme.sp-sm;
-                alignment: start;
-                Text {
-                    text: "Discover";
-                    color: Theme.text;
-                    font-size: Theme.fs-xl * AppState.text-scale;
-                    font-weight: 700;
-                    vertical-alignment: center;
-                }
-
-                if AppState.discover-query != "": Text {
-                    text: AppState.plural(AppState.discover-results.length, "result", "results");
-                    color: Theme.accent;
-                    font-size: Theme.fs-md * AppState.text-scale;
-                    vertical-alignment: center;
-                }
-                if AppState.discover-searching: LoadingSpinner {
-                    width: 60px;
-                }
+        // Title, filters and the search field (top_bar.slint). Pill order 0-6 = discover-filter-bar-focused
+        // (app_state.slint).
+        bar := TopBar {
+            title: "Discover";
+            note: AppState.discover-query != "" ? AppState.plural(AppState.discover-results.length, "result", "results") : "";
+            note-lit: true;
+            busy: AppState.discover-searching;
+            query: AppState.discover-query;
+            caret: AppState.discover-query-cursor;
+            placeholder: "Search movies and TV shows…";
+            search-focused: AppState.discover-header-focused;
+            search-clicked => {
+                AppState.discover-header-focused = true;
+                AppState.discover-filter-bar-active = false;
+                AppState.discover-popup-open = "";
             }
 
-            Rectangle {
-                y: parent.height - 1px;
-                height: 1px;
-                background: Theme.border;
-            }
-        }
-
-        // ── Search field (mirrors LibraryGrid's — hand-drawn cursor, no native LineEdit) ──
-        Rectangle {
-            height: 52px;
-            background: Theme.surface;
-
-            Rectangle {
-                x: AppState.card-edge;
-                y: 8px;
-                width: parent.width - AppState.card-edge * 2;
-                height: 36px;
-                border-radius: Theme.radius;
-                border-width: max(1px, AppState.ring-width(AppState.discover-header-focused, false));
-                border-color: AppState.discover-header-focused ? AppState.focus-color : Theme.border;
-                background: Theme.bg;
-
-                FocusHalo {
-                    glowing: AppState.discover-header-focused;
-                    radius: Theme.radius;
-                }
-
-                TouchArea {
-                    mouse-cursor: MouseCursor.text;
-                    clicked => {
-                        AppState.discover-header-focused = true;
-                        AppState.discover-filter-bar-active = false;
-                        AppState.discover-popup-open = "";
-                    }
-                }
-
-                HorizontalLayout {
-                    padding-left: Theme.sp-md;
-                    padding-right: Theme.sp-md;
-                    spacing: Theme.sp-sm;
-                    alignment: start;
-
-                    Text {
-                        // See browse.slint's identical fix for the full story —
-                        // U+2315 was never actually in Noto Sans Symbols 2's cmap
-                        // despite being pinned to it; U+1F50D (🔍) genuinely is.
-                        text: "🔍";
-                        font-family: "Noto Sans Symbols 2";
-                        color: AppState.discover-header-focused ? Theme.accent : Theme.text-muted;
-                        font-size: Theme.fs-lg * AppState.text-scale;
-                        vertical-alignment: center;
-                        width: 22px * AppState.text-scale;
-                    }
-
-                    Text {
-                        text: AppState.discover-header-focused
-                            ? AppState.caret-text(AppState.discover-query, AppState.discover-query-cursor, "|")
-                            : AppState.discover-query != "" ? AppState.discover-query
-                            : "Search for movies and TV shows not in your library…";
-                        color: AppState.discover-query != "" ? Theme.text
-                            : AppState.discover-header-focused ? Theme.text-muted
-                            : Theme.text-subtle;
-                        font-size: Theme.fs-base * AppState.text-scale;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                    }
-
-                    if AppState.discover-query != "" && !AppState.discover-header-focused: Text {
-                        text: "Esc to clear";
-                        color: Theme.text-subtle;
-                        font-size: Theme.fs-sm * AppState.text-scale;
-                        vertical-alignment: center;
-                    }
-                }
+            FilterPill {
+                idx: 0;
+                text: "Type: " + AppState.discover-filter-type-desc;
+                on: AppState.discover-filter-type-desc != "All";
             }
 
-            Rectangle {
-                y: parent.height - 1px;
-                height: 1px;
-                background: Theme.border;
-            }
-        }
-
-        // ── Filter bar (2026-07-18) — always visible, matches Library grid's ──
-        // own always-visible sort bar. Pill order 0-6 matches
-        // discover-filter-bar-focused's own doc comment in app_state.slint.
-        Rectangle {
-            height: 40px;
-            background: Theme.surface;
-            HorizontalLayout {
-                padding-left: AppState.card-edge;
-                padding-right: Theme.sp;
-                spacing: Theme.sp-sm;
-                alignment: start;
-                FilterPill {
-                    idx: 0;
-                    text: "Type: " + AppState.discover-filter-type-desc;
-                    active: AppState.discover-filter-bar-active && AppState.discover-filter-bar-focused == 0;
-                }
-
-                FilterPill {
-                    idx: 1;
-                    text: "Genre: " + (AppState.discover-filter-genre-count == 0 ? "Any"
-                        : AppState.discover-filter-genre-count == 1 ? "1 selected"
-                        : "\{AppState.discover-filter-genre-count} selected");
-                    active: AppState.discover-filter-bar-active && AppState.discover-filter-bar-focused == 1;
-                }
-
-                FilterPill {
-                    idx: 2;
-                    text: "Sort: " + AppState.discover-filter-sort-desc;
-                    active: AppState.discover-filter-bar-active && AppState.discover-filter-bar-focused == 2;
-                }
-
-                FilterPill {
-                    idx: 3;
-                    text: "Rating: " + AppState.discover-filter-rating-desc;
-                    active: AppState.discover-filter-bar-active && AppState.discover-filter-bar-focused == 3;
-                }
-
-                FilterPill {
-                    idx: 4;
-                    text: "Year: " + AppState.discover-filter-year-desc;
-                    active: AppState.discover-filter-bar-active && AppState.discover-filter-bar-focused == 4;
-                }
-
-                FilterPill {
-                    idx: 5;
-                    text: "Provider: " + (AppState.discover-filter-provider-count == 0 ? "Any"
-                        : AppState.discover-filter-provider-count == 1 ? "1 selected"
-                        : "\{AppState.discover-filter-provider-count} selected");
-                    // Inert while a search query is active (see
-                    // discover::filtered_search_results) — still
-                    // focusable/visible, just visually de-emphasized rather
-                    // than removed, so its state isn't a surprise once the
-                    // query is cleared again.
-                    opacity: AppState.discover-query == "" ? 1.0 : 0.5;
-                    active: AppState.discover-filter-bar-active && AppState.discover-filter-bar-focused == 5;
-                }
-
-                FilterPill {
-                    idx: 6;
-                    text: "× Clear";
-                    active: AppState.discover-filter-bar-active && AppState.discover-filter-bar-focused == 6;
-                }
+            FilterPill {
+                idx: 1;
+                on: AppState.discover-filter-genre-count > 0;
+                text: "Genre: " + (AppState.discover-filter-genre-count == 0 ? "Any"
+                    : AppState.discover-filter-genre-count == 1 ? "1 selected"
+                    : "\{AppState.discover-filter-genre-count} selected");
             }
 
-            Rectangle {
-                y: parent.height - 1px;
-                height: 1px;
-                background: Theme.border;
+            FilterPill {
+                idx: 2;
+                text: "Sort: " + AppState.discover-filter-sort-desc;
+                on: AppState.discover-filter-sort-desc != "Popularity";
+            }
+
+            FilterPill {
+                idx: 3;
+                text: "Rating: " + AppState.discover-filter-rating-desc;
+                on: AppState.discover-filter-rating-desc != "Any";
+            }
+
+            FilterPill {
+                idx: 4;
+                text: "Year: " + AppState.discover-filter-year-desc;
+                on: AppState.discover-filter-year-desc != "Any";
+            }
+
+            FilterPill {
+                idx: 5;
+                on: AppState.discover-filter-provider-count > 0;
+                text: "Provider: " + (AppState.discover-filter-provider-count == 0 ? "Any"
+                    : AppState.discover-filter-provider-count == 1 ? "1 selected"
+                    : "\{AppState.discover-filter-provider-count} selected");
+                // Inert while a search query is active (see discover::filtered_search_results) — still
+                // focusable/visible, just visually de-emphasized rather than removed, so its state isn't a
+                // surprise once the query is cleared again.
+                opacity: AppState.discover-query == "" ? 1.0 : 0.5;
+            }
+
+            // Only with something to clear (keys: discover::last_pill).
+            if AppState.discover-filters-active: FilterPill {
+                idx: 6;
+                text: "× Clear";
             }
         }
 

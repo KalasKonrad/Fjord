@@ -1,6 +1,6 @@
 // ── fjord-app · browse.slint ─────────────────────────────────────────────────
-//   BrowseScreen  the sidebar's Search (was Browse All): 70px top bar (Back at x/y 16 like every page) with the keyboard-driven
-//                 search bar (browse-query, caret at browse-query-cursor)
+//   BrowseScreen  the sidebar's Search (was Browse All): one line on top with the title and the keyboard-driven
+//                 search bar (SearchField, top_bar.slint)
 //                 + scrollable list; on-screen keyboard window-centered, target-guarded
 //   Rows           with words in the field, rows of cards instead of the list: films, music, episodes,
 //                 people … (AppState.browse-rows / found-rows, search.rs; drawn by CardRows)
@@ -9,12 +9,11 @@
 import { Theme } from "theme.slint";
 import { AppState } from "app_state.slint";
 import {
-    FocusHalo,
     FjordButton,
-    BackButton,
     BrowseItem,
     QwertyKeyboard,
 } from "widgets.slint";
+import { SearchField } from "top_bar.slint";
 import { CardRows } from "home.slint";
 
 export component BrowseScreen inherits Rectangle {
@@ -23,99 +22,41 @@ export component BrowseScreen inherits Rectangle {
     VerticalLayout {
         spacing: 0px;
 
-        // 70px with 16px padding: Back at x/y 16, 88px × text size — where every page has it.
+        // The same line as Library's and Discover's (top_bar.slint), the field as wide as it goes.
         Rectangle {
-            height: 70px;
-            background: Theme.surface;
+            height: 60px;
+            background: AppState.video-behind-ui && AppState.has-background-player ? Theme.surface : transparent;
 
             HorizontalLayout {
-                padding: 16px;
-                padding-right: Theme.sp;
-                spacing: Theme.sp-sm;
+                padding-top: 16px;
+                padding-bottom: 8px;
+                padding-left: AppState.card-edge;
+                padding-right: AppState.card-edge;
+                spacing: Theme.sp-lg;
 
-                BackButton {
-                    clicked => { AppState.browse-close(); }
+                Text {
+                    text: "Search";
+                    color: Theme.text;
+                    font-size: Theme.fs-3xl;
+                    font-weight: 700;
+                    vertical-alignment: center;
                 }
 
-                Rectangle {
+                SearchField {
                     horizontal-stretch: 1;
-                    height: 36px;
-                    border-radius: Theme.radius;
-                    border-width: max(1px, AppState.ring-width(AppState.browse-header-focused, search-ta.pressed));
-                    border-color: AppState.browse-header-focused ? AppState.focus-color : Theme.border;
-                    background: Theme.bg;
-                    animate border-width {
-                        duration: 90ms * AppState.settings-animation-speed;
-                        easing: ease-out-expo;
-                    }
-
-                    FocusHalo {
-                        glowing: AppState.browse-header-focused;
-                        radius: Theme.radius;
-                    }
-
-                    search-ta := TouchArea {
-                        mouse-cursor: MouseCursor.text;
-                        clicked => {
-                            AppState.browse-header-focused = true;
-                            AppState.focused-section = -1;
-                            AppState.current-item = -1;
-                        }
-                    }
-
-                    HorizontalLayout {
-                        padding-left: Theme.sp-md;
-                        padding-right: Theme.sp-md;
-                        spacing: Theme.sp-sm;
-                        alignment: start;
-
-                        Text {
-                            // U+1F50D 🔍 — in Noto Sans Symbols 2 (U+2315 ⌕ isn't, and showed as tofu without a system
-                            // fallback).
-                            text: "🔍";
-                            font-family: "Noto Sans Symbols 2";
-                            color: AppState.browse-header-focused ? Theme.accent : Theme.text-muted;
-                            font-size: Theme.fs-lg * AppState.text-scale;
-                            vertical-alignment: center;
-                            width: 22px * AppState.text-scale;
-                        }
-
-                        Text {
-                            text: AppState.browse-header-focused
-                                ? AppState.caret-text(AppState.browse-query, AppState.browse-query-cursor, "|")
-                                : AppState.browse-query != "" ? AppState.browse-query
-                                : "Search…";
-                            color: AppState.browse-query != "" ? Theme.text
-                                : AppState.browse-header-focused ? Theme.text-muted
-                                : Theme.text-subtle;
-                            font-size: Theme.fs-base * AppState.text-scale;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                        }
-
-                        // Beside what's found already; with nothing on the screen yet it's said there.
-                        if AppState.browse-rows && AppState.found-note != "" && results.found: Text {
-                            text: AppState.found-note;
-                            color: Theme.text-subtle;
-                            font-size: Theme.fs-sm * AppState.text-scale;
-                            vertical-alignment: center;
-                            overflow: elide;
-                        }
-
-                        if AppState.browse-query != "" && !AppState.browse-header-focused: Text {
-                            text: "Esc to clear";
-                            color: Theme.text-subtle;
-                            font-size: Theme.fs-sm * AppState.text-scale;
-                            vertical-alignment: center;
-                        }
+                    query: AppState.browse-query;
+                    caret: AppState.browse-query-cursor;
+                    focused: AppState.browse-header-focused;
+                    // What the services say, beside what's found already; with nothing on the screen yet it's
+                    // said there.
+                    note: AppState.browse-rows && AppState.found-note != "" && results.found ? AppState.found-note
+                        : AppState.browse-query != "" && !AppState.browse-header-focused ? "Esc to clear" : "";
+                    clicked => {
+                        AppState.browse-header-focused = true;
+                        AppState.focused-section = -1;
+                        AppState.current-item = -1;
                     }
                 }
-            }
-
-            Rectangle {
-                y: parent.height - 1px;
-                height: 1px;
-                background: Theme.border;
             }
         }
 
@@ -170,7 +111,7 @@ export component BrowseScreen inherits Rectangle {
             || AppState.found-episodes.length > 0 || AppState.found-people.length > 0
             || AppState.found-collections.length > 0;
         x: 0;
-        y: 70px;
+        y: 60px;
         width: root.width;
         height: root.height - self.y - (AppState.browse-rows ? 0px : 50px);
 

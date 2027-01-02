@@ -10,9 +10,8 @@
 //                         card-focused(int) callbacks for Discover-style rows (whole card for the
 //                         Discover menu; clicked index syncs keyboard focus)
 //   LibraryGrid           2-D poster grid for full library browse, as wide as the screen beside the letter
-//                         strip (AppState.grid-cols / grid-card-w), Music's with square covers (70px top bar, Back at x/y 16
-//                         like every page — it hands the keys back to the sidebar; Back button ring when
-//                         library-back-focused; search caret at library-query-cursor); no card ring while
+//                         strip (AppState.grid-cols / grid-card-w), Music's with square covers, below a TopBar
+//                         (top_bar.slint: title, sorting, filters, search field); no card ring while
 //                         the sidebar has the keys (library-sidebar-focused) — every click into the grid
 //                         takes them (focus-bar/-scrubber, search field, cards); edge cards zoom
 //                         inward with AppState.card-edge of room for their glow (grid-h / grid-row-y),
@@ -29,10 +28,10 @@
 //                         the Music page with Music Assistant's rows); DashRow.source behind the title; also
 //                         what Search found (browse.slint), with `only-near`: cards only for the rows in view and the next;
 //                         the count built is mirrored to AppState.discover-rows-mounted (ui_watch trace)
-//   DashboardView         Home, TV Shows, Movies, Collections and Music — one component: title bar,
-//                         the hero in its own style (HeroBand between title bar and rows;
-//                         in the Background style HeroBackdrop behind everything below the title
-//                         bar), then the rows of AppState.*-rows (DashRow: title, cards, discover)
+//   DashboardView         Home, TV Shows, Movies, Collections and Music — one component: the
+//                         hero in its own style (HeroBand above the rows, from the screen's top edge;
+//                         in the Background style HeroBackdrop behind all of it; the sidebar says
+//                         which dashboard it is), then the rows of AppState.*-rows (DashRow: title, cards, discover)
 //                         in row-order; Discover rows play/menu through Discover and don't hold up
 //                         the LoadingSpinner (their fetches are independent)
 //   Mouse = keys        LibraryGrid: a card's click and right-click focus it; a bar pill (focus-bar,
@@ -43,14 +42,13 @@ import { AppState } from "app_state.slint";
 import { HeroBand, HeroBackdrop } from "hero.slint";
 import {
     FocusHalo,
-    FocusGlow,
-    BackButton,
     MediaCard,
     SongRow,
     LoadingSpinner,
     PressPulse,
     QwertyKeyboard,
 } from "widgets.slint";
+import { TopBar, BarGroup, BarPill } from "top_bar.slint";
 
 // ── Horizontal-scroll content row with title ──────────────────────────────────
 export component SectionRow inherits Rectangle {
@@ -182,7 +180,6 @@ export component LibraryGrid inherits Rectangle {
     // (CLAUDE.md: mouse = remote) — the bar's cursor numbering is keys/library.rs's.
     function focus-bar(cursor: int) {
         AppState.library-sidebar-focused = false;
-        AppState.library-back-focused = false;
         AppState.library-scrubber-focused = false;
         AppState.library-header-focused = false;
         AppState.library-sort-focused = true;
@@ -190,7 +187,6 @@ export component LibraryGrid inherits Rectangle {
     }
     function focus-scrubber(letter: int) {
         AppState.library-sidebar-focused = false;
-        AppState.library-back-focused = false;
         AppState.library-sort-focused = false;
         AppState.library-header-focused = false;
         AppState.library-scrubber-focused = true;
@@ -201,7 +197,6 @@ export component LibraryGrid inherits Rectangle {
         AppState.library-sidebar-focused = false;
         AppState.library-header-focused = false;
         AppState.library-sort-focused = false;
-        AppState.library-back-focused = false;
         AppState.library-scrubber-focused = false;
         AppState.library-focused = idx;
         AppState.library-focused-row = row;
@@ -211,12 +206,22 @@ export component LibraryGrid inherits Rectangle {
         AppState.context-menu-title = c.title;
         AppState.open-context-menu(c.id, c.has-played, c.is-favorite, c.resume-pct, c.item-type, c.series-id);
     }
-    // No card ring while focus is in another zone (search, sort bar, alphabet scrubber, Back, the
+    pure function bar-at(cursor: int) -> bool {
+        AppState.library-sort-focused && AppState.library-sort-cursor == cursor
+    }
+    // How many there are; a search in Music says what comes from the music services.
+    property <string> found-note: (AppState.library-more > 0
+        ? (AppState.library-found == 0 ? AppState.library-more + " from your music services"
+        : AppState.library-found + " in your library, " + AppState.library-more + " more from your music services")
+        : AppState.library-query != "" ? AppState.plural(AppState.library-found, "result", "results")
+        : AppState.library-list ? AppState.plural(AppState.library-display.length, "song", "songs")
+        : AppState.plural(AppState.library-display.length, "item", "items"))
+        + (AppState.ma-more-note != "" && AppState.library-display.length > 0 ? " — " + AppState.ma-more-note : "");
+    // No card ring while focus is in another zone (search, the pills, alphabet scrubber, the
     // sidebar) — like every other grid screen.
     property <bool> cards-focused: !AppState.library-sidebar-focused
         && !AppState.library-header-focused
         && !AppState.library-sort-focused
-        && !AppState.library-back-focused
         && !AppState.library-scrubber-focused;
 
     in property <string> grid-title;
@@ -235,360 +240,67 @@ export component LibraryGrid inherits Rectangle {
     VerticalLayout {
         spacing: 0px;
 
-        // ── Top bar: 70px with 16px padding — Back at x/y 16, 88px × text size, like every page ─
-        Rectangle {
-            height: 70px;
-            background: Theme.surface;
-            HorizontalLayout {
-                padding: 16px;
-                padding-right: Theme.sp;
-                spacing: Theme.sp-sm;
-                alignment: start;
-                BackButton {
-                    kbd-focused: AppState.library-back-focused;
-                    // Back to the grid's Library entry in the sidebar (the grid stays, as on Back).
+        // ── Title, sorting, filters and the search field (top_bar.slint) ───────────────
+        // The pills' cursor numbers (keys/library.rs): Music's views, the five sorts, the filters.
+        TopBar {
+            title: grid-title;
+            // Not the previous grid's count while this one waits to be built.
+            note: AppState.library-waiting ? "" : root.found-note;
+            note-lit: AppState.library-query != "";
+            right-edge: AppState.grid-letters;
+            query: AppState.library-query;
+            caret: AppState.library-query-cursor;
+            search-focused: AppState.library-header-focused;
+            search-clicked => {
+                AppState.library-sidebar-focused = false;
+                AppState.library-sort-focused = false;
+                AppState.library-scrubber-focused = false;
+                AppState.library-header-focused = true;
+            }
+
+            if AppState.active-nav == 4: BarGroup {
+                for view[vi] in AppState.library-views: BarPill {
+                    text: view.name;
+                    on: AppState.library-music-view == view.id;
+                    kbd-focused: root.bar-at(vi);
                     clicked => {
-                        AppState.library-header-focused = false;
-                        AppState.library-sort-focused = false;
-                        AppState.library-back-focused = false;
-                        AppState.library-scrubber-focused = false;
-                        AppState.library-sidebar-focused = true;
+                        root.focus-bar(vi);
+                        AppState.library-music-view-changed(view.id);
                     }
-                }
-
-                Text {
-                    text: grid-title;
-                    color: Theme.text;
-                    font-size: Theme.fs-xl * AppState.text-scale;
-                    font-weight: 700;
-                    vertical-alignment: center;
-                }
-
-                Text {
-                    // Not the previous grid's count while this one waits to be built.
-                    visible: !AppState.library-waiting;
-                    text: (AppState.library-more > 0
-                        ? (AppState.library-found == 0 ? AppState.library-more + " from your music services"
-                        : AppState.library-found + " in your library, " + AppState.library-more + " more from your music services")
-                        : AppState.library-query != "" ? AppState.plural(AppState.library-found, "result", "results")
-                        : AppState.library-list ? AppState.plural(AppState.library-display.length, "song", "songs")
-                        : AppState.plural(AppState.library-display.length, "item", "items"))
-                        + (AppState.ma-more-note != "" && AppState.library-display.length > 0 ? " — " + AppState.ma-more-note : "");
-                    color: AppState.library-query != "" ? Theme.accent : Theme.text-muted;
-                    font-size: Theme.fs-md * AppState.text-scale;
-                    vertical-alignment: center;
                 }
             }
-
-            Rectangle {
-                y: parent.height - 1px;
-                height: 1px;
-                background: Theme.border;
-            }
-        }
-
-        // ── Sort bar: 5 sort pills + Unwatched/Favorites filters; Tab to focus ─
-        Rectangle {
-            height: 40px;
-            background: Theme.surface;
-
-            HorizontalLayout {
-                padding-left: AppState.card-edge;
-                padding-right: Theme.sp;
-                spacing: Theme.sp-sm;
-                alignment: start;
-
-                // Music: view pills (library-views) left of the sort pills (the bar's first cursor numbers)
-                if AppState.active-nav == 4: HorizontalLayout {
-                    spacing: Theme.sp-xs;
-                    alignment: center;
-                    for view[vi] in AppState.library-views: FocusGlow {
-                        property <bool> v-active:  AppState.library-music-view == view.id;
-                        property <bool> v-focused: { let hf = AppState.library-sort-focused; let sc = AppState.library-sort-cursor; hf && sc == vi };
-                        width: v-t.preferred-width + 18px;
-                        height: 26px;
-                        y: (parent.height - self.height) / 2;
-                        radius: Theme.radius;
-                        fill: v-active ? Theme.accent : (v-focused ? Theme.surface-overlay : transparent);
-                        ring-width: max(!v-active ? 1px : 0px, AppState.glow-ring-width(v-focused, v-ta.pressed || v-pulse.pulsing));
-                        glowing: v-focused;
-                        ring-color: (v-focused || v-ta.pressed || v-pulse.pulsing) ? AppState.focus-color : Theme.border-strong;
-                        v-pulse := PressPulse {
-                            trigger: AppState.kb-activate-pulse;
-                            active: v-focused;
-                        }
-
-                        v-t := Text {
-                            text: view.name;
-                            color: v-active ? Theme.bg : (v-focused ? Theme.text : Theme.text-muted);
-                            font-size: Theme.fs-sm * AppState.text-scale;
-                            vertical-alignment: center;
-                            horizontal-alignment: center;
-                            x: 9px;
-                            width: parent.width - 18px;
-                        }
-
-                        v-ta := TouchArea {
-                            mouse-cursor: MouseCursor.pointer;
-                            clicked => { root.focus-bar(vi); AppState.library-music-view-changed(view.id); }
-                        }
-                    }
-                }
-
-                if AppState.active-nav == 4: Rectangle {
-                    width: 8px;
-                }
-
-                if AppState.library-sortable: Text {
-                    text: "Sort:";
-                    color: Theme.text-muted;
-                    font-size: Theme.fs-xs * AppState.text-scale;
-                    vertical-alignment: center;
-                    width: 30px * AppState.text-scale;
-                }
-
-                // Sort pills — their cursor numbers come after the views'
-                for si in AppState.library-sortable ? 5 : 0: FocusGlow {
-                    property <bool> pill-active:  AppState.library-sort == si;
-                    property <bool> pill-focused: {
-                        let hf = AppState.library-sort-focused;
-                        let sc = AppState.library-sort-cursor;
-                        let off = AppState.library-views.length;
-                        hf && sc == si + off
-                    };
-                    property <string> pill-lbl:     si == 0 ? "A→Z" : si == 1 ? "Z→A" : si == 2 ? "Year ↓" : si == 3 ? "Year ↑" : "Shuffle";
-                    width: pill-t.preferred-width + 18px;
-                    height: 26px;
-                    y: (parent.height - self.height) / 2;
-                    radius: Theme.radius;
-                    fill: pill-active ? Theme.accent : (pill-focused ? Theme.surface-overlay : transparent);
-                    ring-width: AppState.glow-ring-width(pill-focused, sort-ta.pressed || sort-pulse.pulsing);
-                    glowing: pill-focused;
-                    ring-color: pill-active ? Theme.text : AppState.focus-color;
-                    sort-pulse := PressPulse {
-                        trigger: AppState.kb-activate-pulse;
-                        active: pill-focused;
-                    }
-
-                    pill-t := Text {
-                        text: pill-lbl;
-                        color: pill-active ? Theme.bg : (pill-focused ? Theme.text : Theme.text-muted);
-                        font-size: Theme.fs-sm * AppState.text-scale;
-                        vertical-alignment: center;
-                        horizontal-alignment: center;
-                        x: 9px;
-                        width: parent.width - 18px;
-                    }
-
-                    sort-ta := TouchArea {
-                        mouse-cursor: MouseCursor.pointer;
-                        clicked => { root.focus-bar(AppState.library-views.length + si); AppState.library-sort-apply(si, AppState.library-filter-unwatched, AppState.library-filter-favorites); }
-                    }
-                }
-
-                // Music: Favorites filter, right of the sort pills
-                if AppState.active-nav == 4 && AppState.library-sortable: Rectangle {
-                    width: 8px;
-                }
-                if AppState.active-nav == 4 && AppState.library-sortable: FocusGlow {
-                    property <bool> mf-active:  AppState.library-filter-favorites;
-                    property <bool> mf-focused: { let hf = AppState.library-sort-focused; let sc = AppState.library-sort-cursor; let at = AppState.library-views.length + 5; hf && sc == at };
-                    width: mf-t.preferred-width + 18px;
-                    height: 26px;
-                    y: (parent.height - self.height) / 2;
-                    radius: Theme.radius;
-                    fill: mf-active ? Theme.accent : (mf-focused ? Theme.surface-overlay : transparent);
-                    ring-width: AppState.glow-ring-width(mf-focused, mf-ta.pressed || mf-pulse.pulsing);
-                    glowing: mf-focused;
-                    ring-color: mf-active ? Theme.text : AppState.focus-color;
-                    mf-pulse := PressPulse {
-                        trigger: AppState.kb-activate-pulse;
-                        active: mf-focused;
-                    }
-
-                    mf-t := Text {
-                        text: "Favorites";
-                        color: mf-active ? Theme.bg : (mf-focused ? Theme.text : Theme.text-muted);
-                        font-size: Theme.fs-sm * AppState.text-scale;
-                        vertical-alignment: center;
-                        horizontal-alignment: center;
-                        x: 9px;
-                        width: parent.width - 18px;
-                    }
-
-                    mf-ta := TouchArea {
-                        mouse-cursor: MouseCursor.pointer;
-                        clicked => { root.focus-bar(AppState.library-views.length + 5); AppState.library-sort-apply(AppState.library-sort, AppState.library-filter-unwatched, !AppState.library-filter-favorites); }
-                    }
-                }
-
-                // Non-Music: Unwatched / Favorites filters (cursor 5, 6)
-                if AppState.library-has-filters: Rectangle {
-                    width: 8px;
-                }
-
-                if AppState.library-has-filters: FocusGlow {
-                    property <bool> fw-active:  AppState.library-filter-unwatched;
-                    property <bool> fw-focused: { let hf = AppState.library-sort-focused; let sc = AppState.library-sort-cursor; hf && sc == 5 };
-                    width: fw-t.preferred-width + 18px;
-                    height: 26px;
-                    y: (parent.height - self.height) / 2;
-                    radius: Theme.radius;
-                    fill: fw-active ? Theme.accent : (fw-focused ? Theme.surface-overlay : transparent);
-                    ring-width: AppState.glow-ring-width(fw-focused, fw-ta.pressed || fw-pulse.pulsing);
-                    glowing: fw-focused;
-                    ring-color: fw-active ? Theme.text : AppState.focus-color;
-                    fw-pulse := PressPulse {
-                        trigger: AppState.kb-activate-pulse;
-                        active: fw-focused;
-                    }
-
-                    fw-t := Text {
-                        text: "Unwatched";
-                        color: fw-active ? Theme.bg : (fw-focused ? Theme.text : Theme.text-muted);
-                        font-size: Theme.fs-sm * AppState.text-scale;
-                        vertical-alignment: center;
-                        horizontal-alignment: center;
-                        x: 9px;
-                        width: parent.width - 18px;
-                    }
-
-                    fw-ta := TouchArea {
-                        mouse-cursor: MouseCursor.pointer;
-                        clicked => { root.focus-bar(5); AppState.library-sort-apply(AppState.library-sort, !AppState.library-filter-unwatched, AppState.library-filter-favorites); }
-                    }
-                }
-
-                if AppState.library-has-filters: FocusGlow {
-                    property <bool> ff-active:  AppState.library-filter-favorites;
-                    property <bool> ff-focused: { let hf = AppState.library-sort-focused; let sc = AppState.library-sort-cursor; hf && sc == 6 };
-                    width: ff-t.preferred-width + 18px;
-                    height: 26px;
-                    y: (parent.height - self.height) / 2;
-                    radius: Theme.radius;
-                    fill: ff-active ? Theme.accent : (ff-focused ? Theme.surface-overlay : transparent);
-                    ring-width: AppState.glow-ring-width(ff-focused, ff-ta.pressed || ff-pulse.pulsing);
-                    glowing: ff-focused;
-                    ring-color: ff-active ? Theme.text : AppState.focus-color;
-                    ff-pulse := PressPulse {
-                        trigger: AppState.kb-activate-pulse;
-                        active: ff-focused;
-                    }
-
-                    ff-t := Text {
-                        text: "Favorites";
-                        color: ff-active ? Theme.bg : (ff-focused ? Theme.text : Theme.text-muted);
-                        font-size: Theme.fs-sm * AppState.text-scale;
-                        vertical-alignment: center;
-                        horizontal-alignment: center;
-                        x: 9px;
-                        width: parent.width - 18px;
-                    }
-
-                    ff-ta := TouchArea {
-                        mouse-cursor: MouseCursor.pointer;
-                        clicked => { root.focus-bar(6); AppState.library-sort-apply(AppState.library-sort, AppState.library-filter-unwatched, !AppState.library-filter-favorites); }
-                    }
-                }
-
-                Rectangle {
-                    horizontal-stretch: 1;
-                }
-
-                Text {
-                    text: AppState.library-sort-focused ? "← → navigate  ↵ apply  Esc"
-                        : AppState.library-sortable ? "Tab to sort"
-                        : "Tab to narrow it down";
-                    color: AppState.library-sort-focused ? Theme.accent : Theme.text-subtle;
-                    font-size: Theme.fs-xs * AppState.text-scale;
-                    vertical-alignment: center;
-                }
-            }
-
-            Rectangle {
-                y: parent.height - 1px;
-                height: 1px;
-                background: Theme.border;
-            }
-        }
-
-        // ── Search field ──────────────────────────────────────────────────────
-        Rectangle {
-            height: 52px;
-            background: Theme.surface;
-
-            Rectangle {
-                x: AppState.card-edge;
-                y: 8px;
-                width: parent.width - AppState.card-edge * 2;
-                height: 36px;
-                border-radius: Theme.radius;
-                border-width: max(1px, AppState.ring-width(AppState.library-header-focused, false));
-                border-color: AppState.library-header-focused ? AppState.focus-color : Theme.border;
-                background: Theme.bg;
-
-                FocusHalo {
-                    glowing: AppState.library-header-focused;
-                    radius: Theme.radius;
-                }
-
-                // Mouse path into search — the browse bar had this, the library
-                // field didn't (search was keyboard-only for mouse users).
-                TouchArea {
-                    mouse-cursor: MouseCursor.text;
+            if AppState.library-sortable: BarGroup {
+                for label[si] in ["A→Z", "Z→A", "Year ↓", "Year ↑", "Shuffle"]: BarPill {
+                    text: label;
+                    on: AppState.library-sort == si;
+                    kbd-focused: root.bar-at(AppState.library-views.length + si);
                     clicked => {
-                        AppState.library-sidebar-focused = false;
-                        AppState.library-header-focused = true;
-                        AppState.library-sort-focused = false;
-                        AppState.library-back-focused = false;
-                        AppState.library-scrubber-focused = false;
-                    }
-                }
-
-                HorizontalLayout {
-                    padding-left: Theme.sp-md;
-                    padding-right: Theme.sp-md;
-                    spacing: Theme.sp-sm;
-                    alignment: start;
-
-                    Text {
-                        // See browse.slint's identical fix for the full story —
-                        // U+2315 was never actually in Noto Sans Symbols 2's cmap
-                        // despite being pinned to it; U+1F50D (🔍) genuinely is.
-                        text: "🔍";
-                        font-family: "Noto Sans Symbols 2";
-                        color: AppState.library-header-focused ? Theme.accent : Theme.text-muted;
-                        font-size: Theme.fs-lg * AppState.text-scale;
-                        vertical-alignment: center;
-                        width: 22px * AppState.text-scale;
-                    }
-
-                    Text {
-                        text: AppState.library-header-focused
-                            ? AppState.caret-text(AppState.library-query, AppState.library-query-cursor, "|")
-                            : AppState.library-query != "" ? AppState.library-query
-                            : "Search…";
-                        color: AppState.library-query != "" ? Theme.text
-                            : AppState.library-header-focused ? Theme.text-muted
-                            : Theme.text-subtle;
-                        font-size: Theme.fs-base * AppState.text-scale;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                    }
-
-                    if AppState.library-query != "" && !AppState.library-header-focused: Text {
-                        text: "Esc to clear";
-                        color: Theme.text-subtle;
-                        font-size: Theme.fs-sm * AppState.text-scale;
-                        vertical-alignment: center;
+                        root.focus-bar(AppState.library-views.length + si);
+                        AppState.library-sort-apply(si, AppState.library-filter-unwatched, AppState.library-filter-favorites);
                     }
                 }
             }
-
-            Rectangle {
-                y: parent.height - 1px;
-                height: 1px;
-                background: Theme.border;
+            if AppState.library-has-filters || (AppState.active-nav == 4 && AppState.library-sortable): BarGroup {
+                if AppState.library-has-filters: BarPill {
+                    text: "Unwatched";
+                    on: AppState.library-filter-unwatched;
+                    kbd-focused: root.bar-at(5);
+                    clicked => {
+                        root.focus-bar(5);
+                        AppState.library-sort-apply(AppState.library-sort, !AppState.library-filter-unwatched, AppState.library-filter-favorites);
+                    }
+                }
+                BarPill {
+                    // Music has no Unwatched before it.
+                    property <int> at: AppState.library-has-filters ? 6 : AppState.library-views.length + 5;
+                    text: "Favorites";
+                    on: AppState.library-filter-favorites;
+                    kbd-focused: root.bar-at(self.at);
+                    clicked => {
+                        root.focus-bar(self.at);
+                        AppState.library-sort-apply(AppState.library-sort, AppState.library-filter-unwatched, !AppState.library-filter-favorites);
+                    }
+                }
             }
         }
 
@@ -958,11 +670,10 @@ export component CardRows inherits Rectangle {
 }
 
 // ── Dashboard (Home, TV Shows, Movies, Collections, Music) ────────────────────
-// One component for all five: title bar, the hero (band, background or both), and the rows in the
+// One component for all five: the hero (band, background or both), and the rows in the
 // order chosen in Settings → Interface → Dashboard rows. `rows` is AppState.*-rows (index = row
 // number — its identity for focus, keys and scroll); `row-order` the shown rows in order.
 export component DashboardView inherits Rectangle {
-    in property <string> screen-title;
     // Its active-nav: which highlight it has.
     in property <int> nav;
     in property <[DashRow]> rows;
@@ -982,48 +693,23 @@ export component DashboardView inherits Rectangle {
     property <string> hero-style: AppState.hero-style(root.nav);
     property <bool> hero: AppState.hero-possible && root.hero-style != "off" && AppState.hero-target().id != "";
     property <bool> hero-behind: root.hero-style == "background" || root.hero-style == "both";
-    // Band: ~38% of the screen, but always room for one whole row below it. Background: just the text
+    // Band: ~42% of the screen, but always room for one whole row below it. Background: just the text
     // (title, meta line, 3 lines of story).
-    property <length> hero-h: root.hero-style == "background" ? 88px + 76px * AppState.text-scale
-        : max(120px, min(clamp(root.height * 0.38, 200px, 460px), root.height - 54px - AppState.row-h(AppState.dash-ch) - 2 * Theme.sp-lg));
+    property <length> hero-h: root.hero-style == "background" ? 100px + 76px * AppState.text-scale
+        : max(120px, min(clamp(root.height * 0.42, 200px, 500px), root.height - AppState.row-h(AppState.dash-ch) - 2 * Theme.sp-lg));
 
-    // Dashboard hero, behind everything below the title bar (hero.slint).
+    // Dashboard hero, behind the whole dashboard (hero.slint).
     if root.hero && root.hero-behind: HeroBackdrop {
         band-h: root.hero-style == "both" ? root.hero-h : 0px;
         x: 0;
-        y: 54px;
+        y: 0;
         width: root.width;
         // On to the bars, under the key-hint strip.
-        height: root.height - 54px + AppState.hint-bar-h;
+        height: root.height + AppState.hint-bar-h;
     }
 
     VerticalLayout {
         spacing: 0px;
-
-        Rectangle {
-            height: 54px;
-            background: Theme.surface;
-
-            HorizontalLayout {
-                padding-left: AppState.card-edge;
-                padding-right: Theme.sp;
-                alignment: start;
-
-                Text {
-                    text: root.screen-title;
-                    color: Theme.text;
-                    font-size: Theme.fs-xl * AppState.text-scale;
-                    font-weight: 700;
-                    vertical-alignment: center;
-                }
-            }
-
-            Rectangle {
-                y: parent.height - 1px;
-                height: 1px;
-                background: Theme.border;
-            }
-        }
 
         // Dashboard hero (hero.slint): fixed above the rows, which scroll below it.
         if root.hero: HeroBand {

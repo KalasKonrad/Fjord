@@ -1,6 +1,6 @@
 // ── fjord-app · hero.slint ───────────────────────────────────────────────────
-//   HeroBand    the dashboard hero (Settings → Interface → Dashboard highlight): a band between a
-//               dashboard's title bar and its rows with the focused card's backdrop, title, meta
+//   HeroBand    the dashboard hero (Settings → Interface → Dashboard highlight): a band above a
+//               dashboard's rows, from the screen's top edge, with the focused card's backdrop, title, meta
 //               line (MetaLine) and up to 3 lines of overview. Two HeroLayers (AppState.hero-a /
 //               -b) crossfade on hero-front-a; hero.rs fills the hidden one. Not focusable — it
 //               follows the row focus. `picture: false`: HeroBackdrop has the picture; `tall: false`
@@ -8,8 +8,8 @@
 //   HeroLayer   one layer: text from AppState.card-edge (the rows' left edge) over the backdrop (cover-fit, top-aligned) under a left and a bottom fade to the
 //               page background (only with `picture`, i.e. the band style); Music adds the sharp
 //               album cover on the right
-//   HeroBackdrop  Background style: the two layers' pictures behind the whole dashboard below its
-//               title bar, crossfading, dimmed like the detail pages (hero-fade-top → -bottom);
+//   HeroBackdrop  Background style: the two layers' pictures behind the whole dashboard,
+//               crossfading, dimmed like the detail pages (hero-fade-top → -bottom);
 //               HeroBand then shows only the text (top-aligned) and the rows scroll over the picture.
 //               With `band-h` ("both"): the top is as clear as the band's picture, the rest dimmed
 //               Light theme: dark text, and the Background style's picture is veiled with the page
@@ -32,7 +32,9 @@ component HeroLayer inherits Rectangle {
         x: 0;
         y: 0;
         width: parent.width;
-        height: parent.height;
+        // A pixel less than the fade over it: at a height that isn't whole pixels, the last row's
+        // half-covered pixels would show the picture as a thin line.
+        height: parent.height - 1px;
         source: root.info.backdrop;
         image-fit: cover;
         vertical-alignment: top;
@@ -72,7 +74,7 @@ component HeroLayer inherits Rectangle {
         // Band: the text sits low, on the picture's fade; without one it's at the top, so it doesn't
         // move with the length of the story.
         alignment: root.tall ? LayoutAlignment.end : LayoutAlignment.start;
-        padding-top: Theme.sp-lg;
+        padding-top: root.tall ? Theme.sp-lg : Theme.sp-xl;
         padding-bottom: Theme.sp;
         spacing: Theme.sp-sm;
 

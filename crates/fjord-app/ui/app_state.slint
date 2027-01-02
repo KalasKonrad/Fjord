@@ -802,7 +802,6 @@ export global AppState {
         library-entry = i;
         library-view-id = library-entries[i].view-id;
         show-browse = false;
-        library-back-focused = false;
         library-header-focused = false;
         library-sort-focused = false;
         library-scrubber-focused = false;
@@ -1003,7 +1002,6 @@ export global AppState {
     in-out property <bool> library-filter-favorites:  false;
     in-out property <bool> library-sort-focused:      false;
     in-out property <int> library-sort-cursor:       0;
-    in-out property <bool> library-back-focused:      false;
     // The grid is shown but the cursor is on its Library entry in the sidebar: the sidebar has the
     // keys (keys/library.rs), no card shows focus. Right/Enter go into the grid, Back or Left at its
     // left edge come back here.

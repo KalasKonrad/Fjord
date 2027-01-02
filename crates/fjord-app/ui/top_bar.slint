@@ -1,0 +1,217 @@
+// ── fjord-app · top_bar.slint ────────────────────────────────────────────────
+//   TopBar        the one line at the top of the sidebar's Library and Discover: the title and a note
+//                 (how many) left, the caller's pills (`@children`) and the search field right. Where
+//                 they don't fit side by side (a small window, large text), the pills go below
+//                 (`one-line`); `height` is the caller's to build on. No plate and no line under it: it's
+//                 part of the page (except over a video behind the screens)
+//   SearchField   the hand-drawn search field (Library, Discover, Search): query with its caret, or the
+//                 placeholder; a text longer than the field shows its end; `note` at its right
+//   BarPill       one choice in the bar: accent while `on`, its ring while focused; `plate`: a fill of
+//                 its own (Discover's filters, each opening a list)
+//   BarGroup      pills that belong together (the sorts, the filters) on one plate
+// ─────────────────────────────────────────────────────────────────────────────
+import { Theme } from "theme.slint";
+import { AppState } from "app_state.slint";
+import { FocusGlow, FocusHalo, PressPulse } from "focus.slint";
+import { LoadingSpinner } from "chrome.slint";
+
+export component SearchField inherits Rectangle {
+    in property <string> query;
+    // The query with its caret, as AppState.caret-text draws it.
+    in property <int> caret;
+    in property <string> placeholder: "Search…";
+    in property <string> note;
+    in property <bool> focused;
+    callback clicked;
+
+    height: 36px;
+    border-radius: Theme.radius;
+    border-width: max(1px, AppState.ring-width(root.focused, ta.pressed));
+    border-color: root.focused ? AppState.focus-color : Theme.border;
+    background: Theme.surface;
+    animate border-width {
+        duration: 90ms * AppState.settings-animation-speed;
+        easing: ease-out-expo;
+    }
+
+    FocusHalo {
+        glowing: root.focused;
+        radius: Theme.radius;
+    }
+
+    ta := TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.sp-md;
+        padding-right: Theme.sp-md;
+        spacing: Theme.sp-sm;
+
+        Text {
+            // U+1F50D 🔍 — in Noto Sans Symbols 2 (U+2315 ⌕ isn't, and showed as tofu without a system
+            // fallback).
+            text: "🔍";
+            font-family: "Noto Sans Symbols 2";
+            color: root.focused ? Theme.accent : Theme.text-muted;
+            font-size: Theme.fs-lg * AppState.text-scale;
+            vertical-alignment: center;
+            width: 22px * AppState.text-scale;
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            clip: true;
+            shown := Text {
+                // Longer than the field: its end, where the typing goes on.
+                x: root.focused ? min(0px, parent.width - self.width) : 0px;
+                width: root.focused ? max(parent.width, self.preferred-width) : parent.width;
+                height: parent.height;
+                text: root.focused ? AppState.caret-text(root.query, root.caret, "|")
+                    : root.query != "" ? root.query : root.placeholder;
+                color: root.query != "" ? Theme.text : root.focused ? Theme.text-muted : Theme.text-subtle;
+                font-size: Theme.fs-base * AppState.text-scale;
+                vertical-alignment: center;
+                overflow: root.focused ? TextOverflow.clip : TextOverflow.elide;
+            }
+        }
+
+        if root.note != "": Text {
+            text: root.note;
+            color: Theme.text-subtle;
+            font-size: Theme.fs-sm * AppState.text-scale;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component BarPill inherits FocusGlow {
+    in property <string> text;
+    in property <bool> on;
+    in property <bool> kbd-focused;
+    in property <bool> plate: false;
+    callback clicked;
+
+    width: label.preferred-width + 2 * Theme.sp-md;
+    height: root.plate ? 36px : 30px;
+    radius: root.plate ? Theme.radius : Theme.radius-sm;
+    fill: root.on ? Theme.accent
+        : root.kbd-focused || ta.has-hover ? Theme.surface-overlay
+        : root.plate ? Theme.surface : transparent;
+    ring-width: AppState.glow-ring-width(root.kbd-focused, ta.pressed || pulse.pulsing);
+    glowing: root.kbd-focused;
+    pulse := PressPulse {
+        trigger: AppState.kb-activate-pulse;
+        active: root.kbd-focused;
+    }
+
+    label := Text {
+        x: 0;
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: root.on ? Theme.text-bright : root.kbd-focused ? Theme.text : Theme.text-muted;
+        font-size: Theme.fs-md * AppState.text-scale;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    ta := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component BarGroup inherits Rectangle {
+    height: 36px;
+    width: pills.preferred-width;
+    border-radius: Theme.radius;
+    background: Theme.surface;
+    pills := HorizontalLayout {
+        padding: 3px;
+        spacing: Theme.sp-2xs;
+        @children
+    }
+}
+
+export component TopBar inherits Rectangle {
+    in property <string> title;
+    in property <string> note;
+    in property <bool> note-lit;
+    in property <bool> busy;
+    // Where the content below ends on the right.
+    in property <length> right-edge: AppState.card-edge;
+
+    in property <string> query;
+    in property <int> caret;
+    in property <string> placeholder: "Search…";
+    in property <bool> search-focused;
+    callback search-clicked;
+
+    property <length> gap: Theme.sp-lg;
+    property <length> search-w: min(320px * AppState.text-scale, root.width * 0.4);
+    // What the pills leave: the title, a short note and the field have to fit beside them.
+    property <length> room: root.width - AppState.card-edge - root.right-edge - root.search-w - 3 * root.gap
+        - heading.preferred-width - 100px * AppState.text-scale;
+    out property <bool> one-line: tools.preferred-width <= root.room;
+
+    height: root.one-line ? 60px : 106px;
+    background: AppState.video-behind-ui && AppState.has-background-player ? Theme.surface : transparent;
+
+    heading := Text {
+        x: AppState.card-edge;
+        y: 16px;
+        height: 36px;
+        width: min(self.preferred-width, field.x - self.x - root.gap);
+        text: root.title;
+        color: Theme.text;
+        font-size: Theme.fs-3xl;
+        font-weight: 700;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Text {
+        x: heading.x + heading.width + Theme.sp-md;
+        // On the title's line of writing, which is larger.
+        y: 20px;
+        height: 36px;
+        width: max(0px, (root.one-line ? holder.x : field.x) - self.x - root.gap - (root.busy ? 50px : 0px));
+        text: root.note;
+        color: root.note-lit ? Theme.accent : Theme.text-muted;
+        font-size: Theme.fs-md * AppState.text-scale;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    if root.busy: LoadingSpinner {
+        x: (root.one-line ? holder.x : field.x) - self.width - root.gap;
+        y: 16px;
+        width: 40px;
+        height: 36px;
+    }
+
+    holder := Rectangle {
+        x: root.one-line ? field.x - self.width - root.gap : AppState.card-edge;
+        y: root.one-line ? 16px : 62px;
+        width: tools.preferred-width;
+        height: 36px;
+        tools := HorizontalLayout {
+            spacing: Theme.sp-sm;
+            @children
+        }
+    }
+
+    field := SearchField {
+        x: root.width - root.right-edge - self.width;
+        y: 16px;
+        width: root.search-w;
+        query: root.query;
+        caret: root.caret;
+        placeholder: root.placeholder;
+        focused: root.search-focused;
+        clicked => { root.search-clicked(); }
+    }
+}

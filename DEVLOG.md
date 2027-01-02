@@ -24252,3 +24252,23 @@ Before: a title bar, a cover of some 380 px at 1080p, two rows of accent buttons
   such places; `IconCircleButton` takes it with `on-dark`.
 - 💿 is a button's symbol now, so it's in `icon-lift` and the test of the fonts.
 - Looked at in rendered pictures: with and without lyrics, long title, 1080p and 1280x720, huge text, light with glow. Not live-tested.
+
+### One line on top, and dashboards without a title bar (2027-01-02, branch `release-0.6.0`)
+
+Library had a title bar with Back, a search row and a sort row above the posters, 162 px in all; Discover a title, a search row and a filter
+row, 146 px; the dashboards a 54 px bar that only said what the sidebar says already.
+
+- `TopBar` (top_bar.slint) is the one line for Library and Discover: 60 px. What doesn't fit beside the title and the field goes to a second
+  line (`one-line`, 106 px): small windows, Huge text. It decides by the pills' preferred width, so a new pill or a longer view name
+  needs no number. Search uses the same `SearchField`. No plate under it, except over a video behind the screens.
+- The remote's order follows the line: pills → search field → letters (`keys/library.rs`, `text_input.rs`); Left at the text's start and Right at
+  its end leave the field, in between they move the caret. Discover the same without letters (`last_pill`: Clear is a stop only while it's
+  there). `library-back-focused` is gone. The sidebar is one Left away from the line's start; a held Left stops there in Library.
+- Down from the line goes in only when there's something to go to: with an empty grid or no results the focus used to end up on nothing.
+  `discover::enter_content` says whether it went.
+- The dashboards' bar is gone and `HeroBand` starts at the top. `hero-h` gives a height that isn't whole pixels at some sizes, and the last
+  row's half-covered pixels showed the picture under its fade as a thin line; the picture ends a pixel earlier now.
+- The screens outside the sidebar's layout (Library, Search, Discover) started at `sidebar-width` and covered the sidebar's 1 px line;
+  `Theme.content-x` is where they start.
+- Unit tests walk both lines with the real keys. Looked at in rendered pictures: 1080p and 1280x720, huge text, light with glow. Not
+  live-tested.

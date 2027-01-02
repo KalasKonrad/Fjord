@@ -161,6 +161,8 @@ export global Theme {
 
     // ── Layout ───────────────────────────────────────────────────────────────
     out property <length> sidebar-width:  200px;
+    // Where the screens beside it start: after its 1px line.
+    out property <length> content-x:      sidebar-width + 1px;
     // Corner radii (9d): small rows/pills/tiles, the default, panels/dialogs; round things use
     // self.width/height / 2.
     out property <length> radius-sm:      4px;

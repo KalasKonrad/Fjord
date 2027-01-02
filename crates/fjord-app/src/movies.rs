@@ -379,7 +379,6 @@ pub(crate) fn wire_library(
                     g.set_library_filter_favorites(false);
                     g.set_library_query("".into());
                     g.set_library_sort_cursor(0);
-                    g.set_library_back_focused(false);
                     g.set_library_has_filters(nav != 3 && nav != 4);
                     if nav == 4 {
                         g.set_library_music_view(music_view);
